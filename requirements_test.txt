@@ -1,5 +1,5 @@
 pytest-homeassistant-custom-component==0.13.375
 hypothesis
-home-assistant-frontend==20260930.5
+home-assistant-frontend==20261125.6
 ruff
 mypy
