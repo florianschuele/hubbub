@@ -11,7 +11,7 @@ from typing import Any
 
 from ..domain import Change, Household, Principal, Role
 
-CAPABILITIES = ["members", "shopping"]
+CAPABILITIES = ["members", "shopping", "tasks", "points"]
 
 EventSink = Callable[[str, dict[str, Any]], None]
 

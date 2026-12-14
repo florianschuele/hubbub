@@ -4,6 +4,27 @@ All notable changes are listed here. The project follows semantic versioning.
 
 ## [Unreleased]
 
+### Added (0.3: tasks and points)
+
+- Tasks with assignees, fixed/rotating/open assignment, due dates, repeat rules
+  (a strict RRULE subset: daily, weekly by weekday, monthly by day) and points;
+  completing a repeating task moves it to the next date and person
+- Completions with optional parent approval; rejecting reverses points
+- Points ledger (server-written only), rewards catalog, reward requests with
+  reserved points and parent approval
+- Collection rules in the domain layer: clients ask, the server decides
+- Wall mode in the panel with avatar selection, PIN pad and PIN lockout;
+  wall sessions are short-lived and bound to the HA user
+- Member PINs (PBKDF2, never sent to clients) managed by admins
+- Per-member points and open-tasks sensors, four bus events, three actions
+- Tasks and Rewards in the panel and the phone app, with offline check-off
+  (the next date is predicted locally until the server answers)
+
+### Changed
+
+- A revoked phone that still signs correctly no longer counts towards the
+  per-address lockout, and the app stops retrying (every 15 minutes instead)
+
 ### Added (0.2: phones)
 
 - Sync gateway at `/api/hubbub/v1/` (pair, pair/status, sync, stream, device):

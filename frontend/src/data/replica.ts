@@ -7,6 +7,7 @@
  * that are still pending on top. The server stays authoritative.
  */
 
+import { localToday, nextDue, parseRule } from "./recurrence";
 import type {
   AnyRecord,
   CollectionName,
@@ -14,10 +15,20 @@ import type {
   Op,
   RecordTypes,
   SyncResponse,
+  Task,
 } from "./types";
 import { ulid } from "./ulid";
 
-export const COLLECTIONS: CollectionName[] = ["members", "shopping_lists", "shopping_items"];
+export const COLLECTIONS: CollectionName[] = [
+  "members",
+  "shopping_lists",
+  "shopping_items",
+  "tasks",
+  "completions",
+  "points",
+  "rewards",
+  "redemptions",
+];
 
 type Table = Record<string, AnyRecord>;
 type Tables = Record<CollectionName, Table>;
@@ -44,11 +55,13 @@ export const memoryPersistence = (): Persistence => {
   };
 };
 
-const emptyTables = (): Tables => ({ members: {}, shopping_lists: {}, shopping_items: {} });
+const emptyTables = (): Tables =>
+  Object.fromEntries(COLLECTIONS.map((name) => [name, {}])) as Tables;
 
 /** Fields of a cascade delete: deleting a list also deletes its items. */
 const CASCADE: Partial<Record<CollectionName, [CollectionName, string][]>> = {
   shopping_lists: [["shopping_items", "list_id"]],
+  tasks: [["completions", "task_id"]],
 };
 
 export interface RejectedOp {
@@ -183,6 +196,7 @@ function applyOp(tables: Tables, op: Op): void {
     table[op.record_id] = { ...existing, deleted: true };
     return;
   }
+  if (!existing && op.collection === "completions") predictCompletion(tables, op.fields);
   table[op.record_id] = {
     ...(existing ?? {
       id: op.record_id,
@@ -193,4 +207,28 @@ function applyOp(tables: Tables, op: Op): void {
     }),
     ...op.fields,
   } as AnyRecord;
+}
+
+/**
+ * What the server will do when a chore is checked off: a one-off task is
+ * done, a recurring one moves to its next date and, if rotating, to the next
+ * person. Points are left to the server. The prediction lives only in the
+ * view and is replaced by the server's records on the next sync.
+ */
+function predictCompletion(tables: Tables, fields: Fields): void {
+  const task = tables.tasks[fields.task_id as string] as Task | undefined;
+  if (!task || task.deleted) return;
+  const update: Partial<Task> = {};
+  const rule = task.repeat ? parseRule(task.repeat) : null;
+  if (!rule || !task.due) {
+    update.done = true;
+  } else {
+    update.due = nextDue(rule, task.due, localToday());
+    const assignees = task.assignees ?? [];
+    if (task.assignment === "rotating" && assignees.length) {
+      const index = assignees.indexOf(task.current_assignee ?? "");
+      update.current_assignee = assignees[(index + 1) % assignees.length];
+    }
+  }
+  tables.tasks[task.id] = { ...task, ...update };
 }

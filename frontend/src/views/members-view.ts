@@ -1,6 +1,6 @@
 import { css, html, LitElement, nothing } from "lit";
 
-import type { HaUser } from "../data/ha-transport";
+import type { HaAdmin, HaUser } from "../data/ha-transport";
 import type { Replica } from "../data/replica";
 import type { Member } from "../data/types";
 import type { Localize } from "../localize";
@@ -17,6 +17,7 @@ export class HubbubMembersView extends LitElement {
     isAdmin: { type: Boolean },
     users: { attribute: false },
     currentMemberId: { attribute: false },
+    admin: { attribute: false },
   };
 
   declare replica: Replica;
@@ -25,6 +26,7 @@ export class HubbubMembersView extends LitElement {
   declare isAdmin: boolean;
   declare users: HaUser[];
   declare currentMemberId: string | null;
+  declare admin: HaAdmin | undefined;
 
   constructor() {
     super();
@@ -43,7 +45,18 @@ export class HubbubMembersView extends LitElement {
       ${this.isAdmin ? nothing : html`<p class="empty">${t("members.admin_only")}</p>`}
       <div class="grid">${members.map((m) => this.renderMember(m))}</div>
       ${this.isAdmin ? this.renderAdd(members.length) : nothing}
+      ${this.isAdmin ? html`<p class="empty">${t("members.pin_hint")}</p>` : nothing}
     `;
+  }
+
+  private async setPin(member: Member) {
+    const pin = prompt(this.localize("members.pin_prompt", { name: member.name }))?.trim();
+    if (!pin) return;
+    if (!/^[0-9]{4,8}$/.test(pin)) {
+      alert(this.localize("members.pin_prompt", { name: member.name }));
+      return;
+    }
+    await this.admin!.setPin(member.id, pin);
   }
 
   private renderMember(member: Member) {
@@ -94,6 +107,17 @@ export class HubbubMembersView extends LitElement {
                 ${this.userOptions(member)}
               </select>
             </label>`
+          : nothing}
+        ${this.isAdmin && this.admin
+          ? html`<div class="pin">
+              <span>${t("members.pin")}: ${member.has_pin ? "●●●●" : "–"}</span>
+              <button class="text" @click=${() => this.setPin(member)}>
+                ${t("members.set_pin")}</button>
+              ${member.has_pin
+                ? html`<button class="text" @click=${() => this.admin!.setPin(member.id, null)}>
+                    ${t("members.clear_pin")}</button>`
+                : nothing}
+            </div>`
           : nothing}
         ${this.isAdmin
           ? html`<button class="text danger" @click=${() => this.removeMember(member)}>
@@ -156,6 +180,13 @@ export class HubbubMembersView extends LitElement {
         display: grid;
         grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
         gap: 16px;
+      }
+      .pin {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        flex-wrap: wrap;
+        margin: 4px 0;
       }
       .member {
         display: flex;

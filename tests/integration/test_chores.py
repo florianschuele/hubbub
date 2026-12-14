@@ -1,0 +1,274 @@
+"""Tasks, points and rewards in Home Assistant: wall sessions, actions, sensors, events."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import ServiceValidationError
+from homeassistant.helpers import entity_registry as er
+import pytest
+from pytest_homeassistant_custom_component.common import async_capture_events
+
+from custom_components.hubbub.const import DOMAIN
+from custom_components.hubbub.domain import new_ulid
+from custom_components.hubbub.domain.pin import MAX_FAILURES
+
+from ..device_signer import TestDevice
+from .test_gateway import HOST, Admin, P, pair, put, signed
+
+
+@pytest.fixture
+async def ws(hass: HomeAssistant, setup_hubbub, hass_ws_client) -> Admin:
+    return Admin(await hass_ws_client(hass))
+
+
+async def add_member(ws: Admin, name: str, kind: str) -> str:
+    member_id = new_ulid()
+    result = await ws.call(
+        "hubbub/sync", cursor=None, ops=[put("members", member_id, name=name, kind=kind)]
+    )
+    assert result["results"][0]["status"] == "applied"
+    return member_id
+
+
+async def apply(ws: Admin, *ops: dict[str, Any]) -> list[dict[str, Any]]:
+    return (await ws.call("hubbub/sync", cursor=None, ops=list(ops)))["results"]
+
+
+def anna(entry) -> str:
+    [member] = [m for m in entry.runtime_data.household.records("members") if m["name"] == "Anna"]
+    return member["id"]
+
+
+async def test_wall_flow_child_redeems_reward(hass: HomeAssistant, setup_hubbub, ws) -> None:
+    """Roadmap 0.3: a child does a chore and redeems a reward on the tablet."""
+    household = setup_hubbub.runtime_data.household
+    mia = await add_member(ws, "Mia", "child")
+    task_id, reward_id = new_ulid(), new_ulid()
+    await apply(
+        ws,
+        put("tasks", task_id, title="Feed the cat", assignees=[mia], points=15),
+        put("rewards", reward_id, title="Movie night", cost=10),
+    )
+    completed = async_capture_events(hass, "hubbub_task_completed")
+    requested = async_capture_events(hass, "hubbub_reward_requested")
+    approved = async_capture_events(hass, "hubbub_reward_approved")
+    points_changed = async_capture_events(hass, "hubbub_points_changed")
+
+    # Mia has no PIN: tapping her avatar is enough
+    session = await ws.call("hubbub/wall/unlock", member_id=mia)
+    assert session["is_adult"] is False
+    token = session["token"]
+    result = await ws.call(
+        "hubbub/wall/act",
+        token=token,
+        ops=[put("completions", new_ulid(), task_id=task_id, member_id=mia)],
+    )
+    assert result["results"][0]["status"] == "applied"
+    redemption = new_ulid()
+    result = await ws.call(
+        "hubbub/wall/act",
+        token=token,
+        ops=[put("redemptions", redemption, reward_id=reward_id, member_id=mia)],
+    )
+    assert result["results"][0]["status"] == "applied"
+    # she cannot approve it herself, nor write tasks
+    result = await ws.call(
+        "hubbub/wall/act",
+        token=token,
+        ops=[
+            put("redemptions", redemption, status="approved"),
+            put("tasks", new_ulid(), title="Free points", points=100),
+        ],
+    )
+    assert [r["error"] for r in result["results"]] == ["forbidden", "forbidden"]
+    await ws.call("hubbub/wall/lock", token=token)
+    assert await ws.error("hubbub/wall/act", token=token, ops=[]) == "session_expired"
+
+    # Anna (an adult) approves on the wall with her PIN
+    await ws.call("hubbub/member/set_pin", member_id=anna(setup_hubbub), pin="2468")
+    assert await ws.error("hubbub/wall/unlock", member_id=anna(setup_hubbub)) == "pin_required"
+    parent = await ws.call("hubbub/wall/unlock", member_id=anna(setup_hubbub), pin="2468")
+    assert parent["is_adult"] is True
+    result = await ws.call(
+        "hubbub/wall/act",
+        token=parent["token"],
+        ops=[put("redemptions", redemption, status="approved")],
+    )
+    assert result["results"][0]["status"] == "applied"
+    await hass.async_block_till_done()
+
+    assert household.balance(mia) == 5
+    assert [e.data["member_name"] for e in completed] == ["Mia"]
+    assert [e.data["reward"] for e in requested] == ["Movie night"]
+    assert [e.data["reward"] for e in approved] == ["Movie night"]
+    assert [(e.data["delta"], e.data["balance"]) for e in points_changed] == [(15, 15), (-10, 5)]
+    assert hass.states.get("sensor.hubbub_mia_points").state == "5"
+
+
+async def test_pin_guessing_locks_member(hass: HomeAssistant, setup_hubbub, ws) -> None:
+    member = anna(setup_hubbub)
+    await ws.call("hubbub/member/set_pin", member_id=member, pin="1357")
+    for _ in range(MAX_FAILURES):
+        assert await ws.error("hubbub/wall/unlock", member_id=member, pin="0000") == "wrong_pin"
+    error = await ws.error("hubbub/wall/unlock", member_id=member, pin="1357")
+    assert error.startswith("retry_after:")
+    # the PIN hash never reaches clients
+    result = await ws.call("hubbub/sync", cursor=None)
+    [record] = [c["record"] for c in result["changes"] if c["collection"] == "members"]
+    assert "pin_hash" not in record
+    assert record["has_pin"] is True
+    # an admin resetting the PIN also lifts the lock
+    await ws.call("hubbub/member/set_pin", member_id=member, pin="9753")
+    assert (await ws.call("hubbub/wall/unlock", member_id=member, pin="9753"))["is_adult"]
+    assert await ws.error("hubbub/member/set_pin", member_id=member, pin="12") == "invalid_pin"
+    await ws.call("hubbub/member/set_pin", member_id=member, pin=None)
+    assert (await ws.call("hubbub/wall/unlock", member_id=member))["is_adult"] is False
+
+
+async def test_wall_session_is_bound_to_the_user(
+    hass: HomeAssistant, setup_hubbub, ws, hass_ws_client, hass_read_only_access_token
+) -> None:
+    token = (await ws.call("hubbub/wall/unlock", member_id=anna(setup_hubbub)))["token"]
+    other = Admin(await hass_ws_client(hass, hass_read_only_access_token))
+    assert await other.error("hubbub/wall/act", token=token, ops=[]) == "session_expired"
+
+
+async def test_wall_session_expires(hass: HomeAssistant, setup_hubbub, ws) -> None:
+    wall = setup_hubbub.runtime_data.wall
+    now = [1000.0]
+    wall._clock = lambda: now[0]
+    token = (await ws.call("hubbub/wall/unlock", member_id=anna(setup_hubbub)))["token"]
+    now[0] += 100
+    await ws.call("hubbub/wall/act", token=token, ops=[])  # activity extends the session
+    now[0] += 100
+    await ws.call("hubbub/wall/act", token=token, ops=[])
+    now[0] += 121
+    assert await ws.error("hubbub/wall/act", token=token, ops=[]) == "session_expired"
+
+
+async def test_admin_only_commands(
+    hass: HomeAssistant, setup_hubbub, hass_ws_client, hass_read_only_access_token
+) -> None:
+    user = Admin(await hass_ws_client(hass, hass_read_only_access_token))
+    member = anna(setup_hubbub)
+    for type_, data in (
+        ("hubbub/member/set_pin", {"member_id": member, "pin": "1234"}),
+        ("hubbub/points/adjust", {"member_id": member, "delta": 5}),
+    ):
+        await user.ws.send_json_auto_id({"type": type_, **data})
+        msg = await user.ws.receive_json()
+        assert msg["error"]["code"] == "unauthorized"
+
+
+async def test_points_adjust(hass: HomeAssistant, setup_hubbub, ws) -> None:
+    member = anna(setup_hubbub)
+    entry = await ws.call("hubbub/points/adjust", member_id=member, delta=7, note="Bonus")
+    assert (entry["delta"], entry["reason"], entry["note"]) == (7, "adjustment", "Bonus")
+    assert await ws.error("hubbub/points/adjust", member_id=new_ulid(), delta=1) == (
+        "invalid_ref:member_id"
+    )
+    assert await ws.error("hubbub/points/adjust", member_id=member, delta=0) == "invalid_delta"
+    await hass.async_block_till_done()
+    assert hass.states.get("sensor.hubbub_anna_points").state == "7"
+
+
+async def test_actions(hass: HomeAssistant, setup_hubbub, ws) -> None:
+    household = setup_hubbub.runtime_data.household
+    ben = await add_member(ws, "Ben", "child")
+    response = await hass.services.async_call(
+        DOMAIN,
+        "add_task",
+        {"title": "Mow the lawn", "assignees": ["ben"], "points": 20, "due": "2026-12-01"},
+        blocking=True,
+        return_response=True,
+    )
+    task = household.get("tasks", response["task_id"])
+    assert task is not None
+    assert task["assignees"] == [ben]
+    await hass.async_block_till_done()
+    assert hass.states.get("sensor.hubbub_ben_open_tasks").state == "1"
+    attributes = hass.states.get("sensor.hubbub_ben_open_tasks").attributes
+    assert attributes["overdue"] == 1
+    assert attributes["tasks"][0]["title"] == "Mow the lawn"
+
+    await hass.services.async_call(DOMAIN, "complete_task", {"task": "mow the lawn"}, blocking=True)
+    await hass.async_block_till_done()
+    assert household.balance(ben) == 20
+    assert hass.states.get("sensor.hubbub_ben_open_tasks").state == "0"
+    with pytest.raises(ServiceValidationError):
+        await hass.services.async_call(
+            DOMAIN, "complete_task", {"task": "Mow the lawn"}, blocking=True
+        )  # already done
+    with pytest.raises(ServiceValidationError):
+        await hass.services.async_call(DOMAIN, "complete_task", {"task": "Nope"}, blocking=True)
+
+    await hass.services.async_call(
+        DOMAIN, "adjust_points", {"member": "Ben", "points": -5, "note": "Fine"}, blocking=True
+    )
+    assert household.balance(ben) == 15
+    with pytest.raises(ServiceValidationError):
+        await hass.services.async_call(
+            DOMAIN, "adjust_points", {"member": "Nobody", "points": 1}, blocking=True
+        )
+
+
+async def test_member_sensors_follow_members(hass: HomeAssistant, setup_hubbub, ws) -> None:
+    lea = await add_member(ws, "Lea", "child")
+    await hass.async_block_till_done()
+    assert hass.states.get("sensor.hubbub_lea_points").state == "0"
+    registry = er.async_get(hass)
+    assert registry.async_get("sensor.hubbub_lea_open_tasks") is not None
+    await apply(ws, {"id": new_ulid(), "type": "delete", "collection": "members", "record_id": lea})
+    await hass.async_block_till_done()
+    assert hass.states.get("sensor.hubbub_lea_points") is None
+    assert registry.async_get("sensor.hubbub_lea_points") is None
+
+
+async def test_phone_checks_off_and_approves(
+    hass: HomeAssistant, setup_hubbub, hass_ws_client, hass_client_no_auth, aioclient_mock
+) -> None:
+    """A paired phone (an adult) works with tasks through the gateway."""
+    from .test_gateway import PUBLIC_URL
+
+    for path in ("/", "/auth/authorize", "/api/"):
+        aioclient_mock.get(PUBLIC_URL + path, status=404)
+    admin = Admin(await hass_ws_client(hass))
+    await admin.call("hubbub/gateway/update", public_url=PUBLIC_URL, enabled=True)
+    client = await hass_client_no_auth()
+    phone = TestDevice(HOST)
+    await pair(admin, client, setup_hubbub, phone)
+    kid = await add_member(admin, "Kid", "child")
+    task_id = new_ulid()
+    await apply(admin, put("tasks", task_id, title="Room", assignees=[kid], points=3))
+    await admin.call("hubbub/wall/unlock", member_id=kid)
+    household = setup_hubbub.runtime_data.household
+
+    completion = new_ulid()
+    resp = await signed(
+        client,
+        phone,
+        "POST",
+        f"{P}/sync",
+        {"cursor": None, "ops": [put("completions", completion, task_id=task_id, member_id=kid)]},
+    )
+    body = await resp.json()
+    assert body["results"][0]["status"] == "applied", body
+    assert "tasks" in body["capabilities"]
+    assert household.balance(kid) == 3
+    # phones cannot touch the rewards catalog or the ledger
+    resp = await signed(
+        client,
+        phone,
+        "POST",
+        f"{P}/sync",
+        {
+            "cursor": None,
+            "ops": [
+                put("rewards", new_ulid(), title="x", cost=1),
+                put("points", new_ulid(), member_id=kid, delta=99, reason="task"),
+            ],
+        },
+    )
+    assert [r["error"] for r in (await resp.json())["results"]] == ["forbidden", "forbidden"]

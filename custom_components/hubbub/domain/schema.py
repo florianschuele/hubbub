@@ -8,7 +8,7 @@ into the store.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import date
 from enum import StrEnum
@@ -16,6 +16,7 @@ import math
 import re
 from typing import Any
 
+from . import recurrence
 from .ids import is_ulid
 
 
@@ -40,9 +41,18 @@ class Kind(StrEnum):
     DATE = "date"
     COLOR = "color"
     REF = "ref"
+    REFS = "refs"  # list of distinct references, in order
 
 
 _COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
+
+
+class Rejected(ValueError):
+    """An operation is refused; ``code`` goes back to the client."""
+
+    def __init__(self, code: str) -> None:
+        super().__init__(code)
+        self.code = code
 
 
 class ValidationError(ValueError):
@@ -69,6 +79,8 @@ class Field:
     server_only: bool = False
     # Never sent to any client (for example PIN hashes).
     private: bool = False
+    # Extra check for STR values; raises ValueError when invalid.
+    check: Callable[[str], object] | None = None
 
     def validate(self, name: str, value: Any) -> Any:
         """Return the normalized value or raise ValidationError."""
@@ -85,6 +97,11 @@ class Field:
                     raise ValidationError("too_long", name)
                 if self.required and not value:
                     raise ValidationError("required", name)
+                if self.check is not None and value:
+                    try:
+                        self.check(value)
+                    except ValueError:
+                        raise ValidationError("invalid", name) from None
                 return value
             case Kind.INT:
                 if isinstance(value, bool) or not isinstance(value, int):
@@ -124,6 +141,15 @@ class Field:
                 if not is_ulid(value):
                     raise ValidationError("invalid", name)
                 return value
+            case Kind.REFS:
+                if (
+                    not isinstance(value, list)
+                    or len(value) > MAX_REFS
+                    or not all(is_ulid(v) for v in value)
+                    or len(set(value)) != len(value)
+                ):
+                    raise ValidationError("invalid", name)
+                return list(value)
         raise ValidationError("invalid", name)  # pragma: no cover
 
     def _check_range(self, name: str, value: float) -> None:
@@ -133,8 +159,11 @@ class Field:
             raise ValidationError("out_of_range", name)
 
 
+MAX_REFS = 20
 ALL_ROLES = frozenset(Role)
 ADMIN_ROLES = frozenset({Role.ADMIN, Role.SYSTEM})
+PLANNER_ROLES = frozenset({Role.ADMIN, Role.MEMBER, Role.SYSTEM})  # not the wall tablet
+NOBODY: frozenset[Role] = frozenset()  # written only by server-side effects
 
 
 @dataclass(frozen=True)
@@ -167,6 +196,7 @@ MEMBERS = Collection(
         "ha_user_id": Field(Kind.STR, max_len=64),
         "person_entity_id": Field(Kind.STR, max_len=255),
         "pin_hash": Field(Kind.STR, max_len=255, server_only=True, private=True),
+        "has_pin": Field(Kind.BOOL, server_only=True),
     },
 )
 
@@ -196,4 +226,94 @@ SHOPPING_ITEMS = Collection(
     },
 )
 
-COLLECTIONS: dict[str, Collection] = {c.name: c for c in (MEMBERS, SHOPPING_LISTS, SHOPPING_ITEMS)}
+TASKS = Collection(
+    name="tasks",
+    write_roles=PLANNER_ROLES,
+    author_field="created_by",
+    cascade={"completions": "task_id"},
+    fields={
+        "title": Field(Kind.STR, required=True, max_len=120),
+        "notes": Field(Kind.TEXT, max_len=1000),
+        "icon": Field(Kind.STR, max_len=64),
+        "assignees": Field(Kind.REFS, ref="members"),
+        # fixed: every assignee; rotating: one after the other; open: whoever is first
+        "assignment": Field(Kind.ENUM, choices=("fixed", "rotating", "open")),
+        "due": Field(Kind.DATE),
+        "repeat": Field(Kind.STR, max_len=100, check=recurrence.validate),
+        "points": Field(Kind.INT, min_value=0, max_value=10_000),
+        "needs_approval": Field(Kind.BOOL),
+        "position": Field(Kind.NUM),
+        # whose turn it is (rotating tasks)
+        "current_assignee": Field(Kind.REF, ref="members", server_only=True),
+        # a one-off task was completed
+        "done": Field(Kind.BOOL, server_only=True),
+        "created_by": Field(Kind.REF, ref="members", server_only=True),
+    },
+)
+
+COMPLETIONS = Collection(
+    name="completions",
+    fields={
+        "task_id": Field(Kind.REF, required=True, ref="tasks"),
+        # who did it
+        "member_id": Field(Kind.REF, required=True, ref="members"),
+        # the occurrence that was completed (recurring tasks must send it)
+        "due": Field(Kind.DATE),
+        # set by the server on creation; adults change it to decide
+        "status": Field(Kind.ENUM, choices=("pending", "approved", "rejected")),
+        "points": Field(Kind.INT, server_only=True),
+        "decided_by": Field(Kind.REF, ref="members", server_only=True),
+    },
+)
+
+POINTS = Collection(
+    name="points",
+    write_roles=NOBODY,
+    fields={
+        "member_id": Field(Kind.REF, required=True, ref="members"),
+        "delta": Field(Kind.INT, required=True, min_value=-1_000_000, max_value=1_000_000),
+        "reason": Field(
+            Kind.ENUM, required=True, choices=("task", "reward", "adjustment", "reversal")
+        ),
+        "ref_id": Field(Kind.STR, max_len=40),
+        "note": Field(Kind.STR, max_len=200),
+        "by": Field(Kind.REF, ref="members"),
+    },
+)
+
+REWARDS = Collection(
+    name="rewards",
+    write_roles=ADMIN_ROLES,
+    fields={
+        "title": Field(Kind.STR, required=True, max_len=120),
+        "icon": Field(Kind.STR, max_len=64),
+        "cost": Field(Kind.INT, required=True, min_value=1, max_value=1_000_000),
+        "active": Field(Kind.BOOL),
+        "position": Field(Kind.NUM),
+    },
+)
+
+REDEMPTIONS = Collection(
+    name="redemptions",
+    fields={
+        "reward_id": Field(Kind.REF, required=True, ref="rewards"),
+        "member_id": Field(Kind.REF, required=True, ref="members"),
+        "status": Field(Kind.ENUM, choices=("requested", "approved", "rejected", "cancelled")),
+        "cost": Field(Kind.INT, server_only=True),
+        "decided_by": Field(Kind.REF, ref="members", server_only=True),
+    },
+)
+
+COLLECTIONS: dict[str, Collection] = {
+    c.name: c
+    for c in (
+        MEMBERS,
+        SHOPPING_LISTS,
+        SHOPPING_ITEMS,
+        TASKS,
+        COMPLETIONS,
+        POINTS,
+        REWARDS,
+        REDEMPTIONS,
+    )
+}

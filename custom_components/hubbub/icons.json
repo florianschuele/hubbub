@@ -1,0 +1,23 @@
+{
+  "entity": {
+    "sensor": {
+      "points": {
+        "default": "mdi:star-circle"
+      },
+      "open_tasks": {
+        "default": "mdi:checkbox-marked-circle-outline"
+      }
+    }
+  },
+  "services": {
+    "add_task": {
+      "service": "mdi:checkbox-marked-circle-plus-outline"
+    },
+    "complete_task": {
+      "service": "mdi:check-circle"
+    },
+    "adjust_points": {
+      "service": "mdi:star-plus"
+    }
+  }
+}

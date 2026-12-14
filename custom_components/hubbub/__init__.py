@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from datetime import timedelta
 import hashlib
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 from homeassistant.components import frontend, panel_custom
 from homeassistant.components.http import StaticPathConfig
@@ -18,7 +19,7 @@ from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.typing import ConfigType
 
-from . import websocket_api
+from . import services, websocket_api
 from .const import (
     CONF_BOOTSTRAPPED,
     CONF_FIRST_MEMBER,
@@ -34,9 +35,11 @@ from .const import (
     STORAGE_VERSION,
 )
 from .domain import SYSTEM, Household, new_ulid
+from .events import async_setup_events
 from .remote_access import RemoteAccess, async_setup_remote_access, async_unload_remote_access
 from .selfcheck import async_run_selfcheck, update_repair_issue
 from .storage import HouseholdStorage
+from .wall import WallSessions
 
 PLATFORMS: list[Platform] = [
     Platform.BINARY_SENSOR,
@@ -57,6 +60,7 @@ class HubbubData:
     household: Household
     storage: HouseholdStorage
     remote: RemoteAccess
+    wall: WallSessions
 
 
 type HubbubConfigEntry = ConfigEntry[HubbubData]
@@ -65,18 +69,20 @@ type HubbubConfigEntry = ConfigEntry[HubbubData]
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     """Register things that exist once per HA instance."""
     websocket_api.async_setup(hass)
+    services.async_setup_services(hass)
     return True
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: HubbubConfigEntry) -> bool:
     """Load the household and start serving it."""
     storage = HouseholdStorage(hass, entry.entry_id)
-    household = Household(await storage.async_load())
+    household = Household(await storage.async_load(), tz=ZoneInfo(hass.config.time_zone))
     storage.attach(household)
     remote = await async_setup_remote_access(
         hass, entry.entry_id, household, entry.data[CONF_HOUSEHOLD_NAME]
     )
-    entry.runtime_data = HubbubData(household, storage, remote)
+    entry.runtime_data = HubbubData(household, storage, remote, WallSessions())
+    entry.async_on_unload(async_setup_events(hass, household))
 
     if not entry.data.get(CONF_BOOTSTRAPPED):
         first = entry.data.get(CONF_FIRST_MEMBER)

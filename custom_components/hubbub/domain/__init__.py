@@ -10,7 +10,8 @@ from .household import (
     RequestError,
 )
 from .ids import is_ulid, new_ulid
-from .schema import COLLECTIONS, Role
+from .rules import is_adult, open_tasks
+from .schema import COLLECTIONS, Rejected, Role
 
 __all__ = [
     "COLLECTIONS",
@@ -20,8 +21,11 @@ __all__ = [
     "Household",
     "OpResult",
     "Principal",
+    "Rejected",
     "RequestError",
     "Role",
+    "is_adult",
     "is_ulid",
     "new_ulid",
+    "open_tasks",
 ]

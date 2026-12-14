@@ -1,6 +1,14 @@
 /** Shapes of the sync protocol (shared by the HA WebSocket and the phone gateway). */
 
-export type CollectionName = "members" | "shopping_lists" | "shopping_items";
+export type CollectionName =
+  | "members"
+  | "shopping_lists"
+  | "shopping_items"
+  | "tasks"
+  | "completions"
+  | "points"
+  | "rewards"
+  | "redemptions";
 
 export interface BaseRecord {
   id: string;
@@ -18,6 +26,7 @@ export interface Member extends BaseRecord {
   birthday: string | null;
   ha_user_id: string | null;
   person_entity_id: string | null;
+  has_pin: boolean | null;
 }
 
 export interface ShoppingList extends BaseRecord {
@@ -38,10 +47,68 @@ export interface ShoppingItem extends BaseRecord {
   position: number | null;
 }
 
+export type Assignment = "fixed" | "rotating" | "open";
+
+export interface Task extends BaseRecord {
+  title: string;
+  notes: string | null;
+  icon: string | null;
+  assignees: string[] | null;
+  assignment: Assignment | null;
+  due: string | null;
+  repeat: string | null;
+  points: number | null;
+  needs_approval: boolean | null;
+  position: number | null;
+  current_assignee: string | null;
+  done: boolean | null;
+  created_by: string | null;
+}
+
+export interface Completion extends BaseRecord {
+  task_id: string;
+  member_id: string;
+  due: string | null;
+  /** null until the server has seen it */
+  status: "pending" | "approved" | "rejected" | null;
+  points: number | null;
+  decided_by: string | null;
+}
+
+export interface PointsEntry extends BaseRecord {
+  member_id: string;
+  delta: number;
+  reason: "task" | "reward" | "adjustment" | "reversal";
+  ref_id: string | null;
+  note: string | null;
+  by: string | null;
+}
+
+export interface Reward extends BaseRecord {
+  title: string;
+  icon: string | null;
+  cost: number;
+  active: boolean | null;
+  position: number | null;
+}
+
+export interface Redemption extends BaseRecord {
+  reward_id: string;
+  member_id: string;
+  status: "requested" | "approved" | "rejected" | "cancelled" | null;
+  cost: number | null;
+  decided_by: string | null;
+}
+
 export interface RecordTypes {
   members: Member;
   shopping_lists: ShoppingList;
   shopping_items: ShoppingItem;
+  tasks: Task;
+  completions: Completion;
+  points: PointsEntry;
+  rewards: Reward;
+  redemptions: Redemption;
 }
 
 export type AnyRecord = RecordTypes[CollectionName];

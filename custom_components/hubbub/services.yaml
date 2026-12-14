@@ -1,0 +1,56 @@
+add_task:
+  fields:
+    title:
+      required: true
+      example: "Water the plants"
+      selector:
+        text:
+    assignees:
+      example: "Anna"
+      selector:
+        text:
+          multiple: true
+    due:
+      selector:
+        date:
+    points:
+      selector:
+        number:
+          min: 0
+          max: 10000
+          mode: box
+    needs_approval:
+      selector:
+        boolean:
+
+complete_task:
+  fields:
+    task:
+      required: true
+      example: "Take out the trash"
+      selector:
+        text:
+    member:
+      example: "Anna"
+      selector:
+        text:
+
+adjust_points:
+  fields:
+    member:
+      required: true
+      example: "Anna"
+      selector:
+        text:
+    points:
+      required: true
+      example: 5
+      selector:
+        number:
+          min: -100000
+          max: 100000
+          mode: box
+    note:
+      example: "Helped with the groceries"
+      selector:
+        text:

@@ -33,6 +33,23 @@ Assistant, so a bug in it is a bug in Home Assistant.
 | Hygiene | Devices unused for 180 days are revoked automatically; one-click revoke; deleting a member revokes their devices |
 | Kill switch | `switch.hubbub_remote_access` |
 
+## Points, approvals and the wall tablet
+
+- Points are written only by the server, as a consequence of an approved
+  completion or reward, or by an admin. Clients cannot write the ledger, the
+  completion status on creation, or the points a completion is worth.
+- "Adult" means: an HA admin, a paired phone (phones belong to adult members),
+  an HA user linked to an adult member, or the wall tablet while an adult with
+  a PIN is selected. Only adults approve.
+- The wall tablet acts as the member who was selected (`Role.DISPLAY`), not as
+  the HA user logged in there. Selecting returns a random session token that
+  is bound to that HA user and expires after two minutes without activity.
+- Member PINs are 4–8 digits, stored as PBKDF2-SHA256 hashes and never sent
+  to clients (`has_pin` is). Five wrong PINs lock the member for a minute,
+  doubling with every further failure up to an hour. A 4-digit PIN keeps a
+  child from approving their own rewards; it does not protect against an
+  attacker with Home Assistant access.
+
 ## The phone
 
 - The private key is created non-extractable and stored in IndexedDB; scripts

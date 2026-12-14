@@ -30,6 +30,12 @@
     "sensor": {
       "paired_devices": {
         "name": "Paired devices"
+      },
+      "points": {
+        "name": "{member} points"
+      },
+      "open_tasks": {
+        "name": "{member} open tasks"
       }
     },
     "binary_sensor": {
@@ -42,6 +48,83 @@
     "exposure_problem": {
       "title": "More of Home Assistant is reachable from the internet than Hubbub needs",
       "description": "Hubbub checked your public address {url} and got answers for paths that must not be reachable from outside: {findings}.\n\nOnly `/api/hubbub/v1/` (and `/hubbub-app/` if you serve the app from Home Assistant) may be reachable. Fix the path rules of your tunnel or reverse proxy right away, or turn off Hubbub remote access until it is fixed."
+    }
+  },
+  "exceptions": {
+    "not_loaded": {
+      "message": "Hubbub is not set up."
+    },
+    "unknown_members": {
+      "message": "No member called \"{value}\"."
+    },
+    "unknown_tasks": {
+      "message": "No task called \"{value}\"."
+    },
+    "rejected": {
+      "message": "Hubbub refused the change: {error}"
+    },
+    "member_needed": {
+      "message": "This task has several assignees; say who did it."
+    }
+  },
+  "services": {
+    "add_task": {
+      "name": "Add task",
+      "description": "Adds a task or chore to the family planner.",
+      "fields": {
+        "title": {
+          "name": "Title",
+          "description": "What needs to be done."
+        },
+        "assignees": {
+          "name": "Assignees",
+          "description": "Members by name or ID."
+        },
+        "due": {
+          "name": "Due date",
+          "description": "When the task is due."
+        },
+        "points": {
+          "name": "Points",
+          "description": "Points credited when the task is done."
+        },
+        "needs_approval": {
+          "name": "Needs approval",
+          "description": "A parent must approve before points are credited."
+        }
+      }
+    },
+    "complete_task": {
+      "name": "Complete task",
+      "description": "Checks off a task, as if done in the app.",
+      "fields": {
+        "task": {
+          "name": "Task",
+          "description": "Title or ID of the task."
+        },
+        "member": {
+          "name": "Member",
+          "description": "Who did it, by name or ID. Defaults to whose turn it is."
+        }
+      }
+    },
+    "adjust_points": {
+      "name": "Adjust points",
+      "description": "Adds or removes points for a member.",
+      "fields": {
+        "member": {
+          "name": "Member",
+          "description": "Name or ID of the member."
+        },
+        "points": {
+          "name": "Points",
+          "description": "Positive to add, negative to remove."
+        },
+        "note": {
+          "name": "Note",
+          "description": "Why the points changed."
+        }
+      }
     }
   }
 }

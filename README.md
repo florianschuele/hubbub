@@ -6,18 +6,33 @@ Assistant. Phones get an installable web app that works offline and syncs from
 anywhere, without being part of your home network and without access to Home
 Assistant itself.
 
-> **Status: early development (0.2).** Members, shopping lists, the Home
-> Assistant panel and the phone app work. Tasks, points and the calendar are
-> next. Don't rely on it for your family's data yet.
+> **Status: early development (0.3).** Members, shopping lists, chores with
+> points and rewards, the Home Assistant panel, a basic wall-tablet mode and the
+> phone app work. The calendar is next. Don't rely on it for your family's data
+> yet.
 
 ## What works today
 
 - Set up a household in the Home Assistant UI
-- **Hubbub panel** in the sidebar: shopping lists and household members, live
-  across every open browser
+- **Hubbub panel** in the sidebar: tasks, shopping lists, rewards and household
+  members, live across every open browser
 - Each shopping list is a **`todo` entity** (`todo.hubbub_<list>`), so it works
   with Assist ("add milk to groceries"), the stock to-do card and automations
 - Typing "2 kg Flour" or "Eggs 10" fills in quantity and unit
+- **Tasks and chores**: one-off or repeating (daily, weekly on chosen days,
+  monthly), for one person, everyone, taking turns or whoever is first; overdue
+  chores move on to the next date when done instead of piling up
+- **Points and rewards**: chores can earn points, optionally confirmed by a
+  parent first; children ask for rewards, parents approve. Points are only ever
+  credited by Home Assistant, from a ledger that keeps every change
+- **Wall mode** (`/hubbub/wall`) for a shared tablet: everyone's day at a
+  glance; tap your name (and PIN) to check off chores and ask for rewards;
+  parents approve with their PIN
+- `sensor.hubbub_<member>_points` and `sensor.hubbub_<member>_open_tasks`,
+  events (`hubbub_task_completed`, `hubbub_points_changed`,
+  `hubbub_reward_requested`, `hubbub_reward_approved`) and actions
+  (`hubbub.add_task`, `hubbub.complete_task`, `hubbub.adjust_points`) for
+  automations
 - Data is stored in Home Assistant's `.storage` and is part of every backup
 - **Phone app**: an installable web app (from `https://hubbub.schuele-embedded.de`
   or served by your own Home Assistant at `/hubbub-app/`) that works offline and

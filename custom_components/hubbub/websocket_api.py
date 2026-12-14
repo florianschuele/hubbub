@@ -17,7 +17,17 @@ from homeassistant.core import HomeAssistant, callback
 import voluptuous as vol
 
 from .const import CONF_HOUSEHOLD_NAME, DOMAIN
-from .domain import MAX_OPS_PER_REQUEST, Change, Household, Principal, RequestError, Role
+from .domain import (
+    MAX_OPS_PER_REQUEST,
+    Change,
+    Household,
+    Principal,
+    Rejected,
+    RequestError,
+    Role,
+    is_adult,
+)
+from .domain.pin import hash_pin, valid_pin, verify_pin
 from .gateway.signature import b64url_encode
 from .gateway.state import CENTRAL_APP_ORIGIN
 
@@ -27,7 +37,7 @@ if TYPE_CHECKING:
     from . import HubbubConfigEntry
 
 API_VERSION = 1
-CAPABILITIES = ["members", "shopping"]
+CAPABILITIES = ["members", "shopping", "tasks", "points"]
 
 
 @callback
@@ -38,6 +48,9 @@ def async_setup(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_subscribe)
     websocket_api.async_register_command(hass, ws_users)
     websocket_api.async_register_command(hass, ws_gateway_subscribe)
+    websocket_api.async_register_command(hass, ws_wall_unlock)
+    websocket_api.async_register_command(hass, ws_wall_act)
+    websocket_api.async_register_command(hass, ws_wall_lock)
     for command in _ADMIN_COMMANDS:
         websocket_api.async_register_command(hass, command)
 
@@ -78,6 +91,7 @@ def ws_info(
             "api_version": API_VERSION,
             "capabilities": CAPABILITIES,
             "is_admin": principal.role is Role.ADMIN,
+            "is_adult": is_adult(entry.runtime_data.household, principal),
             "member_id": principal.member_id,
             "user_id": connection.user.id,
         },
@@ -170,7 +184,7 @@ async def ws_users(
 _ADMIN_COMMANDS: list[Any] = []
 
 
-def _admin(schema: dict[Any, Any]) -> Any:
+def _admin(schema: dict[Any, Any], *, with_user: bool = False) -> Any:
     """Register an admin-only command that receives the loaded entry."""
 
     def decorator(func: Any) -> Any:
@@ -185,7 +199,10 @@ def _admin(schema: dict[Any, Any]) -> Any:
                 _not_loaded(connection, msg)
                 return
             try:
-                result = await func(hass, entry, msg)
+                if with_user:
+                    result = await func(hass, entry, msg, connection.user)
+                else:
+                    result = await func(hass, entry, msg)
             except (ValueError, KeyError) as err:
                 code = str(err).strip("'")
                 connection.send_error(msg["id"], "invalid", code)
@@ -363,3 +380,141 @@ def ws_gateway_subscribe(
 
     connection.subscriptions[msg["id"]] = close
     connection.send_result(msg["id"])
+
+
+# ------------------------------------------------------------------ the wall
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "hubbub/wall/unlock",
+        vol.Required("member_id"): str,
+        vol.Optional("pin"): vol.All(str, vol.Length(max=16)),
+    }
+)
+@websocket_api.async_response
+async def ws_wall_unlock(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Select a member on the wall tablet (with their PIN, if they have one)."""
+    entry = _entry(hass)
+    if entry is None:
+        _not_loaded(connection, msg)
+        return
+    household = entry.runtime_data.household
+    wall = entry.runtime_data.wall
+    member_id = msg["member_id"]
+    member = household.get("members", member_id)
+    if member is None:
+        connection.send_error(msg["id"], "invalid", "unknown_member")
+        return
+    if (retry := wall.guard.retry_after(member_id)) > 0:
+        connection.send_error(msg["id"], "locked", f"retry_after:{int(retry) + 1}")
+        return
+    pin_hash = member.get("pin_hash")
+    if pin_hash:
+        pin = msg.get("pin")
+        if pin is None:
+            connection.send_error(msg["id"], "pin_required", "pin_required")
+            return
+        if not await hass.async_add_executor_job(verify_pin, pin, pin_hash):
+            wall.guard.failed(member_id)
+            connection.send_error(msg["id"], "wrong_pin", "wrong_pin")
+            return
+        wall.guard.succeeded(member_id)
+    token = wall.open(member_id, connection.user.id)
+    principal = Principal(Role.DISPLAY, member_id)
+    connection.send_result(
+        msg["id"],
+        {"token": token, "member_id": member_id, "is_adult": is_adult(household, principal)},
+    )
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "hubbub/wall/act",
+        vol.Required("token"): str,
+        vol.Required("ops"): vol.All(list, vol.Length(max=MAX_OPS_PER_REQUEST)),
+    }
+)
+@callback
+def ws_wall_act(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Apply operations as the member selected on the wall."""
+    entry = _entry(hass)
+    if entry is None:
+        _not_loaded(connection, msg)
+        return
+    member_id = entry.runtime_data.wall.use(msg["token"], connection.user.id)
+    if member_id is None:
+        connection.send_error(msg["id"], "session_expired", "session_expired")
+        return
+    household = entry.runtime_data.household
+    try:
+        results = household.apply(msg["ops"], Principal(Role.DISPLAY, member_id))
+    except RequestError as err:
+        connection.send_error(msg["id"], "invalid_request", str(err))
+        return
+    connection.send_result(msg["id"], {"results": [r.as_dict() for r in results]})
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): "hubbub/wall/lock", vol.Required("token"): str}
+)
+@callback
+def ws_wall_lock(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """End a wall session."""
+    entry = _entry(hass)
+    if entry is not None:
+        entry.runtime_data.wall.close(msg["token"])
+    connection.send_result(msg["id"])
+
+
+# ------------------------------------------------------- members and points
+
+
+@_admin(
+    {
+        vol.Required("type"): "hubbub/member/set_pin",
+        vol.Required("member_id"): str,
+        vol.Required("pin"): vol.Any(None, str),
+    }
+)
+async def ws_member_set_pin(
+    hass: HomeAssistant, entry: HubbubConfigEntry, msg: dict[str, Any]
+) -> Any:
+    """Set or clear a member's wall PIN."""
+    pin = msg["pin"]
+    if pin is not None and not valid_pin(pin):
+        raise ValueError("invalid_pin")
+    pin_hash = None if pin is None else await hass.async_add_executor_job(hash_pin, pin)
+    entry.runtime_data.household.set_pin_hash(msg["member_id"], pin_hash)
+    entry.runtime_data.wall.close_member(msg["member_id"])
+    entry.runtime_data.wall.guard.succeeded(msg["member_id"])
+    return None
+
+
+@_admin(
+    {
+        vol.Required("type"): "hubbub/points/adjust",
+        vol.Required("member_id"): str,
+        vol.Required("delta"): vol.All(int, vol.Range(min=-100_000, max=100_000)),
+        vol.Optional("note"): vol.Any(None, vol.All(str, vol.Length(max=200))),
+    },
+    with_user=True,
+)
+async def ws_points_adjust(
+    hass: HomeAssistant, entry: HubbubConfigEntry, msg: dict[str, Any], user: User
+) -> Any:
+    """Correct a member's points by hand."""
+    household = entry.runtime_data.household
+    if msg["delta"] == 0:
+        raise ValueError("invalid_delta")
+    by = principal_for_user(household, user).member_id
+    try:
+        return household.adjust_points(msg["member_id"], msg["delta"], msg.get("note"), by)
+    except Rejected as err:
+        raise ValueError(err.code) from err

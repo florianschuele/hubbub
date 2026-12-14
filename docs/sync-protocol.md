@@ -31,6 +31,34 @@ WebSocket (`hubbub/sync`); phones speak it over the gateway
 - Tombstones and remembered operation IDs are kept for 90 days. A client whose
   cursor is older gets `"full": true` and replaces its replica.
 
+## Collections
+
+`members`, `shopping_lists`, `shopping_items`, `tasks`, `completions`,
+`points`, `rewards`, `redemptions`. Field definitions live in
+`custom_components/hubbub/domain/schema.py`.
+
+Some collections have rules beyond field validation
+(`custom_components/hubbub/domain/rules.py`). Clients *ask*, the server
+*decides*:
+
+- A client checks off a task by creating a `completions` record with
+  `task_id`, `member_id` and, for repeating tasks, the `due` date it saw. The
+  server sets `status` (`approved`, or `pending` if the task needs a parent's
+  approval and the actor is not an adult), snapshots `points`, writes a
+  `points` entry, and moves the task on (next date and next person, or
+  `done`). A completion for an occurrence that was already completed is
+  rejected with `already_done`.
+- Adults decide by writing `status` on a completion or redemption. Allowed
+  changes: pending → approved/rejected, approved → rejected (points are
+  reversed), requested → approved/rejected/cancelled.
+- `points` cannot be written by any client; it changes only as a consequence
+  of the above, or through the admin command `hubbub/points/adjust`.
+- Completions and redemptions are never deleted (history).
+
+Clients may predict these effects for an offline user (the app moves a
+repeating task to its next date right away); the next sync replaces the
+prediction with the server's records.
+
 ## Request and response
 
 ```json

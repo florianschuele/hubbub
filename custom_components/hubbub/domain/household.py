@@ -18,12 +18,13 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable, Mapping
 import copy
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta, tzinfo
 import logging
 from typing import Any
 
-from .ids import is_ulid
-from .schema import COLLECTIONS, Collection, Role, ValidationError
+from .ids import is_ulid, new_ulid
+from .rules import RULES
+from .schema import COLLECTIONS, Collection, Kind, Rejected, Role, ValidationError
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -85,10 +86,7 @@ class Change:
 Listener = Callable[[list[Change]], None]
 
 
-class _Rejected(Exception):
-    def __init__(self, code: str) -> None:
-        super().__init__(code)
-        self.code = code
+_Rejected = Rejected
 
 
 class Household:
@@ -98,9 +96,15 @@ class Household:
         self,
         data: Mapping[str, Any] | None = None,
         now: Callable[[], datetime] = _utcnow,
+        tz: tzinfo = UTC,
     ) -> None:
-        """Create a household, optionally from persisted data."""
+        """Create a household, optionally from persisted data.
+
+        ``tz`` is the household's time zone; it decides what "today" is for
+        due dates.
+        """
         self._now = now
+        self.tz = tz
         self._listeners: list[Listener] = []
         data = data or {}
         meta = data.get("meta", {})
@@ -123,6 +127,22 @@ class Household:
     def records(self, collection: str) -> list[dict[str, Any]]:
         """Return all live records of a collection, ordered by creation."""
         return [r for r in self._records[collection].values() if not r["deleted"]]
+
+    def today(self) -> date:
+        """The current date in the household's time zone."""
+        return self._now().astimezone(self.tz).date()
+
+    def balance(self, member_id: str) -> int:
+        """Points balance of a member: the sum of their ledger."""
+        return sum(p["delta"] for p in self.records("points") if p["member_id"] == member_id)
+
+    def reserved(self, member_id: str) -> int:
+        """Points promised to reward requests that await a decision."""
+        return sum(
+            r["cost"] or 0
+            for r in self.records("redemptions")
+            if r["member_id"] == member_id and r["status"] == "requested"
+        )
 
     def public(self, collection: str, record: Mapping[str, Any]) -> dict[str, Any]:
         """Return a copy of a record without private fields."""
@@ -195,6 +215,61 @@ class Household:
         record[name] = value
         self._touch(record)
         self._notify([Change(collection, record_id)])
+
+    def set_pin_hash(self, member_id: str, pin_hash: str | None) -> None:
+        """Store or clear a member's PIN hash (hashing happens outside)."""
+        record = self.get("members", member_id)
+        if record is None:
+            raise KeyError(member_id)
+        record["pin_hash"] = pin_hash
+        record["has_pin"] = pin_hash is not None
+        self._touch(record)
+        self._notify([Change("members", member_id)])
+
+    def adjust_points(
+        self, member_id: str, delta: int, note: str | None, by: str | None
+    ) -> dict[str, Any]:
+        """Correct a member's points by hand (admins, HA actions)."""
+        if self.get("members", member_id) is None:
+            raise Rejected("invalid_ref:member_id")
+        if by is not None and self.get("members", by) is None:
+            by = None
+        values = {"member_id": member_id, "delta": delta, "reason": "adjustment", "note": note}
+        values = {k: COLLECTIONS["points"].fields[k].validate(k, v) for k, v in values.items()}
+        changes: list[Change] = []
+        record_id = self.create("points", {**values, "by": by}, changes)
+        self._notify(changes)
+        return self.public("points", self._records["points"][record_id])
+
+    # ------------------------------------------------- server-side effects
+
+    def create(self, collection: str, values: Mapping[str, Any], changes: list[Change]) -> str:
+        """Create a record without permission checks (derived records only)."""
+        record_id = new_ulid()
+        record: dict[str, Any] = {
+            "id": record_id,
+            "seq": 0,
+            "created_at": _iso(self._now()),
+            "updated_at": "",
+            "deleted": False,
+        }
+        record.update(dict.fromkeys(COLLECTIONS[collection].fields))
+        record.update(values)
+        self._records[collection][record_id] = record
+        self._touch(record)
+        changes.append(Change(collection, record_id))
+        return record_id
+
+    def update(
+        self, collection: str, record_id: str, values: Mapping[str, Any], changes: list[Change]
+    ) -> None:
+        """Change a live record without permission checks (derived changes only)."""
+        record = self.get(collection, record_id)
+        if record is None or all(record.get(k) == v for k, v in values.items()):
+            return
+        record.update(values)
+        self._touch(record)
+        changes.append(Change(collection, record_id))
 
     def compact(self) -> None:
         """Drop tombstones and remembered operation IDs past the retention period."""
@@ -280,6 +355,10 @@ class Household:
             case "delete":
                 if "fields" in op:
                     raise _Rejected("invalid_op")
+                rules = RULES.get(coll.name)
+                record = self.get(coll.name, record_id)
+                if rules is not None and record is not None:
+                    rules.check_delete(self, record, principal)
                 return self._delete(coll, record_id, changes)
         raise _Rejected("invalid_op")
 
@@ -304,9 +383,15 @@ class Household:
             if spec.server_only and principal.role is not Role.SYSTEM:
                 raise _Rejected(f"read_only:{name}")
             value = spec.validate(name, raw)
-            if spec.ref is not None and value is not None and self.get(spec.ref, value) is None:
-                raise _Rejected(f"invalid_ref:{name}")
+            if spec.ref is not None and value is not None:
+                targets = value if spec.kind is Kind.REFS else [value]
+                if any(self.get(spec.ref, target) is None for target in targets):
+                    raise _Rejected(f"invalid_ref:{name}")
             values[name] = value
+
+        rules = RULES.get(coll.name)
+        if rules is not None:
+            values = rules.check_put(self, existing, values, principal)
 
         if existing is None:
             if (
@@ -330,12 +415,17 @@ class Household:
             records[record_id] = record
             self._touch(record)
             changes.append(Change(coll.name, record_id))
+            if rules is not None:
+                rules.after_put(self, record, None, principal, changes)
             return "applied"
 
         if any(existing.get(name) != value for name, value in values.items()):
+            previous = dict(existing)
             existing.update(values)
             self._touch(existing)
             changes.append(Change(coll.name, record_id))
+            if rules is not None:
+                rules.after_put(self, existing, previous, principal, changes)
         return "applied"
 
     def _delete(self, coll: Collection, record_id: str, changes: list[Change]) -> str:
@@ -347,9 +437,13 @@ class Household:
             for child_id, child_record in list(self._records[child_name].items()):
                 if not child_record["deleted"] and child_record.get(foreign_key) == record_id:
                     self._delete(child, child_id, changes)
+        previous = dict(record)
         for name in coll.fields:
             record.pop(name, None)
         record["deleted"] = True
         self._touch(record)
         changes.append(Change(coll.name, record_id))
+        rules = RULES.get(coll.name)
+        if rules is not None:
+            rules.after_delete(self, previous, changes)
         return "applied"

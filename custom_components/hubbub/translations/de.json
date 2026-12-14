@@ -30,6 +30,12 @@
     "sensor": {
       "paired_devices": {
         "name": "Gekoppelte Geräte"
+      },
+      "points": {
+        "name": "{member} Punkte"
+      },
+      "open_tasks": {
+        "name": "{member} offene Aufgaben"
       }
     },
     "binary_sensor": {
@@ -42,6 +48,83 @@
     "exposure_problem": {
       "title": "Mehr von Home Assistant ist aus dem Internet erreichbar, als Hubbub braucht",
       "description": "Hubbub hat deine öffentliche Adresse {url} geprüft und Antworten für Pfade bekommen, die von außen nicht erreichbar sein dürfen: {findings}.\n\nErreichbar sein darf nur `/api/hubbub/v1/` (und `/hubbub-app/`, wenn die App von Home Assistant ausgeliefert wird). Korrigiere sofort die Pfadregeln deines Tunnels oder Reverse Proxys oder schalte den Hubbub-Fernzugriff aus, bis das erledigt ist."
+    }
+  },
+  "exceptions": {
+    "not_loaded": {
+      "message": "Hubbub ist nicht eingerichtet."
+    },
+    "unknown_members": {
+      "message": "Kein Mitglied namens „{value}“."
+    },
+    "unknown_tasks": {
+      "message": "Keine Aufgabe namens „{value}“."
+    },
+    "rejected": {
+      "message": "Hubbub hat die Änderung abgelehnt: {error}"
+    },
+    "member_needed": {
+      "message": "Diese Aufgabe hat mehrere Zuständige; gib an, wer sie erledigt hat."
+    }
+  },
+  "services": {
+    "add_task": {
+      "name": "Aufgabe hinzufügen",
+      "description": "Fügt dem Familienplaner eine Aufgabe hinzu.",
+      "fields": {
+        "title": {
+          "name": "Titel",
+          "description": "Was zu tun ist."
+        },
+        "assignees": {
+          "name": "Zuständige",
+          "description": "Mitglieder per Name oder ID."
+        },
+        "due": {
+          "name": "Fällig am",
+          "description": "Wann die Aufgabe fällig ist."
+        },
+        "points": {
+          "name": "Punkte",
+          "description": "Punkte, die es für die erledigte Aufgabe gibt."
+        },
+        "needs_approval": {
+          "name": "Bestätigung nötig",
+          "description": "Ein Elternteil muss bestätigen, bevor es Punkte gibt."
+        }
+      }
+    },
+    "complete_task": {
+      "name": "Aufgabe erledigen",
+      "description": "Hakt eine Aufgabe ab, wie in der App.",
+      "fields": {
+        "task": {
+          "name": "Aufgabe",
+          "description": "Titel oder ID der Aufgabe."
+        },
+        "member": {
+          "name": "Mitglied",
+          "description": "Wer sie erledigt hat, per Name oder ID. Standard: wer an der Reihe ist."
+        }
+      }
+    },
+    "adjust_points": {
+      "name": "Punkte anpassen",
+      "description": "Gibt einem Mitglied Punkte oder zieht welche ab.",
+      "fields": {
+        "member": {
+          "name": "Mitglied",
+          "description": "Name oder ID des Mitglieds."
+        },
+        "points": {
+          "name": "Punkte",
+          "description": "Positiv zum Gutschreiben, negativ zum Abziehen."
+        },
+        "note": {
+          "name": "Notiz",
+          "description": "Warum sich die Punkte ändern."
+        }
+      }
     }
   }
 }

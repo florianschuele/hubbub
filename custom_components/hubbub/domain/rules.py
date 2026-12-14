@@ -1,0 +1,384 @@
+"""Collection-specific rules: who may do what, and what follows from it.
+
+The household applies operations generically (validate, merge, store). For
+some collections that is not enough: completing a chore credits points and
+moves the chore to its next date and assignee; approving a reward spends
+points. Those consequences are computed here, on the server, so a client can
+never award itself points. Clients only *ask* (create a completion or a
+redemption); the server decides.
+
+Who counts as an adult (may approve, may act for others):
+
+* HA admins in the panel and Home Assistant itself;
+* HA users and paired phones linked to an adult member;
+* the wall tablet while an adult is selected there, but only if that adult
+  has a PIN (otherwise a child could just tap the parent's avatar).
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from datetime import date
+from typing import TYPE_CHECKING, Any
+
+from . import recurrence
+from .schema import Rejected, Role
+
+if TYPE_CHECKING:
+    from .household import Change, Household, Principal
+
+
+def is_adult(household: Household, principal: Principal) -> bool:
+    """Whether the principal may approve and act for other members."""
+    if principal.role in (Role.ADMIN, Role.SYSTEM):
+        return True
+    if principal.member_id is None:
+        return False
+    member = household.get("members", principal.member_id)
+    if member is None or member["kind"] != "adult":
+        return False
+    if principal.role is Role.DISPLAY:
+        return bool(member.get("has_pin"))
+    return True
+
+
+def _may_act_for(household: Household, principal: Principal, member_id: str) -> bool:
+    return principal.member_id == member_id or is_adult(household, principal)
+
+
+class Rules:
+    """Hooks for one collection; the defaults allow everything."""
+
+    def check_put(
+        self,
+        household: Household,
+        existing: Mapping[str, Any] | None,
+        values: dict[str, Any],
+        principal: Principal,
+    ) -> dict[str, Any]:
+        """Validate a put; may add server-derived values. Raise Rejected to refuse."""
+        return values
+
+    def after_put(
+        self,
+        household: Household,
+        record: dict[str, Any],
+        previous: Mapping[str, Any] | None,
+        principal: Principal,
+        changes: list[Change],
+    ) -> None:
+        """Apply consequences of a stored put (``previous`` is None on create)."""
+
+    def check_delete(
+        self, household: Household, record: Mapping[str, Any], principal: Principal
+    ) -> None:
+        """Raise Rejected to refuse a delete."""
+
+    def after_delete(
+        self, household: Household, previous: Mapping[str, Any], changes: list[Change]
+    ) -> None:
+        """Apply consequences of a delete (also for cascaded deletes)."""
+
+
+def _merged(existing: Mapping[str, Any] | None, values: Mapping[str, Any], key: str) -> Any:
+    if key in values:
+        return values[key]
+    return None if existing is None else existing.get(key)
+
+
+class MemberRules(Rules):
+    """Removing a member takes them out of every task."""
+
+    def after_delete(
+        self, household: Household, previous: Mapping[str, Any], changes: list[Change]
+    ) -> None:
+        member_id = previous["id"]
+        for task in household.records("tasks"):
+            if member_id in (task["assignees"] or []):
+                assignees = [a for a in task["assignees"] if a != member_id]
+                household.update("tasks", task["id"], {"assignees": assignees}, changes)
+                TaskRules.fix_turn(household, household.get("tasks", task["id"]), changes)
+
+
+class TaskRules(Rules):
+    """Repeat rules need a due date; rotating tasks always know whose turn it is."""
+
+    def check_put(
+        self,
+        household: Household,
+        existing: Mapping[str, Any] | None,
+        values: dict[str, Any],
+        principal: Principal,
+    ) -> dict[str, Any]:
+        if _merged(existing, values, "repeat") and not _merged(existing, values, "due"):
+            raise Rejected("required:due")
+        return values
+
+    def after_put(
+        self,
+        household: Household,
+        record: dict[str, Any],
+        previous: Mapping[str, Any] | None,
+        principal: Principal,
+        changes: list[Change],
+    ) -> None:
+        self.fix_turn(household, record, changes)
+
+    @staticmethod
+    def fix_turn(
+        household: Household, task: Mapping[str, Any] | None, changes: list[Change]
+    ) -> None:
+        """Keep ``current_assignee`` consistent with assignment and assignees."""
+        if task is None:
+            return
+        assignees = task["assignees"] or []
+        current = task["current_assignee"]
+        if task["assignment"] == "rotating" and assignees:
+            if current not in assignees:
+                household.update("tasks", task["id"], {"current_assignee": assignees[0]}, changes)
+        elif current is not None:
+            household.update("tasks", task["id"], {"current_assignee": None}, changes)
+
+
+def _award(
+    household: Household,
+    member_id: str,
+    delta: int,
+    reason: str,
+    ref_id: str,
+    by: str | None,
+    changes: list[Change],
+) -> None:
+    if delta:
+        household.create(
+            "points",
+            {"member_id": member_id, "delta": delta, "reason": reason, "ref_id": ref_id, "by": by},
+            changes,
+        )
+
+
+class CompletionRules(Rules):
+    """Completing a task, and approving or rejecting a completion."""
+
+    def check_put(
+        self,
+        household: Household,
+        existing: Mapping[str, Any] | None,
+        values: dict[str, Any],
+        principal: Principal,
+    ) -> dict[str, Any]:
+        if existing is not None:
+            return self._check_decision(household, existing, values, principal)
+
+        if values.get("status") is not None:
+            raise Rejected("read_only:status")
+        task = household.get("tasks", values["task_id"]) if values.get("task_id") else None
+        if task is None:
+            raise Rejected("required:task_id")
+        member_id = values.get("member_id")
+        if member_id is None:
+            raise Rejected("required:member_id")
+        if not _may_act_for(household, principal, member_id):
+            raise Rejected("forbidden")
+        assignees = task["assignees"] or []
+        if task["assignment"] != "open" and assignees and member_id not in assignees:
+            raise Rejected("not_assignee")
+        if task["repeat"]:
+            # Recurring: the client names the occurrence it saw. If someone else
+            # completed it in the meantime, the task has moved on.
+            if values.get("due") != task["due"]:
+                raise Rejected("already_done")
+        elif task["done"]:
+            raise Rejected("already_done")
+
+        adult = is_adult(household, principal)
+        approved = not task["needs_approval"] or adult
+        return {
+            **values,
+            "due": task["due"],
+            "status": "approved" if approved else "pending",
+            "points": task["points"] or 0,
+            "decided_by": principal.member_id if task["needs_approval"] and adult else None,
+        }
+
+    def _check_decision(
+        self,
+        household: Household,
+        existing: Mapping[str, Any],
+        values: dict[str, Any],
+        principal: Principal,
+    ) -> dict[str, Any]:
+        if set(values) - {"status"}:
+            raise Rejected("read_only")
+        new = values.get("status", existing["status"])
+        if new == existing["status"]:
+            return {}
+        if not is_adult(household, principal):
+            raise Rejected("forbidden")
+        allowed = {("pending", "approved"), ("pending", "rejected"), ("approved", "rejected")}
+        if (existing["status"], new) not in allowed:
+            raise Rejected("invalid_transition")
+        return {"status": new, "decided_by": principal.member_id}
+
+    def after_put(
+        self,
+        household: Household,
+        record: dict[str, Any],
+        previous: Mapping[str, Any] | None,
+        principal: Principal,
+        changes: list[Change],
+    ) -> None:
+        member_id, points, by = record["member_id"], record["points"] or 0, record["decided_by"]
+        if previous is None:
+            self._advance(household, record["task_id"], changes)
+            if record["status"] == "approved":
+                _award(household, member_id, points, "task", record["id"], by, changes)
+            return
+        if previous["status"] == record["status"]:
+            return
+        if record["status"] == "approved":
+            _award(household, member_id, points, "task", record["id"], by, changes)
+        elif record["status"] == "rejected":
+            if previous["status"] == "approved":
+                _award(household, member_id, -points, "reversal", record["id"], by, changes)
+            task = household.get("tasks", record["task_id"])
+            if task is not None and not task["repeat"]:
+                household.update("tasks", task["id"], {"done": False}, changes)
+
+    @staticmethod
+    def _advance(household: Household, task_id: str, changes: list[Change]) -> None:
+        task = household.get("tasks", task_id)
+        if task is None:
+            return
+        if not task["repeat"]:
+            household.update("tasks", task_id, {"done": True}, changes)
+            return
+        rule = recurrence.parse(task["repeat"])
+        due = rule.next_due(date.fromisoformat(task["due"]), household.today())
+        update: dict[str, Any] = {"due": due.isoformat()}
+        assignees = task["assignees"] or []
+        if task["assignment"] == "rotating" and assignees:
+            current = task["current_assignee"]
+            index = assignees.index(current) if current in assignees else -1
+            update["current_assignee"] = assignees[(index + 1) % len(assignees)]
+        household.update("tasks", task_id, update, changes)
+
+    def check_delete(
+        self, household: Household, record: Mapping[str, Any], principal: Principal
+    ) -> None:
+        # History is kept; a wrong completion is rejected, not deleted.
+        raise Rejected("forbidden")
+
+
+class RedemptionRules(Rules):
+    """Asking for a reward, and deciding on the request."""
+
+    def check_put(
+        self,
+        household: Household,
+        existing: Mapping[str, Any] | None,
+        values: dict[str, Any],
+        principal: Principal,
+    ) -> dict[str, Any]:
+        if existing is not None:
+            return self._check_decision(household, existing, values, principal)
+
+        if values.get("status") is not None:
+            raise Rejected("read_only:status")
+        reward = household.get("rewards", values["reward_id"]) if values.get("reward_id") else None
+        if reward is None or reward["active"] is False:
+            raise Rejected("unavailable")
+        member_id = values.get("member_id")
+        if member_id is None:
+            raise Rejected("required:member_id")
+        if not _may_act_for(household, principal, member_id):
+            raise Rejected("forbidden")
+        cost = reward["cost"]
+        if household.balance(member_id) - household.reserved(member_id) < cost:
+            raise Rejected("insufficient_points")
+        adult = is_adult(household, principal)
+        return {
+            **values,
+            "status": "approved" if adult else "requested",
+            "cost": cost,
+            "decided_by": principal.member_id if adult else None,
+        }
+
+    def _check_decision(
+        self,
+        household: Household,
+        existing: Mapping[str, Any],
+        values: dict[str, Any],
+        principal: Principal,
+    ) -> dict[str, Any]:
+        if set(values) - {"status"}:
+            raise Rejected("read_only")
+        new = values.get("status", existing["status"])
+        if new == existing["status"]:
+            return {}
+        if existing["status"] != "requested":
+            raise Rejected("invalid_transition")
+        if new == "cancelled":
+            if not _may_act_for(household, principal, existing["member_id"]):
+                raise Rejected("forbidden")
+            return {"status": new}
+        if not is_adult(household, principal):
+            raise Rejected("forbidden")
+        if new == "approved" and household.balance(existing["member_id"]) < existing["cost"]:
+            raise Rejected("insufficient_points")
+        return {"status": new, "decided_by": principal.member_id}
+
+    def after_put(
+        self,
+        household: Household,
+        record: dict[str, Any],
+        previous: Mapping[str, Any] | None,
+        principal: Principal,
+        changes: list[Change],
+    ) -> None:
+        if record["status"] == "approved" and (
+            previous is None or previous["status"] != "approved"
+        ):
+            _award(
+                household,
+                record["member_id"],
+                -record["cost"],
+                "reward",
+                record["id"],
+                record["decided_by"],
+                changes,
+            )
+
+    def check_delete(
+        self, household: Household, record: Mapping[str, Any], principal: Principal
+    ) -> None:
+        raise Rejected("forbidden")
+
+
+RULES: dict[str, Rules] = {
+    "members": MemberRules(),
+    "tasks": TaskRules(),
+    "completions": CompletionRules(),
+    "redemptions": RedemptionRules(),
+}
+
+
+def responsible(task: Mapping[str, Any], member_id: str) -> bool:
+    """Whether a task is on this member's plate."""
+    assignees = task["assignees"] or []
+    match task["assignment"]:
+        case "rotating" if assignees:
+            return bool(task["current_assignee"] == member_id)
+        case "open":
+            return not assignees or member_id in assignees
+    return member_id in assignees
+
+
+def open_tasks(household: Household, member_id: str) -> list[dict[str, Any]]:
+    """Tasks the member should do today or should have done already."""
+    today = household.today().isoformat()
+    return [
+        t
+        for t in household.records("tasks")
+        if not t["done"] and (t["due"] is None or t["due"] <= today) and responsible(t, member_id)
+    ]

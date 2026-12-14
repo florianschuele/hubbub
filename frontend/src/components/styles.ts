@@ -87,3 +87,36 @@ export const sharedStyles = css`
     color: var(--text-primary-color, #fff);
   }
 `;
+
+/** Round member badge with initials in the member's color. */
+export const avatarStyles = css`
+  .avatar {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    font-size: 12px;
+    font-weight: 600;
+    color: #fff;
+    background: var(--avatar-color, #9e9e9e);
+  }
+  .avatar.large {
+    width: 72px;
+    height: 72px;
+    font-size: 28px;
+  }
+  .points {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 0 8px;
+    border-radius: 10px;
+    font-size: 0.85em;
+    background: var(--amber-color, #ffc107);
+    color: #3e2c00;
+    white-space: nowrap;
+  }
+`;

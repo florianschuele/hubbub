@@ -26,13 +26,17 @@ import { idbPersistence } from "../data/idb-persistence";
 import { type RejectedOp, Replica } from "../data/replica";
 import { SyncEngine } from "../data/sync-engine";
 import { localizer } from "../localize";
+import "../views/rewards-view";
 import "../views/shopping-view";
+import "../views/tasks-view";
 import { normalizeGatewayUrl, type PairingInvite, parsePairingFragment } from "./pairing-link";
 
 const SUSPECT_RETRY_MS = 15 * 60 * 1000;
 
 type Screen = "loading" | "welcome" | "invite" | "checking" | "ready" | "revoked";
-type Tab = "shopping" | "more";
+type Tab = "tasks" | "shopping" | "rewards" | "more";
+
+const TAB_ICONS: Record<Tab, string> = { tasks: "✓", shopping: "🛒", rewards: "★", more: "☰" };
 
 const isIos = () => /iPad|iPhone|iPod/.test(navigator.userAgent);
 const isStandalone = () =>
@@ -77,7 +81,7 @@ export class HubbubApp extends LitElement {
   constructor() {
     super();
     this.screen = "loading";
-    this.tab = "shopping";
+    this.tab = (localStorage.getItem("hubbub.app.tab") as Tab | null) ?? "tasks";
     this.busy = false;
     this.revision = 0;
     this.scanning = false;
@@ -435,22 +439,40 @@ export class HubbubApp extends LitElement {
             ${this.error}
           </p>`
         : nothing}
-      <main class="content">
-        ${this.tab === "shopping" && this.replica
-          ? html`<hubbub-shopping-view .replica=${this.replica} .localize=${this.localize}
-              .revision=${this.revision}></hubbub-shopping-view>`
-          : this.renderMore()}
-      </main>
+      <main class="content">${this.renderTab()}</main>
       <nav class="tabs">
-        ${(["shopping", "more"] as const).map(
+        ${(["tasks", "shopping", "rewards", "more"] as const).map(
           (tab) => html`<button class=${this.tab === tab ? "active" : ""}
-              aria-current=${this.tab === tab ? "page" : "false"} @click=${() => (this.tab = tab)}>
-              <span class="icon" aria-hidden="true">${tab === "shopping" ? "🛒" : "☰"}</span>
-              ${t(tab === "shopping" ? "tab.shopping" : "app.more")}
+              aria-current=${this.tab === tab ? "page" : "false"} @click=${() => this.selectTab(tab)}>
+              <span class="icon" aria-hidden="true">${TAB_ICONS[tab]}</span>
+              ${t(tab === "more" ? "app.more" : `tab.${tab}`)}
             </button>`,
         )}
       </nav>
     `;
+  }
+
+  private selectTab(tab: Tab) {
+    this.tab = tab;
+    localStorage.setItem("hubbub.app.tab", tab);
+  }
+
+  private renderTab() {
+    if (!this.replica) return nothing;
+    const me = this.identity?.memberId ?? null;
+    switch (this.tab) {
+      case "tasks":
+        return html`<hubbub-tasks-view .replica=${this.replica} .localize=${this.localize}
+          .revision=${this.revision} .me=${me} .isAdult=${true}></hubbub-tasks-view>`;
+      case "shopping":
+        return html`<hubbub-shopping-view .replica=${this.replica} .localize=${this.localize}
+          .revision=${this.revision}></hubbub-shopping-view>`;
+      case "rewards":
+        return html`<hubbub-rewards-view .replica=${this.replica} .localize=${this.localize}
+          .revision=${this.revision} .me=${me} .isAdult=${true}></hubbub-rewards-view>`;
+      default:
+        return this.renderMore();
+    }
   }
 
   private renderMore() {

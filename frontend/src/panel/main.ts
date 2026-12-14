@@ -10,6 +10,7 @@ import {
   type HaConnection,
   HaTransport,
   type HaUser,
+  HaWall,
   type HubbubInfo,
 } from "../data/ha-transport";
 import { Replica, type RejectedOp } from "../data/replica";
@@ -18,7 +19,10 @@ import { localizer, type Localize } from "../localize";
 import { sharedStyles } from "../components/styles";
 import "../views/devices-view";
 import "../views/members-view";
+import "../views/rewards-view";
 import "../views/shopping-view";
+import "../views/tasks-view";
+import "../views/wall-view";
 
 interface Hass {
   connection: HaConnection;
@@ -26,12 +30,18 @@ interface Hass {
   locale?: { language?: string };
 }
 
-type Tab = "shopping" | "members" | "devices";
+type Tab = "tasks" | "shopping" | "rewards" | "members" | "devices";
+
+interface Route {
+  prefix: string;
+  path: string;
+}
 
 export class HubbubPanel extends LitElement {
   static override properties = {
     hass: { attribute: false },
     narrow: { type: Boolean },
+    route: { attribute: false },
     tab: { state: true },
     info: { state: true },
     users: { state: true },
@@ -41,6 +51,7 @@ export class HubbubPanel extends LitElement {
 
   declare hass: Hass | undefined;
   declare narrow: boolean;
+  declare route: Route | undefined;
   declare tab: Tab;
   declare info: HubbubInfo | undefined;
   declare users: HaUser[];
@@ -50,12 +61,13 @@ export class HubbubPanel extends LitElement {
   private replica?: Replica;
   private engine?: SyncEngine;
   private admin?: HaAdmin;
+  private wall?: HaWall;
   private localize: Localize = localizer(undefined);
   private connected = false;
 
   constructor() {
     super();
-    this.tab = "shopping";
+    this.tab = (localStorage.getItem("hubbub.tab") as Tab | null) ?? "tasks";
     this.users = [];
     this.revision = 0;
     this.narrow = false;
@@ -86,6 +98,7 @@ export class HubbubPanel extends LitElement {
     if (!this.hass || !this.connected) return;
     const transport = new HaTransport(this.hass.connection);
     this.admin = new HaAdmin(this.hass.connection);
+    this.wall = new HaWall(this.hass.connection);
     const replica = new Replica();
     this.replica = replica;
     replica.addEventListener("change", () => this.revision++);
@@ -108,20 +121,44 @@ export class HubbubPanel extends LitElement {
     }
   }
 
+  private get wallMode(): boolean {
+    return this.route?.path?.startsWith("/wall") ?? false;
+  }
+
+  private navigate(path: string) {
+    window.history.pushState(null, "", `${this.route?.prefix ?? "/hubbub"}${path}`);
+    window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } }));
+  }
+
+  private selectTab(tab: Tab) {
+    this.tab = tab;
+    localStorage.setItem("hubbub.tab", tab);
+  }
+
   override render() {
+    if (this.wallMode) {
+      return this.replica && this.info && this.wall
+        ? html`<hubbub-wall-view .replica=${this.replica} .localize=${this.localize}
+            .revision=${this.revision} .wall=${this.wall}
+            .householdName=${this.info.household_name}
+            @exit=${() => this.navigate("")}></hubbub-wall-view>`
+        : nothing;
+    }
     const t = this.localize;
     const status = this.engine?.status ?? "syncing";
     return html`
       <div class="toolbar">
         <ha-menu-button .hass=${this.hass} .narrow=${this.narrow}></ha-menu-button>
         <h1>${this.info?.household_name ?? "Hubbub"}</h1>
+        <button class="wall-button" @click=${() => this.navigate("/wall")}>
+          ${t("tab.wall")}</button>
         <span class="status ${status}" title=${t(`sync.${status}`)} role="status"
           aria-label=${t(`sync.${status}`)}></span>
       </div>
       <nav role="tablist">
         ${this.tabs().map(
           (tab) => html`<button role="tab" aria-selected=${this.tab === tab}
-              class=${this.tab === tab ? "active" : ""} @click=${() => (this.tab = tab)}>
+              class=${this.tab === tab ? "active" : ""} @click=${() => this.selectTab(tab)}>
               ${t(`tab.${tab}`)}
             </button>`,
         )}
@@ -137,17 +174,28 @@ export class HubbubPanel extends LitElement {
   }
 
   private tabs(): Tab[] {
-    return this.info?.is_admin ? ["shopping", "members", "devices"] : ["shopping", "members"];
+    const tabs: Tab[] = ["tasks", "shopping", "rewards", "members"];
+    return this.info?.is_admin ? [...tabs, "devices"] : tabs;
   }
 
   private renderTab() {
-    switch (this.tab) {
+    const tab = this.tabs().includes(this.tab) ? this.tab : "tasks";
+    switch (tab) {
+      case "tasks":
+        return html`<hubbub-tasks-view .replica=${this.replica} .localize=${this.localize}
+          .revision=${this.revision} .me=${this.info!.member_id}
+          .isAdult=${this.info!.is_adult}></hubbub-tasks-view>`;
+      case "rewards":
+        return html`<hubbub-rewards-view .replica=${this.replica} .localize=${this.localize}
+          .revision=${this.revision} .me=${this.info!.member_id} .isAdult=${this.info!.is_adult}
+          .isAdmin=${this.info!.is_admin} .admin=${this.admin}></hubbub-rewards-view>`;
       case "shopping":
         return html`<hubbub-shopping-view .replica=${this.replica} .localize=${this.localize}
           .revision=${this.revision}></hubbub-shopping-view>`;
       case "members":
         return html`<hubbub-members-view .replica=${this.replica} .localize=${this.localize}
           .revision=${this.revision} .isAdmin=${this.info!.is_admin} .users=${this.users}
+          .admin=${this.admin}
           .currentMemberId=${this.info!.member_id}></hubbub-members-view>`;
       case "devices":
         return html`<hubbub-devices-view .admin=${this.admin} .replica=${this.replica}
@@ -176,6 +224,13 @@ export class HubbubPanel extends LitElement {
         margin: 0;
         font-size: 20px;
         font-weight: 400;
+      }
+      .wall-button {
+        color: inherit;
+        border: 1px solid currentColor;
+        border-radius: 18px;
+        min-height: 32px;
+        opacity: 0.85;
       }
       .status {
         width: 10px;

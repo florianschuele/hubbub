@@ -1,6 +1,6 @@
 /** Transport over Home Assistant's WebSocket (HA panel and wall tablet). */
 
-import type { Op, SyncResponse, Transport } from "./types";
+import type { Op, OpResult, PointsEntry, SyncResponse, Transport } from "./types";
 
 /** The part of home-assistant-js-websocket's Connection we use. */
 export interface HaConnection {
@@ -16,8 +16,41 @@ export interface HubbubInfo {
   api_version: number;
   capabilities: string[];
   is_admin: boolean;
+  is_adult: boolean;
   member_id: string | null;
   user_id: string;
+}
+
+export interface WallSession {
+  token: string;
+  member_id: string;
+  is_adult: boolean;
+}
+
+/** An error from Home Assistant's WebSocket API. */
+export interface HaError {
+  code: string;
+  message: string;
+}
+
+/** Acting as the member selected on the wall tablet (any HA user). */
+export class HaWall {
+  constructor(private readonly connection: HaConnection) {}
+
+  unlock = (memberId: string, pin?: string) =>
+    this.connection.sendMessagePromise<WallSession>({
+      type: "hubbub/wall/unlock",
+      member_id: memberId,
+      ...(pin ? { pin } : {}),
+    });
+  act = (token: string, ops: Op[]) =>
+    this.connection.sendMessagePromise<{ results: OpResult[] }>({
+      type: "hubbub/wall/act",
+      token,
+      ops,
+    });
+  lock = (token: string) =>
+    this.connection.sendMessagePromise<null>({ type: "hubbub/wall/lock", token });
 }
 
 export interface HaUser {
@@ -113,6 +146,10 @@ export class HaAdmin {
   device = (deviceId: string, action: "confirm" | "revoke" | "remove" | "rename", name?: string) =>
     this.call<GatewaySnapshot>("hubbub/device/update", { device_id: deviceId, action, name });
   audit = () => this.call<AuditEntry[]>("hubbub/audit");
+  setPin = (memberId: string, pin: string | null) =>
+    this.call<null>("hubbub/member/set_pin", { member_id: memberId, pin });
+  adjustPoints = (memberId: string, delta: number, note?: string) =>
+    this.call<PointsEntry>("hubbub/points/adjust", { member_id: memberId, delta, note });
 
   subscribe(onChange: () => void): Promise<() => Promise<void>> {
     return this.connection.subscribeMessage(onChange, { type: "hubbub/gateway/subscribe" });
