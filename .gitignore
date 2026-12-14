@@ -1,0 +1,22 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Frontend
+node_modules/
+frontend/dist/
+# built bundles are release artifacts, produced by CI
+custom_components/hubbub/frontend/
+
+# Local HA dev instance
+/config/
+
+# Editors
+.vscode/
+.idea/

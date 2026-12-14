@@ -1,0 +1,9 @@
+Hubbub
+Copyright 2026 The Hubbub authors
+
+This product includes software developed as part of the Hubbub project
+(https://github.com/florianschuele/hubbub), licensed under the Apache License 2.0.
+
+Third-party components bundled in release artifacts:
+
+- Lit (https://lit.dev), BSD-3-Clause, Copyright Google LLC

@@ -1,0 +1,24 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Haushalt einrichten",
+        "description": "Hubbub verwaltet Familienkalender, Aufgaben und Einkaufslisten direkt in Home Assistant.",
+        "data": {
+          "household_name": "Name des Haushalts",
+          "first_member": "Dein Name"
+        },
+        "data_description": {
+          "household_name": "Wird in der App angezeigt, zum Beispiel „Familie Müller“.",
+          "first_member": "Du wirst das erste erwachsene Mitglied. Weitere Mitglieder legst du im Hubbub-Panel an."
+        }
+      }
+    },
+    "error": {
+      "invalid_name": "Bitte einen Namen mit 1 bis 60 Zeichen eingeben."
+    },
+    "abort": {
+      "single_instance_allowed": "Hubbub ist bereits eingerichtet."
+    }
+  }
+}

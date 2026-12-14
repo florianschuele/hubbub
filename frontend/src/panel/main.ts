@@ -1,0 +1,216 @@
+/**
+ * The Hubbub panel in Home Assistant's sidebar. HA creates <hubbub-panel> and
+ * sets `hass`, `narrow` and `panel` on it.
+ */
+
+import { css, html, LitElement, nothing } from "lit";
+
+import { HaTransport, type HaConnection, type HaUser, type HubbubInfo } from "../data/ha-transport";
+import { Replica, type RejectedOp } from "../data/replica";
+import { SyncEngine } from "../data/sync-engine";
+import { localizer, type Localize } from "../localize";
+import { sharedStyles } from "../components/styles";
+import "../views/members-view";
+import "../views/shopping-view";
+
+interface Hass {
+  connection: HaConnection;
+  language?: string;
+  locale?: { language?: string };
+}
+
+type Tab = "shopping" | "members";
+
+export class HubbubPanel extends LitElement {
+  static override properties = {
+    hass: { attribute: false },
+    narrow: { type: Boolean },
+    tab: { state: true },
+    info: { state: true },
+    users: { state: true },
+    error: { state: true },
+    revision: { state: true },
+  };
+
+  declare hass: Hass | undefined;
+  declare narrow: boolean;
+  declare tab: Tab;
+  declare info: HubbubInfo | undefined;
+  declare users: HaUser[];
+  declare error: string | undefined;
+  declare revision: number;
+
+  private replica?: Replica;
+  private engine?: SyncEngine;
+  private localize: Localize = localizer(undefined);
+  private connected = false;
+
+  constructor() {
+    super();
+    this.tab = "shopping";
+    this.users = [];
+    this.revision = 0;
+    this.narrow = false;
+  }
+
+  override willUpdate(changed: Map<string, unknown>) {
+    if (changed.has("hass") && this.hass) {
+      this.localize = localizer(this.hass.locale?.language ?? this.hass.language);
+      if (!this.replica) void this.startSync();
+    }
+  }
+
+  override connectedCallback() {
+    super.connectedCallback();
+    this.connected = true;
+    if (this.hass && !this.replica) void this.startSync();
+  }
+
+  override disconnectedCallback() {
+    super.disconnectedCallback();
+    this.connected = false;
+    this.engine?.stop();
+    this.engine = undefined;
+    this.replica = undefined;
+  }
+
+  private async startSync() {
+    if (!this.hass || !this.connected) return;
+    const transport = new HaTransport(this.hass.connection);
+    const replica = new Replica();
+    this.replica = replica;
+    replica.addEventListener("change", () => this.revision++);
+    replica.addEventListener("rejected", (e) => {
+      const [first] = (e as CustomEvent<RejectedOp[]>).detail;
+      this.error = this.localize("error.rejected", { error: first.error });
+    });
+    try {
+      this.info = await transport.info();
+    } catch {
+      this.error = this.localize("error.not_loaded");
+      return;
+    }
+    const engine = new SyncEngine(replica, transport);
+    this.engine = engine;
+    engine.addEventListener("status", () => this.requestUpdate());
+    await engine.start();
+    if (this.info.is_admin) {
+      this.users = await transport.users().catch(() => []);
+    }
+  }
+
+  override render() {
+    const t = this.localize;
+    const status = this.engine?.status ?? "syncing";
+    return html`
+      <div class="toolbar">
+        <ha-menu-button .hass=${this.hass} .narrow=${this.narrow}></ha-menu-button>
+        <h1>${this.info?.household_name ?? "Hubbub"}</h1>
+        <span class="status ${status}" title=${t(`sync.${status}`)} role="status"
+          aria-label=${t(`sync.${status}`)}></span>
+      </div>
+      <nav role="tablist">
+        ${(["shopping", "members"] as const).map(
+          (tab) => html`<button role="tab" aria-selected=${this.tab === tab}
+              class=${this.tab === tab ? "active" : ""} @click=${() => (this.tab = tab)}>
+              ${t(`tab.${tab}`)}
+            </button>`,
+        )}
+      </nav>
+      ${this.error
+        ? html`<div class="error" role="alert">
+            ${this.error}
+            <button class="icon" @click=${() => (this.error = undefined)}>×</button>
+          </div>`
+        : nothing}
+      <main>${this.replica && this.info ? this.renderTab() : nothing}</main>
+    `;
+  }
+
+  private renderTab() {
+    switch (this.tab) {
+      case "shopping":
+        return html`<hubbub-shopping-view .replica=${this.replica} .localize=${this.localize}
+          .revision=${this.revision}></hubbub-shopping-view>`;
+      case "members":
+        return html`<hubbub-members-view .replica=${this.replica} .localize=${this.localize}
+          .revision=${this.revision} .isAdmin=${this.info!.is_admin} .users=${this.users}
+          .currentMemberId=${this.info!.member_id}></hubbub-members-view>`;
+    }
+  }
+
+  static override styles = [
+    sharedStyles,
+    css`
+      :host {
+        background: var(--primary-background-color, #fafafa);
+        min-height: 100vh;
+      }
+      .toolbar {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        height: var(--header-height, 56px);
+        padding: 0 12px;
+        background: var(--app-header-background-color, var(--primary-color, #03a9f4));
+        color: var(--app-header-text-color, #fff);
+      }
+      h1 {
+        flex: 1;
+        margin: 0;
+        font-size: 20px;
+        font-weight: 400;
+      }
+      .status {
+        width: 10px;
+        height: 10px;
+        border-radius: 50%;
+        margin-right: 8px;
+        background: var(--success-color, #43a047);
+      }
+      .status.syncing {
+        background: var(--warning-color, #ffa600);
+      }
+      .status.offline {
+        background: var(--error-color, #db4437);
+      }
+      nav {
+        display: flex;
+        gap: 4px;
+        padding: 0 12px;
+        background: var(--app-header-background-color, var(--primary-color, #03a9f4));
+      }
+      nav button {
+        color: var(--app-header-text-color, #fff);
+        opacity: 0.75;
+        border-radius: 0;
+        border-bottom: 2px solid transparent;
+        min-height: 44px;
+      }
+      nav button.active {
+        opacity: 1;
+        border-bottom-color: currentColor;
+      }
+      main {
+        padding: 16px;
+        max-width: 1000px;
+        margin: 0 auto;
+      }
+      .error {
+        margin: 16px;
+        padding: 8px 12px;
+        border-radius: 8px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        background: var(--error-color, #db4437);
+        color: #fff;
+      }
+      .error button {
+        color: inherit;
+      }
+    `,
+  ];
+}
+
+customElements.define("hubbub-panel", HubbubPanel);

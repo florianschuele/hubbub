@@ -1,0 +1,199 @@
+"""Collection schemas: which fields exist, who may write them, how they validate.
+
+Every request that reaches the domain layer, from the HA panel or from a
+paired phone, is validated against these schemas. Unknown fields are
+rejected rather than ignored, so a buggy or hostile client cannot smuggle data
+into the store.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from datetime import date
+from enum import StrEnum
+import math
+import re
+from typing import Any
+
+from .ids import is_ulid
+
+
+class Role(StrEnum):
+    """What kind of principal is acting."""
+
+    ADMIN = "admin"  # HA admin in the panel
+    MEMBER = "member"  # HA user in the panel, or a paired phone
+    DISPLAY = "display"  # wall tablet
+    SYSTEM = "system"  # HA itself: entities, actions, automations
+
+
+class Kind(StrEnum):
+    """Field value kinds."""
+
+    STR = "str"
+    TEXT = "text"
+    INT = "int"
+    NUM = "num"
+    BOOL = "bool"
+    ENUM = "enum"
+    DATE = "date"
+    COLOR = "color"
+    REF = "ref"
+
+
+_COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
+
+
+class ValidationError(ValueError):
+    """A value does not match its field definition."""
+
+    def __init__(self, code: str, field_name: str | None = None) -> None:
+        super().__init__(code if field_name is None else f"{code}:{field_name}")
+        self.code = code
+        self.field_name = field_name
+
+
+@dataclass(frozen=True)
+class Field:
+    """Definition of one field of a record."""
+
+    kind: Kind
+    required: bool = False
+    max_len: int = 200
+    choices: tuple[str, ...] = ()
+    ref: str | None = None
+    min_value: float | None = None
+    max_value: float | None = None
+    # Clients may not write the field; only the server sets it.
+    server_only: bool = False
+    # Never sent to any client (for example PIN hashes).
+    private: bool = False
+
+    def validate(self, name: str, value: Any) -> Any:
+        """Return the normalized value or raise ValidationError."""
+        if value is None:
+            if self.required:
+                raise ValidationError("required", name)
+            return None
+        match self.kind:
+            case Kind.STR | Kind.TEXT:
+                if not isinstance(value, str):
+                    raise ValidationError("invalid", name)
+                value = value.strip() if self.kind is Kind.STR else value
+                if len(value) > self.max_len:
+                    raise ValidationError("too_long", name)
+                if self.required and not value:
+                    raise ValidationError("required", name)
+                return value
+            case Kind.INT:
+                if isinstance(value, bool) or not isinstance(value, int):
+                    raise ValidationError("invalid", name)
+                self._check_range(name, value)
+                return value
+            case Kind.NUM:
+                if isinstance(value, bool) or not isinstance(value, int | float):
+                    raise ValidationError("invalid", name)
+                if not math.isfinite(value):
+                    raise ValidationError("invalid", name)
+                self._check_range(name, value)
+                return value
+            case Kind.BOOL:
+                if not isinstance(value, bool):
+                    raise ValidationError("invalid", name)
+                return value
+            case Kind.ENUM:
+                if value not in self.choices:
+                    raise ValidationError("invalid", name)
+                return value
+            case Kind.DATE:
+                if not isinstance(value, str):
+                    raise ValidationError("invalid", name)
+                try:
+                    date.fromisoformat(value)
+                except ValueError:
+                    raise ValidationError("invalid", name) from None
+                if len(value) != 10:
+                    raise ValidationError("invalid", name)
+                return value
+            case Kind.COLOR:
+                if not isinstance(value, str) or not _COLOR_RE.match(value):
+                    raise ValidationError("invalid", name)
+                return value.lower()
+            case Kind.REF:
+                if not is_ulid(value):
+                    raise ValidationError("invalid", name)
+                return value
+        raise ValidationError("invalid", name)  # pragma: no cover
+
+    def _check_range(self, name: str, value: float) -> None:
+        if self.min_value is not None and value < self.min_value:
+            raise ValidationError("out_of_range", name)
+        if self.max_value is not None and value > self.max_value:
+            raise ValidationError("out_of_range", name)
+
+
+ALL_ROLES = frozenset(Role)
+ADMIN_ROLES = frozenset({Role.ADMIN, Role.SYSTEM})
+
+
+@dataclass(frozen=True)
+class Collection:
+    """Definition of one collection of records."""
+
+    name: str
+    fields: Mapping[str, Field]
+    write_roles: frozenset[Role] = ALL_ROLES
+    # child collection name -> foreign key field; children are deleted with the parent
+    cascade: Mapping[str, str] = field(default_factory=dict)
+    # Fields filled in from the acting principal's member id when a record is created.
+    author_field: str | None = None
+
+    @property
+    def public_fields(self) -> list[str]:
+        """Fields that may be sent to clients."""
+        return [name for name, f in self.fields.items() if not f.private]
+
+
+MEMBERS = Collection(
+    name="members",
+    write_roles=ADMIN_ROLES,
+    fields={
+        "name": Field(Kind.STR, required=True, max_len=60),
+        "color": Field(Kind.COLOR),
+        "avatar": Field(Kind.STR, max_len=100),
+        "kind": Field(Kind.ENUM, required=True, choices=("adult", "child")),
+        "birthday": Field(Kind.DATE),
+        "ha_user_id": Field(Kind.STR, max_len=64),
+        "person_entity_id": Field(Kind.STR, max_len=255),
+        "pin_hash": Field(Kind.STR, max_len=255, server_only=True, private=True),
+    },
+)
+
+SHOPPING_LISTS = Collection(
+    name="shopping_lists",
+    cascade={"shopping_items": "list_id"},
+    fields={
+        "name": Field(Kind.STR, required=True, max_len=60),
+        "icon": Field(Kind.STR, max_len=64),
+        "position": Field(Kind.NUM),
+    },
+)
+
+SHOPPING_ITEMS = Collection(
+    name="shopping_items",
+    author_field="added_by",
+    fields={
+        "list_id": Field(Kind.REF, required=True, ref="shopping_lists"),
+        "name": Field(Kind.STR, required=True, max_len=120),
+        "quantity": Field(Kind.NUM, min_value=0, max_value=1_000_000),
+        "unit": Field(Kind.STR, max_len=20),
+        "note": Field(Kind.TEXT, max_len=500),
+        "category": Field(Kind.STR, max_len=40),
+        "checked": Field(Kind.BOOL),
+        "added_by": Field(Kind.REF, ref="members", server_only=True),
+        "position": Field(Kind.NUM),
+    },
+)
+
+COLLECTIONS: dict[str, Collection] = {c.name: c for c in (MEMBERS, SHOPPING_LISTS, SHOPPING_ITEMS)}

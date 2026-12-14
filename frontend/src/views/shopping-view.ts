@@ -1,0 +1,250 @@
+import { css, html, LitElement, nothing } from "lit";
+
+import type { Replica } from "../data/replica";
+import type { ShoppingItem, ShoppingList } from "../data/types";
+import type { Localize } from "../localize";
+import { sharedStyles } from "../components/styles";
+
+const byPosition = (a: { position: number | null; created_at: string }, b: typeof a) =>
+  (a.position ?? 0) - (b.position ?? 0) || a.created_at.localeCompare(b.created_at);
+
+/** Shopping lists: pick a list, add, check and remove items. */
+export class HubbubShoppingView extends LitElement {
+  static override properties = {
+    replica: { attribute: false },
+    localize: { attribute: false },
+    revision: { type: Number },
+    selected: { state: true },
+  };
+
+  declare replica: Replica;
+  declare localize: Localize;
+  declare revision: number;
+  declare selected: string | undefined;
+
+  private lists(): ShoppingList[] {
+    return this.replica.list("shopping_lists").sort(byPosition);
+  }
+
+  private items(listId: string): ShoppingItem[] {
+    return this.replica
+      .list("shopping_items")
+      .filter((i) => i.list_id === listId)
+      .sort((a, b) => Number(!!a.checked) - Number(!!b.checked) || byPosition(a, b));
+  }
+
+  override render() {
+    const t = this.localize;
+    const lists = this.lists();
+    const current = lists.find((l) => l.id === this.selected) ?? lists[0];
+    return html`
+      <div class="chips" role="tablist" aria-label=${t("shopping.lists")}>
+        ${lists.map(
+          (list) => html`
+            <button
+              role="tab"
+              class="chip ${list.id === current?.id ? "active" : ""}"
+              aria-selected=${list.id === current?.id}
+              @click=${() => (this.selected = list.id)}
+            >
+              ${list.name}
+              <span class="count">${this.items(list.id).filter((i) => !i.checked).length}</span>
+            </button>
+          `,
+        )}
+        <form class="inline" @submit=${this.addList}>
+          <input name="name" placeholder=${t("shopping.new_list")} maxlength="60" required />
+          <button class="icon" type="submit" aria-label=${t("shopping.new_list")}>+</button>
+        </form>
+      </div>
+      ${current ? this.renderList(current) : html`<p class="empty">${t("shopping.no_lists")}</p>`}
+    `;
+  }
+
+  private renderList(list: ShoppingList) {
+    const t = this.localize;
+    const items = this.items(list.id);
+    const hasChecked = items.some((i) => i.checked);
+    return html`
+      <section class="card">
+        <header>
+          <h2>${list.name}</h2>
+          <div class="actions">
+            <button class="text" @click=${() => this.renameList(list)}>
+              ${t("shopping.rename")}
+            </button>
+            <button class="text danger" @click=${() => this.deleteList(list)}>
+              ${t("shopping.delete_list")}
+            </button>
+          </div>
+        </header>
+        <form class="add" @submit=${(e: Event) => this.addItem(e, list.id)}>
+          <input name="name" placeholder=${t("shopping.add_item")} maxlength="120" required
+            autocomplete="off" />
+          <button type="submit" class="primary">+</button>
+        </form>
+        ${items.length === 0
+          ? html`<p class="empty">${t("shopping.empty")}</p>`
+          : html`<ul>
+              ${items.map((item) => this.renderItem(item))}
+            </ul>`}
+        ${hasChecked
+          ? html`<button class="text" @click=${() => this.clearChecked(items)}>
+              ${t("shopping.clear_checked")}
+            </button>`
+          : nothing}
+      </section>
+    `;
+  }
+
+  private renderItem(item: ShoppingItem) {
+    const amount =
+      item.quantity != null ? `${item.quantity}${item.unit ? " " + item.unit : ""}` : "";
+    return html`
+      <li class=${item.checked ? "checked" : ""}>
+        <label>
+          <input
+            type="checkbox"
+            .checked=${!!item.checked}
+            @change=${(e: Event) =>
+              this.replica.put("shopping_items", item.id, {
+                checked: (e.target as HTMLInputElement).checked,
+              })}
+          />
+          <span class="name">${item.name}</span>
+          ${amount ? html`<span class="amount">${amount}</span>` : nothing}
+        </label>
+        <button
+          class="icon"
+          aria-label=${this.localize("shopping.delete_item")}
+          @click=${() => this.replica.delete("shopping_items", item.id)}
+        >
+          ×
+        </button>
+      </li>
+    `;
+  }
+
+  private addList(e: Event) {
+    e.preventDefault();
+    const form = e.target as HTMLFormElement;
+    const name = new FormData(form).get("name")?.toString().trim();
+    if (!name) return;
+    const position = Math.max(0, ...this.lists().map((l) => l.position ?? 0)) + 1;
+    this.selected = this.replica.create("shopping_lists", { name, position });
+    form.reset();
+  }
+
+  private addItem(e: Event, listId: string) {
+    e.preventDefault();
+    const form = e.target as HTMLFormElement;
+    const parsed = parseItem(new FormData(form).get("name")?.toString() ?? "");
+    if (!parsed) return;
+    const position = Math.max(0, ...this.items(listId).map((i) => i.position ?? 0)) + 1;
+    this.replica.create("shopping_items", { list_id: listId, position, checked: false, ...parsed });
+    form.reset();
+  }
+
+  private renameList(list: ShoppingList) {
+    const name = prompt(this.localize("shopping.list_name"), list.name)?.trim();
+    if (name && name !== list.name) this.replica.put("shopping_lists", list.id, { name });
+  }
+
+  private deleteList(list: ShoppingList) {
+    if (confirm(this.localize("shopping.confirm_delete", { name: list.name }))) {
+      this.replica.delete("shopping_lists", list.id);
+      this.selected = undefined;
+    }
+  }
+
+  private clearChecked(items: ShoppingItem[]) {
+    for (const item of items) if (item.checked) this.replica.delete("shopping_items", item.id);
+  }
+
+  static override styles = [
+    sharedStyles,
+    css`
+      .chips {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        align-items: center;
+        margin-bottom: 16px;
+      }
+      .chip .count {
+        margin-left: 6px;
+        opacity: 0.7;
+        font-size: 0.85em;
+      }
+      .inline {
+        display: flex;
+        gap: 4px;
+      }
+      .inline input {
+        width: 9em;
+      }
+      .add {
+        display: flex;
+        gap: 8px;
+        margin: 8px 0 12px;
+      }
+      .add input {
+        flex: 1;
+      }
+      ul {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+      }
+      li {
+        display: flex;
+        align-items: center;
+        border-bottom: 1px solid var(--divider-color, #e0e0e0);
+        min-height: 44px;
+      }
+      li label {
+        flex: 1;
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        cursor: pointer;
+        padding: 6px 0;
+      }
+      li input[type="checkbox"] {
+        width: 20px;
+        height: 20px;
+        accent-color: var(--primary-color);
+      }
+      li.checked .name {
+        text-decoration: line-through;
+        color: var(--secondary-text-color);
+      }
+      .amount {
+        color: var(--secondary-text-color);
+        font-size: 0.9em;
+      }
+    `,
+  ];
+}
+
+/** "2 kg Flour", "Milk 2", "3x Apples" → name, quantity, unit. */
+export function parseItem(input: string): { name: string; quantity?: number; unit?: string } | null {
+  const text = input.trim();
+  if (!text) return null;
+  const leading = text.match(/^(\d+(?:[.,]\d+)?)\s*(x|kg|g|l|ml|pcs|stk|pck)?\.?\s+(.+)$/i);
+  if (leading) {
+    const unit = leading[2] && leading[2].toLowerCase() !== "x" ? leading[2] : undefined;
+    return { name: leading[3], quantity: Number(leading[1].replace(",", ".")), unit };
+  }
+  const trailing = text.match(/^(.+?)\s+(\d+(?:[.,]\d+)?)\s*(kg|g|l|ml)?$/i);
+  if (trailing) {
+    return {
+      name: trailing[1],
+      quantity: Number(trailing[2].replace(",", ".")),
+      unit: trailing[3] || undefined,
+    };
+  }
+  return { name: text };
+}
+
+customElements.define("hubbub-shopping-view", HubbubShoppingView);

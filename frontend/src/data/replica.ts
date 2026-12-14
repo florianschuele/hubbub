@@ -1,0 +1,196 @@
+/**
+ * Local replica of the household with an outbox of pending operations.
+ *
+ * The UI always renders from the replica. Local edits become operations in
+ * the outbox and show up immediately (optimistically). A sync round trip sends
+ * the outbox, applies whatever the server returns, and replays the operations
+ * that are still pending on top. The server stays authoritative.
+ */
+
+import type {
+  AnyRecord,
+  CollectionName,
+  Fields,
+  Op,
+  RecordTypes,
+  SyncResponse,
+} from "./types";
+import { ulid } from "./ulid";
+
+export const COLLECTIONS: CollectionName[] = ["members", "shopping_lists", "shopping_items"];
+
+type Table = Record<string, AnyRecord>;
+type Tables = Record<CollectionName, Table>;
+
+export interface ReplicaState {
+  cursor: number | null;
+  base: Tables;
+  outbox: Op[];
+}
+
+/** Where a replica keeps its state between app starts. */
+export interface Persistence {
+  load(): Promise<ReplicaState | null>;
+  save(state: ReplicaState): Promise<void>;
+}
+
+export const memoryPersistence = (): Persistence => {
+  let saved: ReplicaState | null = null;
+  return {
+    load: async () => (saved ? structuredClone(saved) : null),
+    save: async (state) => {
+      saved = structuredClone(state);
+    },
+  };
+};
+
+const emptyTables = (): Tables => ({ members: {}, shopping_lists: {}, shopping_items: {} });
+
+/** Fields of a cascade delete: deleting a list also deletes its items. */
+const CASCADE: Partial<Record<CollectionName, [CollectionName, string][]>> = {
+  shopping_lists: [["shopping_items", "list_id"]],
+};
+
+export interface RejectedOp {
+  op: Op;
+  error: string;
+}
+
+export class Replica extends EventTarget {
+  cursor: number | null = null;
+  private base: Tables = emptyTables();
+  private outbox: Op[] = [];
+  private view: Tables = emptyTables();
+
+  constructor(private readonly persistence: Persistence = memoryPersistence()) {
+    super();
+  }
+
+  async load(): Promise<void> {
+    const state = await this.persistence.load();
+    if (state) {
+      this.cursor = state.cursor;
+      this.base = { ...emptyTables(), ...state.base };
+      this.outbox = state.outbox;
+    }
+    this.rebuild();
+  }
+
+  // ------------------------------------------------------------- reading
+
+  get<C extends CollectionName>(collection: C, id: string): RecordTypes[C] | undefined {
+    const record = this.view[collection][id];
+    return record && !record.deleted ? (record as RecordTypes[C]) : undefined;
+  }
+
+  list<C extends CollectionName>(collection: C): RecordTypes[C][] {
+    return Object.values(this.view[collection]).filter((r) => !r.deleted) as RecordTypes[C][];
+  }
+
+  get pending(): number {
+    return this.outbox.length;
+  }
+
+  // ------------------------------------------------------------- writing
+
+  put<C extends CollectionName>(collection: C, recordId: string, fields: Fields): void {
+    this.enqueue({ id: ulid(), type: "put", collection, record_id: recordId, fields });
+  }
+
+  create<C extends CollectionName>(collection: C, fields: Fields): string {
+    const id = ulid();
+    this.put(collection, id, fields);
+    return id;
+  }
+
+  delete(collection: CollectionName, recordId: string): void {
+    this.enqueue({ id: ulid(), type: "delete", collection, record_id: recordId });
+  }
+
+  private enqueue(op: Op): void {
+    this.outbox.push(op);
+    this.rebuild();
+    void this.persist();
+    this.dispatchEvent(new Event("local-change"));
+  }
+
+  // ---------------------------------------------------------------- sync
+
+  /** Operations to send in the next round trip (a snapshot of the outbox). */
+  takeOutbox(limit = 500): Op[] {
+    return this.outbox.slice(0, limit);
+  }
+
+  /** Apply the server's answer to a round trip that sent `sent`. */
+  async applyResponse(sent: Op[], response: SyncResponse): Promise<void> {
+    const answered = new Map(response.results.map((r) => [r.id, r]));
+    const rejected: RejectedOp[] = [];
+    for (const op of sent) {
+      const result = answered.get(op.id);
+      if (result?.status === "rejected") rejected.push({ op, error: result.error ?? "rejected" });
+    }
+    this.outbox = this.outbox.filter((op) => !answered.has(op.id));
+
+    if (response.full) this.base = emptyTables();
+    for (const change of response.changes) {
+      this.base[change.collection][change.record.id] = change.record;
+    }
+    if (response.full) {
+      // a full resync carries no tombstones; drop records the server no longer has
+      for (const collection of COLLECTIONS) {
+        for (const [id, record] of Object.entries(this.base[collection])) {
+          if (record.deleted) delete this.base[collection][id];
+        }
+      }
+    }
+    this.cursor = response.cursor;
+    this.rebuild();
+    await this.persist();
+    if (rejected.length) {
+      this.dispatchEvent(new CustomEvent<RejectedOp[]>("rejected", { detail: rejected }));
+    }
+  }
+
+  // ------------------------------------------------------------ internal
+
+  private async persist(): Promise<void> {
+    await this.persistence.save({ cursor: this.cursor, base: this.base, outbox: this.outbox });
+  }
+
+  /** view = base + pending operations, applied with the server's rules. */
+  private rebuild(): void {
+    const view = emptyTables();
+    for (const collection of COLLECTIONS) view[collection] = { ...this.base[collection] };
+    for (const op of this.outbox) applyOp(view, op);
+    this.view = view;
+    this.dispatchEvent(new Event("change"));
+  }
+}
+
+function applyOp(tables: Tables, op: Op): void {
+  const table = tables[op.collection];
+  const existing = table[op.record_id];
+  if (existing?.deleted) return; // deletions win
+  if (op.type === "delete") {
+    if (!existing) return;
+    for (const [child, key] of CASCADE[op.collection] ?? []) {
+      for (const record of Object.values(tables[child])) {
+        if (!record.deleted && (record as unknown as Fields)[key] === op.record_id) {
+          applyOp(tables, { ...op, collection: child, record_id: record.id });
+        }
+      }
+    }
+    table[op.record_id] = { ...existing, deleted: true };
+    return;
+  }
+  table[op.record_id] = {
+    ...(existing ?? {
+      id: op.record_id,
+      seq: 0,
+      created_at: new Date().toISOString(),
+      updated_at: "",
+      deleted: false,
+    }),
+    ...op.fields,
+  } as AnyRecord;
+}

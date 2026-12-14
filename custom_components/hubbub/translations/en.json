@@ -1,0 +1,24 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Set up your household",
+        "description": "Hubbub keeps your family's calendar, chores and shopping lists inside Home Assistant.",
+        "data": {
+          "household_name": "Household name",
+          "first_member": "Your name"
+        },
+        "data_description": {
+          "household_name": "Shown in the app, for example \"The Millers\".",
+          "first_member": "You become the first adult member. More members can be added in the Hubbub panel."
+        }
+      }
+    },
+    "error": {
+      "invalid_name": "Please enter a name with 1 to 60 characters."
+    },
+    "abort": {
+      "single_instance_allowed": "Hubbub is already set up."
+    }
+  }
+}
