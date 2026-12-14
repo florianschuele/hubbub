@@ -1,0 +1,395 @@
+"""HTTP handlers of the sync gateway (DESIGN.md 7.2 and 9.2).
+
+Everything that is not a valid, signed request from a known device (or a
+pairing request during an open window) gets the same bare 404 that any
+unknown path gets, so a scanner cannot tell that Hubbub is installed.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from collections.abc import Awaitable, Callable
+from datetime import UTC, datetime
+import json
+import logging
+import re
+import time
+from typing import Any
+
+from aiohttp import web
+from cryptography.hazmat.primitives.asymmetric import ec
+
+from ..domain import RequestError
+from .facade import CAPABILITIES, GatewayFacade
+from .pairing import Pairing
+from .ratelimit import Lockout, RateLimiter
+from .signature import canonical, check_digits, load_public_key, verify
+from .state import DEVICE_ACTIVE, DEVICE_PENDING, Device, GatewayState
+
+_LOGGER = logging.getLogger(__name__)
+
+PREFIX = "/api/hubbub/v1"
+MAX_BODY = 256 * 1024
+CLOCK_SKEW_MS = 5 * 60 * 1000
+NONCE_TTL_MS = 2 * CLOCK_SKEW_MS
+MAX_STREAMS_PER_DEVICE = 2
+STREAM_KEEPALIVE = 25.0
+STREAM_LIFETIME = 300.0
+
+H_DEVICE = "X-Hubbub-Device"
+H_TIMESTAMP = "X-Hubbub-Timestamp"
+H_NONCE = "X-Hubbub-Nonce"
+H_SIGNATURE = "X-Hubbub-Signature"
+ALLOWED_HEADERS = ", ".join(("Content-Type", H_DEVICE, H_TIMESTAMP, H_NONCE, H_SIGNATURE))
+ALLOWED_METHODS = "GET, POST, DELETE"
+
+_NONCE_RE = re.compile(r"^[A-Za-z0-9_-]{16,64}$")
+_ID_RE = re.compile(r"^[0-9A-HJKMNP-TV-Z]{26}$")
+_BASE_HEADERS = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"}
+
+Handler = Callable[[web.Request], Awaitable[web.StreamResponse]]
+
+
+class NotFound(Exception):
+    """Answer with the uniform 404."""
+
+
+def _not_found() -> web.Response:
+    # Same body and type as aiohttp's own 404 for unknown routes.
+    return web.Response(status=404, text="404: Not Found")
+
+
+class Gateway:
+    """The gateway endpoints for one household."""
+
+    def __init__(
+        self,
+        facade: GatewayFacade,
+        state: GatewayState,
+        wall_clock: Callable[[], float] = time.time,
+        monotonic: Callable[[], float] = time.monotonic,
+    ) -> None:
+        """Wire up the gateway."""
+        self.facade = facade
+        self.state = state
+        self.pairing = Pairing(lambda: datetime.fromtimestamp(wall_clock(), UTC))
+        self._wall_clock = wall_clock
+        self._nonces: dict[str, dict[str, float]] = {}
+        self._streams: dict[str, int] = {}
+        self._stream_tasks: set[asyncio.Event] = set()
+        self._global = RateLimiter(rate=600, per=60, burst=200, clock=monotonic)
+        self._per_ip = RateLimiter(rate=120, per=60, burst=60, clock=monotonic)
+        self._per_device = RateLimiter(rate=120, per=60, burst=60, clock=monotonic)
+        self._pair_per_ip = RateLimiter(rate=5, per=60, burst=5, clock=monotonic)
+        self._lockout = Lockout(max_failures=20, period=600, duration=900, clock=monotonic)
+        self._failure_logged: RateLimiter = RateLimiter(rate=1, per=60, burst=1, clock=monotonic)
+
+    # ----------------------------------------------------------------- routes
+
+    @staticmethod
+    def routes() -> list[tuple[str, str, str]]:
+        """(method, path, handler name) for every endpoint."""
+        return [
+            ("POST", f"{PREFIX}/pair", "pair"),
+            ("GET", f"{PREFIX}/pair/status", "pair_status"),
+            ("POST", f"{PREFIX}/sync", "sync"),
+            ("GET", f"{PREFIX}/stream", "stream"),
+            ("DELETE", f"{PREFIX}/device", "sign_out"),
+            ("OPTIONS", f"{PREFIX}/pair", "preflight"),
+            ("OPTIONS", f"{PREFIX}/pair/status", "preflight"),
+            ("OPTIONS", f"{PREFIX}/sync", "preflight"),
+            ("OPTIONS", f"{PREFIX}/stream", "preflight"),
+            ("OPTIONS", f"{PREFIX}/device", "preflight"),
+        ]
+
+    async def dispatch(self, name: str, request: web.Request) -> web.StreamResponse:
+        """Run a handler; turn every NotFound into the uniform 404."""
+        try:
+            handler: Handler = getattr(self, f"_handle_{name}")
+            response = await handler(request)
+        except NotFound:
+            return _not_found()
+        except Exception:
+            _LOGGER.exception("Unexpected error in gateway handler %s", name)
+            return _not_found()
+        return response
+
+    # --------------------------------------------------------------- handlers
+
+    async def _handle_preflight(self, request: web.Request) -> web.StreamResponse:
+        self._check_enabled()
+        origin = request.headers.get("Origin")
+        if origin is None or origin not in self.state.settings.allowed_origins():
+            raise NotFound
+        if request.headers.get("Access-Control-Request-Method") not in ALLOWED_METHODS.split(", "):
+            raise NotFound
+        self._check_ip(request)
+        return web.Response(
+            status=204,
+            headers={
+                **_BASE_HEADERS,
+                "Access-Control-Allow-Origin": origin,
+                "Access-Control-Allow-Methods": ALLOWED_METHODS,
+                "Access-Control-Allow-Headers": ALLOWED_HEADERS,
+                "Access-Control-Max-Age": "600",
+                "Vary": "Origin",
+            },
+        )
+
+    async def _handle_pair(self, request: web.Request) -> web.StreamResponse:
+        self._check_enabled()
+        origin = self._check_origin(request)
+        ip = self._check_ip(request)
+        window = self.pairing.current()
+        if window is None:
+            raise NotFound
+        if not self._pair_per_ip.allow(ip):
+            raise NotFound
+        payload = _json_object(await _read_body(request))
+        secret, code = payload.get("secret"), payload.get("code")
+        public_key, name = payload.get("public_key"), payload.get("name")
+        if not isinstance(secret, str | None) or not isinstance(code, str | None):
+            raise NotFound
+        if (secret is not None and len(secret) > 64) or (code is not None and len(code) > 32):
+            raise NotFound
+        credential = window.match(secret, code)
+        if credential is None:
+            self._failure(request, ip, None, "pairing_failed")
+            if window.attempts_left <= 0:
+                self.pairing.close()
+                self.state.log("pairing_closed", source_ip=ip, detail="too many attempts")
+                self.state.changed()
+            raise NotFound
+        if not isinstance(public_key, str):
+            raise NotFound
+        try:
+            load_public_key(public_key)
+        except ValueError:
+            raise NotFound from None
+        if not isinstance(name, str) or not 0 < len(name.strip()) <= 60:
+            raise NotFound
+        if not self.facade.is_adult_member(window.member_id):
+            raise NotFound
+        self.pairing.close()
+        device = self.state.add_device(
+            member_id=window.member_id,
+            name=name.strip(),
+            public_key=public_key,
+            check=check_digits(credential, public_key),
+            app_origin=origin,
+        )
+        self.facade.emit("hubbub_device_paired", {"device_id": device.id, "name": device.name})
+        return self._json(request, {"device_id": device.id, "status": device.status}, status=201)
+
+    async def _handle_pair_status(self, request: web.Request) -> web.StreamResponse:
+        device = await self._authenticate(request, b"", {DEVICE_PENDING, DEVICE_ACTIVE})
+        body: dict[str, Any] = {"status": device.status}
+        if device.status == DEVICE_ACTIVE:
+            body |= {
+                "member_id": device.member_id,
+                "household_name": self.facade.household_name,
+                "capabilities": CAPABILITIES,
+            }
+        return self._json(request, body)
+
+    async def _handle_sync(self, request: web.Request) -> web.StreamResponse:
+        body = await _read_body(request)
+        device = await self._authenticate(request, body, {DEVICE_ACTIVE})
+        try:
+            payload = json.loads(body)
+        except ValueError:
+            return self._json(request, {"error": "invalid_json"}, status=400)
+        if not isinstance(payload, dict) or set(payload) - {"cursor", "ops"}:
+            return self._json(request, {"error": "invalid_request"}, status=400)
+        ops = payload.get("ops", [])
+        if not isinstance(ops, list):
+            return self._json(request, {"error": "invalid_request"}, status=400)
+        try:
+            response = self.facade.sync(device.member_id, payload.get("cursor"), ops)
+        except RequestError as err:
+            return self._json(request, {"error": str(err)}, status=400)
+        return self._json(request, response)
+
+    async def _handle_stream(self, request: web.Request) -> web.StreamResponse:
+        device = await self._authenticate(request, b"", {DEVICE_ACTIVE})
+        if self._streams.get(device.id, 0) >= MAX_STREAMS_PER_DEVICE:
+            return self._json(request, {"error": "too_many_streams"}, status=429)
+        self._streams[device.id] = self._streams.get(device.id, 0) + 1
+        wake = asyncio.Event()
+        self._stream_tasks.add(wake)
+        unsubscribe = self.facade.subscribe(lambda _cursor: wake.set())
+        response = web.StreamResponse(
+            headers={**_BASE_HEADERS, **self._cors(request), "Content-Type": "application/x-ndjson"}
+        )
+        try:
+            await response.prepare(request)
+            deadline = asyncio.get_running_loop().time() + STREAM_LIFETIME
+            await response.write(json.dumps({"cursor": self.facade.cursor}).encode() + b"\n")
+            while asyncio.get_running_loop().time() < deadline:
+                try:
+                    await asyncio.wait_for(wake.wait(), STREAM_KEEPALIVE)
+                except TimeoutError:
+                    await response.write(b"\n")
+                    continue
+                wake.clear()
+                if not self._still_allowed(device):
+                    break
+                await response.write(json.dumps({"cursor": self.facade.cursor}).encode() + b"\n")
+            await response.write_eof()
+        except ConnectionResetError, asyncio.CancelledError:
+            pass
+        finally:
+            unsubscribe()
+            self._stream_tasks.discard(wake)
+            self._streams[device.id] -= 1
+            if not self._streams[device.id]:
+                del self._streams[device.id]
+        return response
+
+    async def _handle_sign_out(self, request: web.Request) -> web.StreamResponse:
+        device = await self._authenticate(request, b"", {DEVICE_PENDING, DEVICE_ACTIVE})
+        self.state.revoke_device(device.id, reason="signed_out")
+        return web.Response(status=204, headers={**_BASE_HEADERS, **self._cors(request)})
+
+    # ---------------------------------------------------------- for the panel
+
+    def wake_streams(self) -> None:
+        """Make open streams re-check whether they may continue."""
+        for wake in list(self._stream_tasks):
+            wake.set()
+
+    # ------------------------------------------------------------- the checks
+
+    def _check_enabled(self) -> None:
+        if not self.state.settings.enabled or not self.state.settings.public_host:
+            raise NotFound
+
+    def _check_ip(self, request: web.Request) -> str:
+        ip = request.remote or "unknown"
+        if self._lockout.locked(ip):
+            raise NotFound
+        if not self._global.allow("all") or not self._per_ip.allow(ip):
+            raise NotFound
+        return ip
+
+    def _check_origin(self, request: web.Request) -> str | None:
+        """Browsers send Origin; it must be ours or an allowed app origin."""
+        origin = request.headers.get("Origin")
+        if origin is None:
+            return None
+        settings = self.state.settings
+        if origin == settings.public_origin or origin in settings.allowed_origins():
+            return origin
+        raise NotFound
+
+    def _cors(self, request: web.Request) -> dict[str, str]:
+        origin = request.headers.get("Origin")
+        if origin and origin in self.state.settings.allowed_origins():
+            return {"Access-Control-Allow-Origin": origin, "Vary": "Origin"}
+        return {}
+
+    def _json(self, request: web.Request, body: Any, status: int = 200) -> web.Response:
+        return web.Response(
+            status=status,
+            body=json.dumps(body, separators=(",", ":")).encode(),
+            content_type="application/json",
+            headers={**_BASE_HEADERS, **self._cors(request)},
+        )
+
+    def _still_allowed(self, device: Device) -> bool:
+        current = self.state.devices.get(device.id)
+        return (
+            self.state.settings.enabled and current is not None and current.status == DEVICE_ACTIVE
+        )
+
+    async def _authenticate(self, request: web.Request, body: bytes, statuses: set[str]) -> Device:
+        """Verify the request signature; return the device or raise NotFound."""
+        self._check_enabled()
+        self._check_origin(request)
+        ip = self._check_ip(request)
+        host = self.state.settings.public_host
+        assert host is not None
+        headers = request.headers
+        device_id = headers.get(H_DEVICE, "")
+        timestamp = headers.get(H_TIMESTAMP, "")
+        nonce = headers.get(H_NONCE, "")
+        signature = headers.get(H_SIGNATURE, "")
+        if not (
+            _ID_RE.match(device_id)
+            and timestamp.isdigit()
+            and len(timestamp) <= 15
+            and _NONCE_RE.match(nonce)
+            and 0 < len(signature) <= 100
+        ):
+            self._failure(request, ip, None, "auth_failed")
+            raise NotFound
+        device = self.state.devices.get(device_id)
+        now_ms = int(self._wall_clock() * 1000)
+        message = canonical(host, request.method, request.path, timestamp, nonce, body)
+        if device is None:
+            # Do the same work as for a real device, so timing does not reveal IDs.
+            verify(_DUMMY_KEY, message, signature)
+            self._failure(request, ip, None, "auth_failed")
+            raise NotFound
+        if device.status not in statuses:
+            # A revoked (or not yet confirmed) phone that signs correctly is its
+            # owner's phone retrying, not an attacker: refuse it, but do not let it
+            # lock out the household's shared address.
+            if not verify(load_public_key(device.public_key), message, signature):
+                self._failure(request, ip, device.id, "auth_failed")
+            raise NotFound
+        if abs(now_ms - int(timestamp)) > CLOCK_SKEW_MS:
+            self._failure(request, ip, device.id, "auth_failed")
+            raise NotFound
+        seen = self._nonces.setdefault(device.id, {})
+        for old, expiry in list(seen.items()):
+            if expiry < now_ms:
+                del seen[old]
+        if nonce in seen:
+            self._failure(request, ip, device.id, "replay")
+            raise NotFound
+        if not verify(load_public_key(device.public_key), message, signature):
+            self._failure(request, ip, device.id, "auth_failed")
+            raise NotFound
+        seen[nonce] = now_ms + NONCE_TTL_MS
+        if not self._per_device.allow(device.id):
+            raise NotFound
+        self.state.seen(device, ip)
+        return device
+
+    def _failure(self, request: web.Request, ip: str, device_id: str | None, kind: str) -> None:
+        if self._lockout.fail(ip):
+            self.state.log("lockout", device_id=device_id, source_ip=ip)
+            self.state.changed()
+            self.facade.emit("hubbub_auth_lockout", {"source_ip": ip})
+        elif self._failure_logged.allow(ip):
+            self.state.log(kind, device_id=device_id, source_ip=ip, detail=request.path)
+            self.state.changed()
+
+
+async def _read_body(request: web.Request) -> bytes:
+    """Read at most MAX_BODY bytes; larger bodies are refused."""
+    if request.content_length is not None and request.content_length > MAX_BODY:
+        raise NotFound
+    chunks: list[bytes] = []
+    size = 0
+    while chunk := await request.content.readany():
+        size += len(chunk)
+        if size > MAX_BODY:
+            raise NotFound
+        chunks.append(chunk)
+    return b"".join(chunks)
+
+
+def _json_object(body: bytes) -> dict[str, Any]:
+    try:
+        payload = json.loads(body)
+    except ValueError:
+        raise NotFound from None
+    if not isinstance(payload, dict):
+        raise NotFound
+    return payload
+
+
+# A throwaway key used to spend the same time on unknown device IDs.
+_DUMMY_KEY = ec.generate_private_key(ec.SECP256R1()).public_key()

@@ -12,22 +12,11 @@ from homeassistant.components.todo import (
 )
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
-from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import HubbubConfigEntry
-from .const import DOMAIN, NAME
 from .domain import SYSTEM, Change, Household, new_ulid
-
-
-def device_info(entry: HubbubConfigEntry) -> DeviceInfo:
-    """The one service device that groups all Hubbub entities."""
-    return DeviceInfo(
-        identifiers={(DOMAIN, entry.entry_id)},
-        name=NAME,
-        entry_type=DeviceEntryType.SERVICE,
-        manufacturer="Hubbub",
-    )
+from .entity import device_info
 
 
 async def async_setup_entry(

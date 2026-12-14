@@ -20,5 +20,28 @@
     "abort": {
       "single_instance_allowed": "Hubbub is already set up."
     }
+  },
+  "entity": {
+    "switch": {
+      "remote_access": {
+        "name": "Remote access"
+      }
+    },
+    "sensor": {
+      "paired_devices": {
+        "name": "Paired devices"
+      }
+    },
+    "binary_sensor": {
+      "exposure_problem": {
+        "name": "Exposure problem"
+      }
+    }
+  },
+  "issues": {
+    "exposure_problem": {
+      "title": "More of Home Assistant is reachable from the internet than Hubbub needs",
+      "description": "Hubbub checked your public address {url} and got answers for paths that must not be reachable from outside: {findings}.\n\nOnly `/api/hubbub/v1/` (and `/hubbub-app/` if you serve the app from Home Assistant) may be reachable. Fix the path rules of your tunnel or reverse proxy right away, or turn off Hubbub remote access until it is fixed."
+    }
   }
 }

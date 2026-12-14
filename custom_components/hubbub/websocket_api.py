@@ -8,6 +8,8 @@ authentication differ.
 from __future__ import annotations
 
 import contextlib
+from dataclasses import asdict
+import json
 from typing import TYPE_CHECKING, Any
 
 from homeassistant.components import websocket_api
@@ -16,6 +18,8 @@ import voluptuous as vol
 
 from .const import CONF_HOUSEHOLD_NAME, DOMAIN
 from .domain import MAX_OPS_PER_REQUEST, Change, Household, Principal, RequestError, Role
+from .gateway.signature import b64url_encode
+from .gateway.state import CENTRAL_APP_ORIGIN
 
 if TYPE_CHECKING:
     from homeassistant.auth.models import User
@@ -33,6 +37,9 @@ def async_setup(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_sync)
     websocket_api.async_register_command(hass, ws_subscribe)
     websocket_api.async_register_command(hass, ws_users)
+    websocket_api.async_register_command(hass, ws_gateway_subscribe)
+    for command in _ADMIN_COMMANDS:
+        websocket_api.async_register_command(hass, command)
 
 
 def _entry(hass: HomeAssistant) -> HubbubConfigEntry | None:
@@ -153,3 +160,206 @@ async def ws_users(
             if not u.system_generated and u.is_active
         ],
     )
+
+
+# ---------------------------------------------------------------- administration
+#
+# Everything about remote access is admin-only and exists only over the
+# HA-authenticated WebSocket, never through the gateway.
+
+_ADMIN_COMMANDS: list[Any] = []
+
+
+def _admin(schema: dict[Any, Any]) -> Any:
+    """Register an admin-only command that receives the loaded entry."""
+
+    def decorator(func: Any) -> Any:
+        @websocket_api.websocket_command(schema)
+        @websocket_api.require_admin
+        @websocket_api.async_response
+        async def handler(
+            hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+        ) -> None:
+            entry = _entry(hass)
+            if entry is None:
+                _not_loaded(connection, msg)
+                return
+            try:
+                result = await func(hass, entry, msg)
+            except (ValueError, KeyError) as err:
+                code = str(err).strip("'")
+                connection.send_error(msg["id"], "invalid", code)
+                return
+            connection.send_result(msg["id"], result)
+
+        _ADMIN_COMMANDS.append(handler)
+        return handler
+
+    return decorator
+
+
+def _pairing_link(entry: HubbubConfigEntry, secret: str) -> str | None:
+    settings = entry.runtime_data.remote.state.settings
+    app_url = settings.app_url()
+    if app_url is None or settings.public_url is None:
+        return None
+    payload = json.dumps({"v": 1, "u": settings.public_url, "s": secret}, separators=(",", ":"))
+    return f"{app_url}#pair={b64url_encode(payload.encode())}"
+
+
+def _gateway_snapshot(entry: HubbubConfigEntry) -> dict[str, Any]:
+    remote = entry.runtime_data.remote
+    state = remote.state
+    window = remote.gateway.pairing.current()
+    return {
+        "settings": asdict(state.settings),
+        "app_url": state.settings.app_url(),
+        "central_app_origin": CENTRAL_APP_ORIGIN,
+        "devices": [d.public() for d in state.devices.values()],
+        "pairing": None
+        if window is None
+        else {
+            "member_id": window.member_id,
+            "code": window.code,
+            "expires_at": window.expires_at.isoformat(),
+            "attempts_left": window.attempts_left,
+            "link": _pairing_link(entry, window.secret),
+        },
+        "selfcheck": remote.selfcheck.as_dict() if remote.selfcheck else None,
+    }
+
+
+@_admin({vol.Required("type"): "hubbub/gateway/get"})
+async def ws_gateway_get(hass: HomeAssistant, entry: HubbubConfigEntry, msg: dict[str, Any]) -> Any:
+    """Settings, devices, open pairing window, self-check."""
+    return _gateway_snapshot(entry)
+
+
+@_admin(
+    {
+        vol.Required("type"): "hubbub/gateway/update",
+        vol.Optional("enabled"): bool,
+        vol.Optional("public_url"): vol.Any(None, vol.All(str, vol.Length(max=255))),
+        vol.Optional("allow_central_app"): bool,
+        vol.Optional("serve_local_app"): bool,
+    }
+)
+async def ws_gateway_update(
+    hass: HomeAssistant, entry: HubbubConfigEntry, msg: dict[str, Any]
+) -> Any:
+    """Change remote access settings; re-runs the self-check."""
+    from . import async_run_entry_selfcheck
+
+    values = {k: v for k, v in msg.items() if k not in ("type", "id")}
+    if values.get("public_url") == "":
+        values["public_url"] = None
+    state = entry.runtime_data.remote.state
+    if values.get("public_url") is None and "public_url" in values:
+        values.setdefault("enabled", False)
+    state.update_settings(**values)
+    if {"public_url", "enabled"} & set(values):
+        await async_run_entry_selfcheck(hass, entry)
+    return _gateway_snapshot(entry)
+
+
+@_admin({vol.Required("type"): "hubbub/gateway/selfcheck"})
+async def ws_gateway_selfcheck(
+    hass: HomeAssistant, entry: HubbubConfigEntry, msg: dict[str, Any]
+) -> Any:
+    """Run the exposure self-check now."""
+    from . import async_run_entry_selfcheck
+
+    await async_run_entry_selfcheck(hass, entry)
+    return _gateway_snapshot(entry)
+
+
+@_admin(
+    {
+        vol.Required("type"): "hubbub/pairing/open",
+        vol.Required("member_id"): str,
+    }
+)
+async def ws_pairing_open(
+    hass: HomeAssistant, entry: HubbubConfigEntry, msg: dict[str, Any]
+) -> Any:
+    """Open a 10-minute pairing window for an adult member."""
+    remote = entry.runtime_data.remote
+    if not remote.state.settings.enabled:
+        raise ValueError("remote_access_off")
+    if not remote.gateway.facade.is_adult_member(msg["member_id"]):
+        raise ValueError("not_an_adult_member")
+    remote.gateway.pairing.open(msg["member_id"])
+    remote.state.log("pairing_opened", detail=msg["member_id"])
+    remote.state.changed()
+    return _gateway_snapshot(entry)
+
+
+@_admin({vol.Required("type"): "hubbub/pairing/close"})
+async def ws_pairing_close(
+    hass: HomeAssistant, entry: HubbubConfigEntry, msg: dict[str, Any]
+) -> Any:
+    """Close the pairing window."""
+    entry.runtime_data.remote.gateway.pairing.close()
+    entry.runtime_data.remote.state.changed()
+    return _gateway_snapshot(entry)
+
+
+@_admin(
+    {
+        vol.Required("type"): "hubbub/device/update",
+        vol.Required("device_id"): str,
+        vol.Required("action"): vol.In(["confirm", "revoke", "remove", "rename"]),
+        vol.Optional("name"): vol.All(str, vol.Length(min=1, max=60)),
+    }
+)
+async def ws_device_update(
+    hass: HomeAssistant, entry: HubbubConfigEntry, msg: dict[str, Any]
+) -> Any:
+    """Confirm (after comparing check digits), revoke, remove or rename a device."""
+    state = entry.runtime_data.remote.state
+    device_id = msg["device_id"]
+    if device_id not in state.devices:
+        raise KeyError("unknown_device")
+    match msg["action"]:
+        case "confirm":
+            state.confirm_device(device_id)
+        case "revoke":
+            state.revoke_device(device_id)
+        case "remove":
+            state.remove_device(device_id)
+        case "rename":
+            state.rename_device(device_id, msg.get("name") or state.devices[device_id].name)
+    return _gateway_snapshot(entry)
+
+
+@_admin({vol.Required("type"): "hubbub/audit"})
+async def ws_audit(hass: HomeAssistant, entry: HubbubConfigEntry, msg: dict[str, Any]) -> Any:
+    """The audit log, newest first."""
+    return [asdict(a) for a in reversed(entry.runtime_data.remote.state.audit)]
+
+
+@websocket_api.websocket_command({vol.Required("type"): "hubbub/gateway/subscribe"})
+@websocket_api.require_admin
+@callback
+def ws_gateway_subscribe(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Nudge the admin panel whenever devices, settings or the audit log change."""
+    entry = _entry(hass)
+    if entry is None:
+        _not_loaded(connection, msg)
+        return
+
+    @callback
+    def on_change() -> None:
+        connection.send_message(websocket_api.event_message(msg["id"], {}))
+
+    unsubscribe = entry.runtime_data.remote.state.subscribe(on_change)
+
+    @callback
+    def close() -> None:
+        with contextlib.suppress(ValueError):
+            unsubscribe()
+
+    connection.subscriptions[msg["id"]] = close
+    connection.send_result(msg["id"])

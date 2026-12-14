@@ -6,9 +6,9 @@ Assistant. Phones get an installable web app that works offline and syncs from
 anywhere, without being part of your home network and without access to Home
 Assistant itself.
 
-> **Status: early development (0.1).** Members, shopping lists and the Home
-> Assistant panel work. Phones, tasks, points and the calendar are next.
-> Don't rely on it for your family's data yet.
+> **Status: early development (0.2).** Members, shopping lists, the Home
+> Assistant panel and the phone app work. Tasks, points and the calendar are
+> next. Don't rely on it for your family's data yet.
 
 ## What works today
 
@@ -19,6 +19,27 @@ Assistant itself.
   with Assist ("add milk to groceries"), the stock to-do card and automations
 - Typing "2 kg Flour" or "Eggs 10" fills in quantity and unit
 - Data is stored in Home Assistant's `.storage` and is part of every backup
+- **Phone app**: an installable web app (from `https://hubbub.schuele-embedded.de`
+  or served by your own Home Assistant at `/hubbub-app/`) that works offline and
+  syncs from anywhere through a small, signed gateway. Phones never get access
+  to Home Assistant itself.
+- **Pairing** with a QR code or a short code, confirmed in Home Assistant by
+  comparing four check digits; revoke devices any time
+- **Remote access safety**: a kill switch (`switch.hubbub_remote_access`), an
+  exposure self-check with a repair issue, rate limiting, lockouts and an audit
+  log. See [docs/remote-access.md](docs/remote-access.md) and
+  [docs/security-model.md](docs/security-model.md).
+
+## Connecting phones
+
+1. Set up an HTTPS address that exposes **only** `/api/hubbub/v1/`
+   ([recipes](docs/remote-access.md)).
+2. In the Hubbub panel, open *Devices*, enter the public address and turn on
+   remote access. Check that the exposure check says everything is fine.
+3. *Add device*, pick the family member, and scan the QR code with the phone.
+   On iPhone, first add the app to the home screen and pair inside it.
+4. Compare the four digits on the phone with the ones in Home Assistant and
+   confirm.
 
 ## Installation
 
@@ -37,11 +58,14 @@ Hubbub needs Home Assistant 2026.10 or newer.
   Python without Home Assistant imports. Every change is an *operation*; the
   household applies operations in order, gives each changed record a sequence
   number and lets clients pull what changed since their cursor.
+- `custom_components/hubbub/gateway/`: the internet-facing sync gateway. It
+  imports nothing from Home Assistant and never sees `hass`
+  (enforced by `tests/test_architecture.py`).
 - `custom_components/hubbub/`: the Home Assistant glue: storage, config flow,
-  WebSocket commands, entities and the panel.
+  WebSocket commands, entities, the panel and the self-check.
 - `frontend/`: Lit + TypeScript. A local replica with an outbox of pending
-  operations, so the UI never waits for the network. The same code will power
-  the phone app.
+  operations, so the UI never waits for the network. The same code powers the
+  HA panel and the phone app (`frontend/src/app/`).
 
 ## Development
 
@@ -56,7 +80,7 @@ uv pip install -r requirements_test.txt
 cd frontend
 npm ci
 npm test
-npm run build   # writes custom_components/hubbub/frontend/hubbub-panel.js
+npm run build   # panel bundle and phone app into custom_components/hubbub/frontend/
 ```
 
 To try it in a real instance, symlink `custom_components/hubbub` into the

@@ -20,3 +20,5 @@ PANEL_FILE: Final = "hubbub-panel.js"
 
 STORAGE_VERSION: Final = 1
 SAVE_DELAY: Final = 2  # seconds
+
+SIGNAL_SELFCHECK: Final = "hubbub_selfcheck"

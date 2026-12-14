@@ -1,0 +1,153 @@
+"""Unit tests for gateway building blocks (no Home Assistant)."""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime, timedelta
+
+import pytest
+
+from custom_components.hubbub.gateway.pairing import Pairing, normalize_code
+from custom_components.hubbub.gateway.ratelimit import Lockout, RateLimiter
+from custom_components.hubbub.gateway.signature import (
+    canonical,
+    check_digits,
+    load_public_key,
+    verify,
+)
+from custom_components.hubbub.gateway.state import (
+    DEVICE_ACTIVE,
+    DEVICE_REVOKED,
+    GatewayState,
+    normalize_public_url,
+)
+from tests.device_signer import TestDevice, b64
+
+
+class Clock:
+    def __init__(self) -> None:
+        self.t = 1000.0
+
+    def __call__(self) -> float:
+        return self.t
+
+
+def test_signature_round_trip() -> None:
+    device = TestDevice("home.example.org")
+    headers = device.sign("POST", "/api/hubbub/v1/sync", b"{}", device_id="X" * 26)
+    message = canonical(
+        "home.example.org",
+        "POST",
+        "/api/hubbub/v1/sync",
+        headers["X-Hubbub-Timestamp"],
+        headers["X-Hubbub-Nonce"],
+        b"{}",
+    )
+    key = load_public_key(device.public_key)
+    assert verify(key, message, headers["X-Hubbub-Signature"])
+    assert not verify(key, message + b"x", headers["X-Hubbub-Signature"])
+    assert not verify(key, message, "AAAA")
+    assert not verify(key, message, "!!")
+
+
+@pytest.mark.parametrize("bad", ["", "AAAA", "x" * 300, b64(b"\x30\x00")])
+def test_bad_keys_rejected(bad: str) -> None:
+    with pytest.raises(ValueError):
+        load_public_key(bad)
+
+
+def test_check_digits_depend_on_key_and_secret() -> None:
+    a, b = TestDevice("h"), TestDevice("h")
+    digits = check_digits("secret", a.public_key)
+    assert len(digits) == 4 and digits.isdigit()
+    assert digits == check_digits("secret", a.public_key)
+    assert {check_digits("secret", b.public_key), check_digits("other", a.public_key)} != {digits}
+
+
+def test_pairing_window_code_attempts() -> None:
+    now = datetime(2026, 12, 14, tzinfo=UTC)
+    pairing = Pairing(lambda: now)
+    window = pairing.open("M")
+    assert pairing.current() is window
+    for _ in range(4):
+        assert window.match(None, "WRONG-CODE") is None
+    assert pairing.current() is window
+    assert window.match(None, window.code.lower().replace("-", " ")) == window.code
+    assert pairing.current() is None  # five attempts used up
+
+
+def test_pairing_window_expires() -> None:
+    now = [datetime(2026, 12, 14, tzinfo=UTC)]
+    pairing = Pairing(lambda: now[0])
+    window = pairing.open("M")
+    assert window.match(window.secret, None) == window.secret
+    now[0] += timedelta(minutes=11)
+    assert pairing.current() is None
+
+
+def test_normalize_code() -> None:
+    assert normalize_code("abcd efgh") == "ABCD-EFGH"
+    assert normalize_code("ab") == "AB"
+
+
+def test_rate_limiter() -> None:
+    clock = Clock()
+    limiter = RateLimiter(rate=1, per=1, burst=2, clock=clock)
+    assert limiter.allow("a") and limiter.allow("a")
+    assert not limiter.allow("a")
+    assert limiter.allow("b")
+    clock.t += 1
+    assert limiter.allow("a")
+
+
+def test_lockout() -> None:
+    clock = Clock()
+    lockout = Lockout(max_failures=3, period=10, duration=60, clock=clock)
+    assert not lockout.fail("ip") and not lockout.fail("ip")
+    assert lockout.fail("ip")
+    assert lockout.locked("ip")
+    clock.t += 61
+    assert not lockout.locked("ip")
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("https://Home.Example.org/", "https://home.example.org"),
+        ("https://home.example.org:8443", "https://home.example.org:8443"),
+        ("http://127.0.0.1:8123", "http://127.0.0.1:8123"),
+    ],
+)
+def test_public_url_normalized(value: str, expected: str) -> None:
+    assert normalize_public_url(value) == expected
+
+
+@pytest.mark.parametrize(
+    "value",
+    ["http://home.example.org", "ftp://x", "https://x/path", "https://u:p@x", "https://x?q=1", ""],
+)
+def test_public_url_rejected(value: str) -> None:
+    with pytest.raises(ValueError):
+        normalize_public_url(value)
+
+
+def test_state_round_trip_and_hygiene() -> None:
+    now = [datetime(2026, 1, 1, tzinfo=UTC)]
+    state = GatewayState.from_data(None, now=lambda: now[0])
+    with pytest.raises(ValueError, match="public_url_required"):
+        state.update_settings(enabled=True)
+    state.update_settings(public_url="https://home.example.org", enabled=True)
+    device = state.add_device("M", "Phone", TestDevice("h").public_key, "1234", None)
+    state.confirm_device(device.id)
+    assert state.active_count() == 1
+    restored = GatewayState.from_data(state.to_data())
+    assert restored.devices[device.id].status == DEVICE_ACTIVE
+    assert "public_key" not in restored.devices[device.id].public()
+    now[0] += timedelta(days=181)
+    assert state.deactivate_unused() == [device.id]
+    assert state.devices[device.id].status == DEVICE_REVOKED
+    assert [a.kind for a in state.audit] == [
+        "gateway_enabled",
+        "paired",
+        "confirmed",
+        "deactivated",
+    ]

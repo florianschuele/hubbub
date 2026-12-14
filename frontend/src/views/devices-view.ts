@@ -1,0 +1,449 @@
+import { css, html, LitElement, nothing, svg } from "lit";
+import { encode } from "uqr";
+
+import type { AuditEntry, DeviceInfo, GatewaySnapshot, HaAdmin } from "../data/ha-transport";
+import type { Replica } from "../data/replica";
+import type { Localize } from "../localize";
+import { sharedStyles } from "../components/styles";
+
+/** Remote access, pairing and device management (HA admins only). */
+export class HubbubDevicesView extends LitElement {
+  static override properties = {
+    admin: { attribute: false },
+    replica: { attribute: false },
+    localize: { attribute: false },
+    revision: { type: Number },
+    snapshot: { state: true },
+    audit: { state: true },
+    error: { state: true },
+    pairingMember: { state: true },
+    busy: { state: true },
+  };
+
+  declare admin: HaAdmin;
+  declare replica: Replica;
+  declare localize: Localize;
+  declare revision: number;
+  declare snapshot: GatewaySnapshot | undefined;
+  declare audit: AuditEntry[];
+  declare error: string | undefined;
+  declare pairingMember: string | undefined;
+  declare busy: boolean;
+
+  private unsubscribe?: () => Promise<void>;
+  private ticker?: ReturnType<typeof setInterval>;
+
+  constructor() {
+    super();
+    this.audit = [];
+    this.busy = false;
+  }
+
+  override connectedCallback() {
+    super.connectedCallback();
+    void this.load();
+    // refresh countdowns and expiry of the pairing window
+    this.ticker = setInterval(() => this.snapshot?.pairing && void this.refresh(), 5000);
+  }
+
+  override disconnectedCallback() {
+    super.disconnectedCallback();
+    clearInterval(this.ticker);
+    void this.unsubscribe?.().catch(() => undefined);
+    this.unsubscribe = undefined;
+  }
+
+  private async load() {
+    await this.refresh();
+    this.unsubscribe = await this.admin.subscribe(() => void this.refresh());
+  }
+
+  private async refresh() {
+    try {
+      [this.snapshot, this.audit] = await Promise.all([this.admin.get(), this.admin.audit()]);
+    } catch (err) {
+      this.error = errorMessage(err);
+    }
+  }
+
+  private async run(action: () => Promise<GatewaySnapshot>) {
+    this.busy = true;
+    this.error = undefined;
+    try {
+      this.snapshot = await action();
+      this.audit = await this.admin.audit();
+    } catch (err) {
+      this.error = errorMessage(err);
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  override render() {
+    const snapshot = this.snapshot;
+    if (!snapshot) return this.error ? html`<p class="error">${this.error}</p>` : nothing;
+    const pending = snapshot.devices.filter((d) => d.status === "pending");
+    return html`
+      ${this.error ? html`<p class="error" role="alert">${this.error}</p>` : nothing}
+      ${this.renderSettings(snapshot)}
+      ${pending.map((d) => this.renderPending(d))}
+      ${snapshot.settings.enabled ? this.renderPairing(snapshot) : nothing}
+      ${this.renderDevices(snapshot)} ${this.renderAudit()}
+    `;
+  }
+
+  private renderSettings(snapshot: GatewaySnapshot) {
+    const t = this.localize;
+    const s = snapshot.settings;
+    return html`
+      <section class="card">
+        <h2>${t("devices.remote_access")}</h2>
+        <p class="muted">${t("devices.remote_access_text")}</p>
+        <form class="row" @submit=${(e: Event) => {
+          e.preventDefault();
+          const url = String(new FormData(e.target as HTMLFormElement).get("url") ?? "").trim();
+          void this.run(() => this.admin.update({ public_url: url || null }));
+        }}>
+          <label class="grow">${t("devices.public_url")}
+            <input name="url" .value=${s.public_url ?? ""} placeholder="https://home.example.org"
+              inputmode="url" />
+          </label>
+          <button class="primary" ?disabled=${this.busy}>${t("common.save")}</button>
+        </form>
+        <label class="check">
+          <input type="checkbox" .checked=${s.enabled} ?disabled=${!s.public_url || this.busy}
+            @change=${(e: Event) => this.run(() =>
+              this.admin.update({ enabled: (e.target as HTMLInputElement).checked }))} />
+          ${t("devices.enabled")}
+        </label>
+        <label class="check">
+          <input type="checkbox" .checked=${s.allow_central_app} ?disabled=${this.busy}
+            @change=${(e: Event) => this.run(() =>
+              this.admin.update({ allow_central_app: (e.target as HTMLInputElement).checked }))} />
+          ${t("devices.allow_central", { origin: snapshot.central_app_origin })}
+        </label>
+        <label class="check">
+          <input type="checkbox" .checked=${s.serve_local_app} ?disabled=${this.busy}
+            @change=${(e: Event) => this.run(() =>
+              this.admin.update({ serve_local_app: (e.target as HTMLInputElement).checked }))} />
+          ${t("devices.serve_local")}
+        </label>
+        ${s.enabled ? this.renderSelfcheck(snapshot) : nothing}
+      </section>
+    `;
+  }
+
+  private renderSelfcheck(snapshot: GatewaySnapshot) {
+    const t = this.localize;
+    const check = snapshot.selfcheck;
+    const text = !check
+      ? t("devices.selfcheck_none")
+      : check.status === "ok"
+        ? t("devices.selfcheck_ok")
+        : check.status === "exposed"
+          ? t("devices.selfcheck_exposed", { findings: check.findings.join(", ") })
+          : t("devices.selfcheck_unreachable");
+    return html`
+      <div class="selfcheck ${check?.status ?? ""}" role=${check?.status === "exposed" ? "alert" : "status"}>
+        <strong>${t("devices.selfcheck")}:</strong> ${text}
+        <button class="text" ?disabled=${this.busy}
+          @click=${() => this.run(() => this.admin.selfcheck())}>
+          ${t("devices.selfcheck_run")}
+        </button>
+      </div>
+    `;
+  }
+
+  private renderPending(device: DeviceInfo) {
+    const t = this.localize;
+    return html`
+      <section class="card pending" role="alert">
+        <h2>${t("devices.pending")}: ${device.name}</h2>
+        <p>${t("devices.pending_text")}</p>
+        <p class="digits">${device.check}</p>
+        <div class="actions">
+          <button class="primary" ?disabled=${this.busy}
+            @click=${() => this.run(() => this.admin.device(device.id, "confirm"))}>
+            ${t("devices.confirm")}
+          </button>
+          <button class="text danger" ?disabled=${this.busy}
+            @click=${() => this.run(() => this.admin.device(device.id, "revoke"))}>
+            ${t("devices.reject")}
+          </button>
+        </div>
+      </section>
+    `;
+  }
+
+  private renderPairing(snapshot: GatewaySnapshot) {
+    const t = this.localize;
+    const adults = this.replica.list("members").filter((m) => m.kind === "adult");
+    const pairing = snapshot.pairing;
+    if (!pairing) {
+      return html`
+        <section class="card">
+          <h2>${t("devices.add")}</h2>
+          <form class="row" @submit=${(e: Event) => {
+            e.preventDefault();
+            const member = String(new FormData(e.target as HTMLFormElement).get("member"));
+            void this.run(() => this.admin.openPairing(member));
+          }}>
+            <label class="grow">${t("devices.for_member")}
+              <select name="member">
+                ${adults.map((m) => html`<option value=${m.id}>${m.name}</option>`)}
+              </select>
+            </label>
+            <button class="primary" ?disabled=${this.busy || !adults.length}>
+              ${t("devices.add")}
+            </button>
+          </form>
+        </section>
+      `;
+    }
+    const until = new Date(pairing.expires_at).toLocaleTimeString([], {
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+    return html`
+      <section class="card pairing">
+        <header>
+          <h2>${t("devices.pairing_title")}</h2>
+          <button class="icon" aria-label=${t("common.cancel")}
+            @click=${() => this.run(() => this.admin.closePairing())}>×</button>
+        </header>
+        <p>${t("devices.pairing_text", { time: until })}</p>
+        ${pairing.link
+          ? html`<div class="qr">${qr(pairing.link)}</div>
+              <button class="text" @click=${() => navigator.clipboard?.writeText(pairing.link!)}>
+                ${t("devices.copy_link")}
+              </button>`
+          : html`<p class="muted">${t("devices.no_app")}</p>`}
+        <dl>
+          <dt>${t("devices.public_url")}</dt>
+          <dd>${snapshot.settings.public_url}</dd>
+          <dt>${t("devices.code")}</dt>
+          <dd class="code">${pairing.code}</dd>
+        </dl>
+      </section>
+    `;
+  }
+
+  private renderDevices(snapshot: GatewaySnapshot) {
+    const t = this.localize;
+    const memberName = (id: string) => this.replica.get("members", id)?.name ?? "–";
+    const devices = snapshot.devices.filter((d) => d.status !== "pending");
+    return html`
+      <section class="card">
+        <h2>${t("tab.devices")}</h2>
+        ${snapshot.settings.enabled ? nothing : html`<p class="muted">${t("devices.off_hint")}</p>`}
+        ${devices.length === 0
+          ? html`<p class="muted">${t("devices.none")}</p>`
+          : html`<ul class="devices">
+              ${devices.map(
+                (d) => html`<li class=${d.status}>
+                  <div class="grow">
+                    <strong>${d.name}</strong> · ${memberName(d.member_id)}
+                    <span class="badge">${t(`devices.status.${d.status}`)}</span>
+                    <div class="muted small">
+                      ${t("devices.last_seen")}: ${d.last_seen ? formatTime(d.last_seen) : t("devices.never")}
+                      ${d.last_ip ? html`· ${d.last_ip}` : nothing}
+                    </div>
+                  </div>
+                  ${d.status === "active"
+                    ? html`<button class="text danger" ?disabled=${this.busy}
+                        @click=${() => this.run(() => this.admin.device(d.id, "revoke"))}>
+                        ${t("devices.revoke")}</button>`
+                    : html`<button class="text" ?disabled=${this.busy}
+                        @click=${() => this.run(() => this.admin.device(d.id, "remove"))}>
+                        ${t("devices.remove")}</button>`}
+                </li>`,
+              )}
+            </ul>`}
+      </section>
+    `;
+  }
+
+  private renderAudit() {
+    const t = this.localize;
+    if (!this.audit.length) return nothing;
+    return html`
+      <details class="card">
+        <summary><h2>${t("devices.audit")}</h2></summary>
+        <ul class="audit">
+          ${this.audit.slice(0, 100).map(
+            (a) => html`<li>
+              <time>${formatTime(a.at)}</time> <code>${a.kind}</code>
+              ${a.source_ip ?? ""} ${a.detail ?? ""}
+            </li>`,
+          )}
+        </ul>
+      </details>
+    `;
+  }
+
+  static override styles = [
+    sharedStyles,
+    css`
+      .muted {
+        color: var(--secondary-text-color);
+      }
+      .small {
+        font-size: 0.85em;
+      }
+      .row {
+        display: flex;
+        gap: 8px;
+        align-items: flex-end;
+        flex-wrap: wrap;
+        margin: 12px 0;
+      }
+      .grow {
+        flex: 1;
+        min-width: 12em;
+      }
+      label {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        font-size: 0.85em;
+        color: var(--secondary-text-color);
+      }
+      label input,
+      label select {
+        font-size: 1rem;
+        color: var(--primary-text-color);
+      }
+      label.check {
+        flex-direction: row;
+        align-items: center;
+        gap: 10px;
+        font-size: 1rem;
+        color: var(--primary-text-color);
+        margin: 8px 0;
+      }
+      label.check input {
+        width: 18px;
+        height: 18px;
+        accent-color: var(--primary-color);
+      }
+      .selfcheck {
+        margin-top: 12px;
+        padding: 8px 12px;
+        border-radius: 8px;
+        background: var(--secondary-background-color);
+      }
+      .selfcheck.ok {
+        border-left: 4px solid var(--success-color, #43a047);
+      }
+      .selfcheck.exposed {
+        background: var(--error-color);
+        color: #fff;
+      }
+      .selfcheck.exposed button {
+        color: #fff;
+      }
+      .pending {
+        border: 2px solid var(--warning-color, #ffa600);
+      }
+      .digits {
+        font-size: 2.5rem;
+        font-weight: 700;
+        letter-spacing: 0.3em;
+        margin: 8px 0;
+        font-variant-numeric: tabular-nums;
+      }
+      .qr {
+        width: 240px;
+        max-width: 100%;
+        margin: 8px 0;
+        background: #fff;
+        padding: 8px;
+        border-radius: 8px;
+      }
+      .qr svg {
+        display: block;
+        width: 100%;
+        height: auto;
+      }
+      dl {
+        display: grid;
+        grid-template-columns: auto 1fr;
+        gap: 4px 16px;
+      }
+      dt {
+        color: var(--secondary-text-color);
+      }
+      dd {
+        margin: 0;
+        word-break: break-all;
+      }
+      .code {
+        font-family: ui-monospace, monospace;
+        font-size: 1.3em;
+        letter-spacing: 0.1em;
+      }
+      ul {
+        list-style: none;
+        padding: 0;
+        margin: 8px 0 0;
+      }
+      .devices li {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 8px 0;
+        border-bottom: 1px solid var(--divider-color);
+      }
+      .devices li.revoked {
+        opacity: 0.6;
+      }
+      .badge {
+        font-size: 0.75em;
+        padding: 1px 6px;
+        border-radius: 8px;
+        background: var(--secondary-background-color);
+        margin-left: 4px;
+      }
+      summary {
+        cursor: pointer;
+      }
+      summary h2 {
+        display: inline;
+      }
+      .audit li {
+        font-size: 0.85em;
+        padding: 3px 0;
+        border-bottom: 1px solid var(--divider-color);
+      }
+      .error {
+        padding: 8px 12px;
+        border-radius: 8px;
+        background: var(--error-color);
+        color: #fff;
+      }
+    `,
+  ];
+}
+
+function qr(text: string) {
+  const { data, size } = encode(text, { ecc: "M", border: 0 });
+  const cells = [];
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      if (data[y][x]) cells.push(svg`<rect x=${x} y=${y} width="1.02" height="1.02" />`);
+    }
+  }
+  return html`<svg viewBox="0 0 ${size} ${size}" role="img" aria-label="QR code"
+    shape-rendering="crispEdges">${cells}</svg>`;
+}
+
+function formatTime(iso: string): string {
+  return new Date(iso).toLocaleString([], { dateStyle: "short", timeStyle: "short" });
+}
+
+function errorMessage(err: unknown): string {
+  if (err && typeof err === "object" && "message" in err) return String(err.message);
+  return String(err);
+}
+
+customElements.define("hubbub-devices-view", HubbubDevicesView);

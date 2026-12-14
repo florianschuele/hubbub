@@ -20,5 +20,28 @@
     "abort": {
       "single_instance_allowed": "Hubbub ist bereits eingerichtet."
     }
+  },
+  "entity": {
+    "switch": {
+      "remote_access": {
+        "name": "Fernzugriff"
+      }
+    },
+    "sensor": {
+      "paired_devices": {
+        "name": "Gekoppelte Geräte"
+      }
+    },
+    "binary_sensor": {
+      "exposure_problem": {
+        "name": "Zu viel freigegeben"
+      }
+    }
+  },
+  "issues": {
+    "exposure_problem": {
+      "title": "Mehr von Home Assistant ist aus dem Internet erreichbar, als Hubbub braucht",
+      "description": "Hubbub hat deine öffentliche Adresse {url} geprüft und Antworten für Pfade bekommen, die von außen nicht erreichbar sein dürfen: {findings}.\n\nErreichbar sein darf nur `/api/hubbub/v1/` (und `/hubbub-app/`, wenn die App von Home Assistant ausgeliefert wird). Korrigiere sofort die Pfadregeln deines Tunnels oder Reverse Proxys oder schalte den Hubbub-Fernzugriff aus, bis das erledigt ist."
+    }
   }
 }

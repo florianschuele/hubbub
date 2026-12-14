@@ -19,4 +19,4 @@ Hubbub is pre-1.0. Only the latest release receives security fixes.
 ## Scope
 
 In scope: the integration (`custom_components/hubbub`), the frontend, the
-central app at `app.hubbub.family` once it exists, and the release pipeline.
+central app at `hubbub.schuele-embedded.de` once it exists, and the release pipeline.

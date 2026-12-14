@@ -1,10 +1,10 @@
 import { defineConfig } from "vite";
 
-// The HA panel is one ES module served by the integration from /hubbub_static/.
+// The HA panel: one ES module served by the integration from /hubbub_static/.
 export default defineConfig({
   build: {
     outDir: "../custom_components/hubbub/frontend",
-    emptyOutDir: true,
+    emptyOutDir: false, // the app build lives in frontend/app next to it
     target: "es2022",
     sourcemap: false,
     lib: {

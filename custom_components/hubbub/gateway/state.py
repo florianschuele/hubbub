@@ -1,0 +1,289 @@
+"""Gateway state: settings, paired devices and the audit log.
+
+Persisted separately from planner data. The server keeps only public keys,
+so a leaked backup cannot be used to impersonate a device.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Mapping
+from dataclasses import asdict, dataclass, field
+from datetime import UTC, datetime, timedelta
+import logging
+from typing import Any
+from urllib.parse import urlsplit
+
+from ..domain.ids import new_ulid
+
+_LOGGER = logging.getLogger(__name__)
+
+CENTRAL_APP_ORIGIN = "https://hubbub.schuele-embedded.de"
+AUDIT_LIMIT = 500
+INACTIVE_AFTER = timedelta(days=180)
+
+DEVICE_PENDING = "pending"
+DEVICE_ACTIVE = "active"
+DEVICE_REVOKED = "revoked"
+
+
+def iso(value: datetime) -> str:
+    """UTC ISO timestamp with milliseconds."""
+    return value.astimezone(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
+def normalize_public_url(value: str) -> str:
+    """Return scheme://host[:port] or raise ValueError.
+
+    HTTPS is required, except for loopback addresses (development).
+    """
+    parts = urlsplit(value.strip())
+    if parts.scheme not in ("https", "http") or not parts.hostname:
+        raise ValueError("invalid_url")
+    if parts.username or parts.password or parts.query or parts.fragment:
+        raise ValueError("invalid_url")
+    if parts.path not in ("", "/"):
+        raise ValueError("invalid_url")
+    if parts.scheme == "http" and parts.hostname not in ("localhost", "127.0.0.1", "::1"):
+        raise ValueError("https_required")
+    host = parts.hostname.lower()
+    if ":" in host:
+        host = f"[{host}]"
+    port = f":{parts.port}" if parts.port else ""
+    return f"{parts.scheme}://{host}{port}"
+
+
+@dataclass
+class Settings:
+    """What the admin configured."""
+
+    enabled: bool = False  # the kill switch; off until the admin turns it on
+    public_url: str | None = None
+    allow_central_app: bool = True
+    serve_local_app: bool = False
+
+    @property
+    def public_host(self) -> str | None:
+        """Host (with port) that devices sign requests for."""
+        return urlsplit(self.public_url).netloc if self.public_url else None
+
+    @property
+    def public_origin(self) -> str | None:
+        """Origin of the user's own endpoint."""
+        return self.public_url
+
+    def allowed_origins(self) -> set[str]:
+        """Origins whose browsers may call the gateway cross-origin."""
+        origins = set()
+        if self.allow_central_app:
+            origins.add(CENTRAL_APP_ORIGIN)
+        return origins
+
+    def app_url(self) -> str | None:
+        """Where the pairing link sends phones."""
+        if self.allow_central_app:
+            return f"{CENTRAL_APP_ORIGIN}/"
+        if self.serve_local_app and self.public_url:
+            return f"{self.public_url}/hubbub-app/"
+        return None
+
+
+@dataclass
+class Device:
+    """A paired phone."""
+
+    id: str
+    member_id: str
+    name: str
+    public_key: str  # base64url SPKI DER
+    status: str
+    created_at: str
+    app_origin: str | None = None
+    check: str | None = None  # check digits shown while pending
+    last_seen: str | None = None
+    last_ip: str | None = None
+    confirmed_at: str | None = None
+
+    def public(self) -> dict[str, Any]:
+        """Representation for the admin panel."""
+        data = asdict(self)
+        del data["public_key"]
+        return data
+
+
+@dataclass
+class AuditEntry:
+    """Something security-relevant happened."""
+
+    id: str
+    at: str
+    kind: str
+    device_id: str | None = None
+    source_ip: str | None = None
+    detail: str | None = None
+
+
+@dataclass
+class GatewayState:
+    """Everything the gateway persists."""
+
+    settings: Settings = field(default_factory=Settings)
+    devices: dict[str, Device] = field(default_factory=dict)
+    audit: list[AuditEntry] = field(default_factory=list)
+    now: Callable[[], datetime] = field(default=lambda: datetime.now(UTC), repr=False)
+    _listeners: list[Callable[[], None]] = field(default_factory=list, repr=False)
+
+    @classmethod
+    def from_data(
+        cls, data: Mapping[str, Any] | None, now: Callable[[], datetime] | None = None
+    ) -> GatewayState:
+        """Restore from persisted data."""
+        data = data or {}
+        state = cls(
+            settings=Settings(**data.get("settings", {})),
+            devices={d["id"]: Device(**d) for d in data.get("devices", [])},
+            audit=[AuditEntry(**a) for a in data.get("audit", [])],
+        )
+        if now is not None:
+            state.now = now
+        return state
+
+    def to_data(self) -> dict[str, Any]:
+        """Persistable form."""
+        return {
+            "settings": asdict(self.settings),
+            "devices": [asdict(d) for d in self.devices.values()],
+            "audit": [asdict(a) for a in self.audit],
+        }
+
+    def subscribe(self, listener: Callable[[], None]) -> Callable[[], None]:
+        """Call listener after every change."""
+        self._listeners.append(listener)
+        return lambda: self._listeners.remove(listener)
+
+    def changed(self) -> None:
+        """Notify listeners (persistence, entities, panel)."""
+        for listener in list(self._listeners):
+            try:
+                listener()
+            except Exception:
+                _LOGGER.exception("Error in gateway listener")
+
+    # --------------------------------------------------------------- settings
+
+    def update_settings(self, **values: Any) -> None:
+        """Change settings; validates the public URL."""
+        if "public_url" in values and values["public_url"] is not None:
+            values["public_url"] = normalize_public_url(values["public_url"])
+        before = self.settings.enabled
+        for key, value in values.items():
+            if not hasattr(self.settings, key):
+                raise ValueError(f"unknown_setting:{key}")
+            setattr(self.settings, key, value)
+        if self.settings.enabled and not self.settings.public_url:
+            self.settings.enabled = False
+            raise ValueError("public_url_required")
+        if before != self.settings.enabled:
+            self.log("gateway_enabled" if self.settings.enabled else "gateway_disabled")
+        self.changed()
+
+    # ---------------------------------------------------------------- devices
+
+    def add_device(
+        self, member_id: str, name: str, public_key: str, check: str, app_origin: str | None
+    ) -> Device:
+        """Register a pending device."""
+        device = Device(
+            id=new_ulid(),
+            member_id=member_id,
+            name=name,
+            public_key=public_key,
+            status=DEVICE_PENDING,
+            created_at=iso(self.now()),
+            app_origin=app_origin,
+            check=check,
+        )
+        self.devices[device.id] = device
+        self.log("paired", device_id=device.id, detail=name)
+        self.changed()
+        return device
+
+    def confirm_device(self, device_id: str) -> Device:
+        """Admin compared the check digits: activate."""
+        device = self.devices[device_id]
+        if device.status != DEVICE_PENDING:
+            raise ValueError("not_pending")
+        device.status = DEVICE_ACTIVE
+        device.check = None
+        device.confirmed_at = iso(self.now())
+        self.log("confirmed", device_id=device_id)
+        self.changed()
+        return device
+
+    def revoke_device(self, device_id: str, reason: str = "revoked") -> None:
+        """Revoke a device; it can never sync again."""
+        device = self.devices[device_id]
+        if device.status == DEVICE_REVOKED:
+            return
+        device.status = DEVICE_REVOKED
+        device.check = None
+        self.log(reason, device_id=device_id)
+        self.changed()
+
+    def remove_device(self, device_id: str) -> None:
+        """Forget a revoked device entirely."""
+        device = self.devices[device_id]
+        if device.status != DEVICE_REVOKED:
+            raise ValueError("not_revoked")
+        del self.devices[device_id]
+        self.changed()
+
+    def rename_device(self, device_id: str, name: str) -> None:
+        """Change the display name of a device."""
+        self.devices[device_id].name = name
+        self.changed()
+
+    def seen(self, device: Device, ip: str | None) -> None:
+        """Record activity (persisted at most once a minute per device)."""
+        now = self.now()
+        previous = device.last_seen
+        device.last_seen = iso(now)
+        device.last_ip = ip
+        if previous is None or previous < iso(now - timedelta(minutes=1)):
+            self.changed()
+
+    def active_count(self) -> int:
+        """Number of active devices."""
+        return sum(1 for d in self.devices.values() if d.status == DEVICE_ACTIVE)
+
+    def deactivate_unused(self) -> list[str]:
+        """Revoke devices that have not synced for INACTIVE_AFTER."""
+        horizon = iso(self.now() - INACTIVE_AFTER)
+        stale = [
+            d.id
+            for d in self.devices.values()
+            if d.status != DEVICE_REVOKED and (d.last_seen or d.created_at) < horizon
+        ]
+        for device_id in stale:
+            self.revoke_device(device_id, reason="deactivated")
+        return stale
+
+    def revoke_member_devices(self, member_id: str) -> None:
+        """Revoke all devices of a member (member deleted)."""
+        for device in list(self.devices.values()):
+            if device.member_id == member_id and device.status != DEVICE_REVOKED:
+                self.revoke_device(device.id, reason="revoked")
+
+    # ------------------------------------------------------------------ audit
+
+    def log(
+        self,
+        kind: str,
+        device_id: str | None = None,
+        source_ip: str | None = None,
+        detail: str | None = None,
+    ) -> AuditEntry:
+        """Append to the audit log (bounded)."""
+        entry = AuditEntry(new_ulid(), iso(self.now()), kind, device_id, source_ip, detail)
+        self.audit.append(entry)
+        del self.audit[:-AUDIT_LIMIT]
+        return entry

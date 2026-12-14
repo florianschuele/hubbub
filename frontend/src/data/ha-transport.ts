@@ -49,3 +49,72 @@ export class HaTransport implements Transport {
     return this.connection.sendMessagePromise<HaUser[]>({ type: "hubbub/users" });
   }
 }
+
+// ------------------------------------------------------------ administration
+
+export interface GatewaySettings {
+  enabled: boolean;
+  public_url: string | null;
+  allow_central_app: boolean;
+  serve_local_app: boolean;
+}
+
+export interface DeviceInfo {
+  id: string;
+  member_id: string;
+  name: string;
+  status: "pending" | "active" | "revoked";
+  created_at: string;
+  app_origin: string | null;
+  check: string | null;
+  last_seen: string | null;
+  last_ip: string | null;
+  confirmed_at: string | null;
+}
+
+export interface GatewaySnapshot {
+  settings: GatewaySettings;
+  app_url: string | null;
+  central_app_origin: string;
+  devices: DeviceInfo[];
+  pairing: {
+    member_id: string;
+    code: string;
+    expires_at: string;
+    attempts_left: number;
+    link: string | null;
+  } | null;
+  selfcheck: { checked_at: string; status: "ok" | "exposed" | "unreachable"; findings: string[] } | null;
+}
+
+export interface AuditEntry {
+  id: string;
+  at: string;
+  kind: string;
+  device_id: string | null;
+  source_ip: string | null;
+  detail: string | null;
+}
+
+export class HaAdmin {
+  constructor(private readonly connection: HaConnection) {}
+
+  private call<T>(type: string, data: Record<string, unknown> = {}): Promise<T> {
+    return this.connection.sendMessagePromise<T>({ type, ...data });
+  }
+
+  get = () => this.call<GatewaySnapshot>("hubbub/gateway/get");
+  update = (settings: Partial<GatewaySettings>) =>
+    this.call<GatewaySnapshot>("hubbub/gateway/update", settings);
+  selfcheck = () => this.call<GatewaySnapshot>("hubbub/gateway/selfcheck");
+  openPairing = (memberId: string) =>
+    this.call<GatewaySnapshot>("hubbub/pairing/open", { member_id: memberId });
+  closePairing = () => this.call<GatewaySnapshot>("hubbub/pairing/close");
+  device = (deviceId: string, action: "confirm" | "revoke" | "remove" | "rename", name?: string) =>
+    this.call<GatewaySnapshot>("hubbub/device/update", { device_id: deviceId, action, name });
+  audit = () => this.call<AuditEntry[]>("hubbub/audit");
+
+  subscribe(onChange: () => void): Promise<() => Promise<void>> {
+    return this.connection.subscribeMessage(onChange, { type: "hubbub/gateway/subscribe" });
+  }
+}

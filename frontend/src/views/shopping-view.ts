@@ -5,6 +5,8 @@ import type { ShoppingItem, ShoppingList } from "../data/types";
 import type { Localize } from "../localize";
 import { sharedStyles } from "../components/styles";
 
+const SELECTED_KEY = "hubbub.selectedList";
+
 const byPosition = (a: { position: number | null; created_at: string }, b: typeof a) =>
   (a.position ?? 0) - (b.position ?? 0) || a.created_at.localeCompare(b.created_at);
 
@@ -21,6 +23,18 @@ export class HubbubShoppingView extends LitElement {
   declare localize: Localize;
   declare revision: number;
   declare selected: string | undefined;
+
+  constructor() {
+    super();
+    this.selected = localStorage.getItem(SELECTED_KEY) ?? undefined;
+  }
+
+  override updated(changed: Map<string, unknown>) {
+    if (changed.has("selected")) {
+      if (this.selected) localStorage.setItem(SELECTED_KEY, this.selected);
+      else localStorage.removeItem(SELECTED_KEY);
+    }
+  }
 
   private lists(): ShoppingList[] {
     return this.replica.list("shopping_lists").sort(byPosition);

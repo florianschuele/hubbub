@@ -5,11 +5,18 @@
 
 import { css, html, LitElement, nothing } from "lit";
 
-import { HaTransport, type HaConnection, type HaUser, type HubbubInfo } from "../data/ha-transport";
+import {
+  HaAdmin,
+  type HaConnection,
+  HaTransport,
+  type HaUser,
+  type HubbubInfo,
+} from "../data/ha-transport";
 import { Replica, type RejectedOp } from "../data/replica";
 import { SyncEngine } from "../data/sync-engine";
 import { localizer, type Localize } from "../localize";
 import { sharedStyles } from "../components/styles";
+import "../views/devices-view";
 import "../views/members-view";
 import "../views/shopping-view";
 
@@ -19,7 +26,7 @@ interface Hass {
   locale?: { language?: string };
 }
 
-type Tab = "shopping" | "members";
+type Tab = "shopping" | "members" | "devices";
 
 export class HubbubPanel extends LitElement {
   static override properties = {
@@ -42,6 +49,7 @@ export class HubbubPanel extends LitElement {
 
   private replica?: Replica;
   private engine?: SyncEngine;
+  private admin?: HaAdmin;
   private localize: Localize = localizer(undefined);
   private connected = false;
 
@@ -77,6 +85,7 @@ export class HubbubPanel extends LitElement {
   private async startSync() {
     if (!this.hass || !this.connected) return;
     const transport = new HaTransport(this.hass.connection);
+    this.admin = new HaAdmin(this.hass.connection);
     const replica = new Replica();
     this.replica = replica;
     replica.addEventListener("change", () => this.revision++);
@@ -110,7 +119,7 @@ export class HubbubPanel extends LitElement {
           aria-label=${t(`sync.${status}`)}></span>
       </div>
       <nav role="tablist">
-        ${(["shopping", "members"] as const).map(
+        ${this.tabs().map(
           (tab) => html`<button role="tab" aria-selected=${this.tab === tab}
               class=${this.tab === tab ? "active" : ""} @click=${() => (this.tab = tab)}>
               ${t(`tab.${tab}`)}
@@ -127,6 +136,10 @@ export class HubbubPanel extends LitElement {
     `;
   }
 
+  private tabs(): Tab[] {
+    return this.info?.is_admin ? ["shopping", "members", "devices"] : ["shopping", "members"];
+  }
+
   private renderTab() {
     switch (this.tab) {
       case "shopping":
@@ -136,6 +149,9 @@ export class HubbubPanel extends LitElement {
         return html`<hubbub-members-view .replica=${this.replica} .localize=${this.localize}
           .revision=${this.revision} .isAdmin=${this.info!.is_admin} .users=${this.users}
           .currentMemberId=${this.info!.member_id}></hubbub-members-view>`;
+      case "devices":
+        return html`<hubbub-devices-view .admin=${this.admin} .replica=${this.replica}
+          .localize=${this.localize} .revision=${this.revision}></hubbub-devices-view>`;
     }
   }
 

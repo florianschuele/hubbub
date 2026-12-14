@@ -1,6 +1,6 @@
 [project]
 name = "hubbub"
-version = "0.1.0"
+version = "0.2.0"
 description = "A family planner for Home Assistant"
 license = "Apache-2.0"
 requires-python = ">=3.14"
@@ -16,6 +16,8 @@ line-length = 100
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "UP", "B", "SIM", "RUF", "ASYNC", "TID"]
+# custom integrations use relative imports; the layer rules live in tests/test_architecture.py
+ignore = ["TID252"]
 
 [tool.ruff.lint.isort]
 known-first-party = ["custom_components.hubbub"]
@@ -25,7 +27,7 @@ force-sort-within-sections = true
 python_version = "3.14"
 strict = true
 ignore_missing_imports = true
-packages = ["custom_components.hubbub.domain"]
+packages = ["custom_components.hubbub.domain", "custom_components.hubbub.gateway"]
 
 # Strict typing for the HA-free layers; the HA glue is checked by tests and hassfest.
 [[tool.mypy.overrides]]
@@ -33,5 +35,10 @@ module = ["custom_components.hubbub", "custom_components.hubbub.*"]
 ignore_errors = true
 
 [[tool.mypy.overrides]]
-module = ["custom_components.hubbub.domain", "custom_components.hubbub.domain.*"]
+module = [
+  "custom_components.hubbub.domain",
+  "custom_components.hubbub.domain.*",
+  "custom_components.hubbub.gateway",
+  "custom_components.hubbub.gateway.*",
+]
 ignore_errors = false
