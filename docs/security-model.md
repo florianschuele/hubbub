@@ -45,6 +45,16 @@ Assistant, so a bug in it is a bug in Home Assistant.
   characters, at most 2000 occurrences per event and window) so that a
   hostile client cannot make the server or other devices expand huge series.
 
+## Dashboard cards
+
+- Home Assistant loads Hubbub's card loader (about 1 kB, no dependencies) on
+  every page for every user; the cards themselves load only where a Hubbub
+  card is shown. Cards talk to Home Assistant with the viewing user's own
+  session, exactly like the panel, so they show and allow what that user may
+  see and do.
+- The weather an admin picks is copied to every device of the household
+  (condition, temperature, five-day forecast). Location is not part of it.
+
 ## Points, approvals and the wall tablet
 
 - Points are written only by the server, as a consequence of an approved

@@ -111,3 +111,55 @@ describe("SyncEngine", () => {
     b.engine.stop();
   });
 });
+
+describe("SyncEngine on a screen that stays open", () => {
+  it("catches up by heartbeat when nudges are lost", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const server = new FakeServer();
+    const wall = new Replica();
+    const transport = server.transport();
+    transport.subscribe = async () => () => undefined; // a subscription that never nudges
+    const engine = new SyncEngine(wall, transport, 60_000);
+    await engine.start();
+    server.apply([{ id: "op1", type: "put", collection: "shopping_lists", record_id: "L1", fields: { name: "Food" } }]);
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(wall.get("shopping_lists", "L1")).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(31_000);
+    expect(wall.get("shopping_lists", "L1")?.name).toBe("Food");
+    engine.stop();
+    const calls = transport.calls;
+    await vi.advanceTimersByTimeAsync(300_000);
+    expect(transport.calls).toBe(calls); // stopped means stopped
+    vi.useRealTimers();
+  });
+
+  it("resubscribes and syncs after a reconnect", async () => {
+    const server = new FakeServer();
+    const wall = new Replica();
+    const transport = server.transport();
+    let reconnect = () => {};
+    let failSubscribe = true;
+    const subscribe = transport.subscribe.bind(transport);
+    transport.subscribe = async (onNudge) => {
+      if (failSubscribe) throw new Error("not loaded yet");
+      return subscribe(onNudge);
+    };
+    transport.onReconnect = (callback) => {
+      reconnect = callback;
+      return () => undefined;
+    };
+    const engine = new SyncEngine(wall, transport, 0);
+    await engine.start();
+    failSubscribe = false;
+    server.apply([{ id: "op1", type: "put", collection: "shopping_lists", record_id: "L1", fields: { name: "Food" } }]);
+    reconnect();
+    await flush();
+    expect(wall.get("shopping_lists", "L1")?.name).toBe("Food");
+    // the new subscription delivers nudges again
+    server.apply([{ id: "op2", type: "put", collection: "shopping_lists", record_id: "L2", fields: { name: "DIY" } }]);
+    server.listeners.forEach((l) => l(server.seq));
+    await flush();
+    expect(wall.get("shopping_lists", "L2")?.name).toBe("DIY");
+    engine.stop();
+  });
+});

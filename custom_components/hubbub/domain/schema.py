@@ -12,6 +12,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import date
 from enum import StrEnum
+import json
 import math
 import re
 from typing import Any
@@ -45,6 +46,7 @@ class Kind(StrEnum):
     WHEN = "when"  # a date, or a wall-clock datetime (see agenda.py)
     WHENS = "whens"  # list of WHEN
     INTS = "ints"  # list of integers
+    JSON = "json"  # a list or object, at most max_len characters as JSON
 
 
 _COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
@@ -180,6 +182,16 @@ class Field:
                 ):
                     raise ValidationError("invalid", name)
                 return list(value)
+            case Kind.JSON:
+                if not isinstance(value, list | dict):
+                    raise ValidationError("invalid", name)
+                try:
+                    encoded = json.dumps(value, allow_nan=False)
+                except TypeError, ValueError:
+                    raise ValidationError("invalid", name) from None
+                if len(encoded) > self.max_len:
+                    raise ValidationError("too_long", name)
+                return value
         raise ValidationError("invalid", name)  # pragma: no cover
 
     def _check_range(self, name: str, value: float) -> None:
@@ -388,6 +400,21 @@ EXTERNAL_EVENTS = Collection(
     },
 )
 
+WEATHER = Collection(
+    name="weather",
+    write_roles=NOBODY,
+    fields={
+        # the weather entity an admin picked, mirrored for devices without HA access
+        "entity_id": Field(Kind.STR, required=True, max_len=255),
+        "name": Field(Kind.STR, max_len=100),
+        "condition": Field(Kind.STR, max_len=40),
+        "temperature": Field(Kind.NUM),
+        "unit": Field(Kind.STR, max_len=10),
+        # [{"date", "condition", "high", "low", "precipitation_probability"}]
+        "forecast": Field(Kind.JSON, max_len=4000),
+    },
+)
+
 COLLECTIONS: dict[str, Collection] = {
     c.name: c
     for c in (
@@ -402,5 +429,6 @@ COLLECTIONS: dict[str, Collection] = {
         EVENTS,
         EXTERNAL_CALENDARS,
         EXTERNAL_EVENTS,
+        WEATHER,
     )
 }

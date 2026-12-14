@@ -53,11 +53,23 @@ async def test_delayed_save(hass: HomeAssistant, setup_hubbub, hass_storage, fre
     assert meta["seq"] == household.seq
 
 
-async def test_unload_removes_panel(hass: HomeAssistant, setup_hubbub) -> None:
+async def test_panel_outlives_reloads_and_goes_with_the_entry(
+    hass: HomeAssistant, setup_hubbub
+) -> None:
+    """Removing the panel on reload would send open wall tablets to the dashboard."""
+    assert await hass.config_entries.async_reload(setup_hubbub.entry_id)
+    await hass.async_block_till_done()
+    assert "hubbub" in hass.data["frontend_panels"]
     assert await hass.config_entries.async_unload(setup_hubbub.entry_id)
     await hass.async_block_till_done()
     assert setup_hubbub.state is ConfigEntryState.NOT_LOADED
+    assert "hubbub" in hass.data["frontend_panels"]
+    cards = [u for u in hass.data["frontend_extra_module_url"].urls if "hubbub-cards-loader" in u]
+    assert len(cards) == 1
+    assert await hass.config_entries.async_remove(setup_hubbub.entry_id)
+    await hass.async_block_till_done()
     assert "hubbub" not in hass.data["frontend_panels"]
+    assert not [u for u in hass.data["frontend_extra_module_url"].urls if "hubbub" in u]
 
 
 async def test_remove_deletes_storage(hass: HomeAssistant, setup_hubbub, hass_storage) -> None:

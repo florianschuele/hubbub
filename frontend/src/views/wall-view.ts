@@ -1,16 +1,38 @@
 import { css, html, LitElement, nothing } from "lit";
+import { define } from "../components/define";
+import { styleMap } from "lit/directives/style-map.js";
 
 import { avatar } from "../components/avatar";
 import { avatarStyles, sharedStyles } from "../components/styles";
+import { addDays, covers, dayStart, localDay } from "../data/agenda";
 import { balance, bucket, byDue, memberName, reserved, responsible } from "../data/chores";
 import type { HaError, HaWall, WallSession } from "../data/ha-transport";
 import { localToday } from "../data/recurrence";
 import type { Replica } from "../data/replica";
+import type { SyncStatus } from "../data/sync-engine";
+import { occurrencesBetween, weatherOf } from "../data/today";
 import type { Member, Op, Task } from "../data/types";
 import { ulid } from "../data/ulid";
+import {
+  burnInOffset,
+  isNight,
+  loadWallSettings,
+  saveWallSettings,
+  shouldReload,
+  type WallSettings,
+} from "../data/wall-settings";
 import type { Localize } from "../localize";
+import { occurrenceColor, occurrenceTitle, time, weatherBlock, weatherStyles } from "./today-view";
 
 const IDLE_MS = 60_000;
+const WAKE_MS = 2 * 60_000;
+const WEEK_ITEMS_PER_DAY = 4;
+const SHOPPING_ITEMS = 14;
+
+/** The part of the Screen Wake Lock API we use. */
+interface WakeLockSentinel {
+  release(): Promise<void>;
+}
 
 /**
  * The wall tablet: everyone's day at a glance. Tap your avatar (and type your
@@ -31,6 +53,10 @@ export class HubbubWallView extends LitElement {
     pinError: { state: true },
     toast: { state: true },
     now: { state: true },
+    status: { attribute: false },
+    settings: { state: true },
+    showSettings: { state: true },
+    wakeUntil: { state: true },
   };
 
   declare replica: Replica;
@@ -44,30 +70,81 @@ export class HubbubWallView extends LitElement {
   declare pinError: string | undefined;
   declare toast: string | undefined;
   declare now: Date;
+  declare status: SyncStatus;
+  declare settings: WallSettings;
+  declare showSettings: boolean;
+  declare wakeUntil: number;
 
   private clock?: number;
   private idle?: number;
   private toastTimer?: number;
-  private readonly onActivity = () => this.armIdle();
+  private wakeLock?: WakeLockSentinel;
+  private readonly onActivity = () => {
+    this.armIdle();
+    this.wakeUntil = Date.now() + WAKE_MS;
+  };
+  private readonly onVisibility = () => {
+    if (document.visibilityState === "visible") {
+      this.tick();
+      void this.keepAwake();
+    }
+  };
 
   constructor() {
     super();
     this.pin = "";
     this.now = new Date();
+    this.status = "idle";
+    this.settings = loadWallSettings();
+    this.showSettings = false;
+    // a fresh page respects night mode right away (it may be the nightly reload)
+    this.wakeUntil = 0;
   }
 
   override connectedCallback() {
     super.connectedCallback();
-    this.clock = window.setInterval(() => (this.now = new Date()), 15_000);
-    this.addEventListener("pointerdown", this.onActivity);
+    this.clock = window.setInterval(() => this.tick(), 15_000);
+    this.addEventListener("pointerdown", this.onActivity, { capture: true });
+    document.addEventListener("visibilitychange", this.onVisibility);
+    void this.keepAwake();
   }
 
   override disconnectedCallback() {
     super.disconnectedCallback();
     clearInterval(this.clock);
     clearTimeout(this.idle);
-    this.removeEventListener("pointerdown", this.onActivity);
+    clearTimeout(this.toastTimer);
+    this.removeEventListener("pointerdown", this.onActivity, { capture: true });
+    document.removeEventListener("visibilitychange", this.onVisibility);
+    void this.wakeLock?.release().catch(() => undefined);
+    this.wakeLock = undefined;
     void this.lock();
+  }
+
+  private tick() {
+    this.now = new Date();
+    if (shouldReload(this.now, this.settings, this.dimmed)) location.reload();
+  }
+
+  /** Keep the screen on (needs HTTPS; kiosk browsers do it themselves otherwise). */
+  private async keepAwake() {
+    const api = (navigator as Navigator & {
+      wakeLock?: { request(type: "screen"): Promise<WakeLockSentinel> };
+    }).wakeLock;
+    if (!api || this.wakeLock) return;
+    try {
+      const sentinel = await api.request("screen");
+      this.wakeLock = sentinel;
+      (sentinel as unknown as EventTarget).addEventListener?.("release", () => {
+        if (this.wakeLock === sentinel) this.wakeLock = undefined;
+      });
+    } catch {
+      // not allowed (insecure context, battery saver): the kiosk browser decides
+    }
+  }
+
+  private get dimmed(): boolean {
+    return !this.session && !this.pinFor && Date.now() > this.wakeUntil && isNight(this.now, this.settings);
   }
 
   private members(): Member[] {
@@ -85,41 +162,157 @@ export class HubbubWallView extends LitElement {
 
   override render() {
     const t = this.localize;
+    if (this.dimmed) return this.renderNight();
+    const weather = weatherOf(this.replica);
     return html`
       <header class="top">
         <div>
-          <div class="time">${this.now.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}</div>
+          <div class="time">${time(this.now)}</div>
           <div class="date">${this.now.toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" })}</div>
         </div>
+        ${weather ? html`<div class="weather-now">${weatherBlock(weather, t, 0)}</div>` : nothing}
         <div class="household">${this.householdName}</div>
+        ${this.status === "offline"
+          ? html`<span class="offline" role="status" title=${t("wall.offline")}>⚠ ${t("wall.offline")}</span>`
+          : nothing}
+        <button class="icon" aria-label=${t("wall.settings")} @click=${() => (this.showSettings = true)}>⚙</button>
         <button class="text exit" @click=${() => this.dispatchEvent(new Event("exit"))}>
           ${t("wall.exit")}</button>
       </header>
       ${this.session ? this.renderMember(this.session) : this.renderOverview()}
       ${this.pinFor ? this.renderPinPad(this.pinFor) : nothing}
+      ${this.showSettings ? this.renderSettings() : nothing}
       ${this.toast ? html`<div class="toast" role="status">${this.toast}</div>` : nothing}
     `;
+  }
+
+  private renderNight() {
+    const { x, y } = burnInOffset(this.now);
+    return html`<div class="night" role="button" aria-label=${this.localize("wall.tap_to_wake")}
+      @click=${() => (this.wakeUntil = Date.now() + WAKE_MS)}>
+      <div class="night-clock" style=${styleMap({ transform: `translate(${x}px, ${y}px)` })}>
+        <div class="time">${time(this.now)}</div>
+        <div class="date">${this.now.toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" })}</div>
+      </div>
+    </div>`;
   }
 
   private renderOverview() {
     const t = this.localize;
     return html`
-      <p class="hint">${t("wall.tap_name")}</p>
-      <div class="grid">
-        ${this.members().map((m) => {
-          const tasks = this.tasksFor(m.id);
-          return html`<button class="member" @click=${() => this.select(m)}>
-            ${avatar(m, "large")}
-            <span class="name">${m.name}</span>
-            <span class="points">★ ${balance(this.replica, m.id)}</span>
-            <ul>
-              ${tasks.slice(0, 4).map((task) => html`<li>${task.title}</li>`)}
-              ${tasks.length > 4 ? html`<li>…</li>` : nothing}
-            </ul>
-          </button>`;
-        })}
+      <div class="overview">
+        ${this.renderWeek()}
+        <section class="people">
+          <p class="hint">${t("wall.tap_name")}</p>
+          <div class="grid">
+            ${this.members().map((m) => {
+              const tasks = this.tasksFor(m.id);
+              return html`<button class="member" @click=${() => this.select(m)}>
+                ${avatar(m, "large")}
+                <span class="name">${m.name}</span>
+                <span class="points">★ ${balance(this.replica, m.id)}</span>
+                <ul>
+                  ${tasks.slice(0, 4).map((task) => html`<li>${task.title}</li>`)}
+                  ${tasks.length > 4 ? html`<li>…</li>` : nothing}
+                </ul>
+              </button>`;
+            })}
+          </div>
+        </section>
+        ${this.renderShopping()}
       </div>
     `;
+  }
+
+  private renderWeek() {
+    const t = this.localize;
+    const first = localDay(this.now);
+    const all = occurrencesBetween(this.replica, dayStart(first), dayStart(addDays(first, 7)));
+    const days = Array.from({ length: 7 }, (_, i) => addDays(first, i));
+    return html`<section class="card week">
+      <h2>${t("wall.week")}</h2>
+      ${days.map((day) => {
+        const items = all.filter((o) => covers(o, day));
+        const shown = day === first ? items.filter((o) => o.allDay || o.end > this.now) : items;
+        if (!shown.length && day !== first) return nothing;
+        return html`<div class="week-day ${day === first ? "today" : ""}">
+          <div class="label">${day === first
+            ? t("tasks.today")
+            : dayStart(day).toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "numeric" })}</div>
+          ${shown.length === 0 ? html`<div class="empty">${t("today.nothing_left")}</div>` : nothing}
+          ${shown.slice(0, WEEK_ITEMS_PER_DAY).map(
+            (o) => html`<div class="entry">
+              <span class="dot" style=${styleMap({ background: occurrenceColor(o, this.replica) })}></span>
+              <span class="when">${o.allDay ? "" : o.startDay === day ? time(o.start) : "→"}</span>
+              <span class="what">${occurrenceTitle(o, t)}</span>
+            </div>`,
+          )}
+          ${shown.length > WEEK_ITEMS_PER_DAY
+            ? html`<div class="empty">${t("calendar.more", { n: String(shown.length - WEEK_ITEMS_PER_DAY) })}</div>`
+            : nothing}
+        </div>`;
+      })}
+    </section>`;
+  }
+
+  private renderShopping() {
+    const t = this.localize;
+    const lists = this.replica.list("shopping_lists").sort((a, b) => a.created_at.localeCompare(b.created_at));
+    if (!lists.length) return nothing;
+    const list = lists.find((l) => l.id === this.settings.list) ?? lists[0];
+    const items = this.replica
+      .list("shopping_items")
+      .filter((i) => i.list_id === list.id && !i.checked)
+      .sort((a, b) => (a.position ?? 0) - (b.position ?? 0) || a.created_at.localeCompare(b.created_at));
+    return html`<section class="card shopping">
+      <h2>${t("wall.shopping")} · ${list.name}</h2>
+      ${items.length === 0 ? html`<p class="empty">${t("wall.list_empty")}</p>` : nothing}
+      <ul>
+        ${items.slice(0, SHOPPING_ITEMS).map(
+          (i) => html`<li>${i.quantity ? html`<span class="qty">${i.quantity}${i.unit ? ` ${i.unit}` : ""}</span>` : nothing}
+            ${i.name}</li>`,
+        )}
+      </ul>
+      ${items.length > SHOPPING_ITEMS
+        ? html`<p class="empty">${t("wall.more_items", { n: String(items.length - SHOPPING_ITEMS) })}</p>`
+        : nothing}
+    </section>`;
+  }
+
+  private renderSettings() {
+    const t = this.localize;
+    const s = this.settings;
+    const update = (patch: Partial<WallSettings>) => {
+      this.settings = { ...this.settings, ...patch };
+      saveWallSettings(this.settings);
+    };
+    const lists = this.replica.list("shopping_lists");
+    return html`<div class="overlay" @click=${(e: Event) => e.target === e.currentTarget && (this.showSettings = false)}>
+      <div class="dialog" role="dialog" aria-label=${t("wall.settings")}>
+        <h2>${t("wall.settings")}</h2>
+        <label class="toggle"><input type="checkbox" name="night" .checked=${s.night}
+          @change=${(e: Event) => update({ night: (e.target as HTMLInputElement).checked })} />
+          ${t("wall.night")}</label>
+        <div class="row">
+          <label>${t("wall.night_from")} <input type="time" name="from" .value=${s.from}
+            @change=${(e: Event) => update({ from: (e.target as HTMLInputElement).value || s.from })} /></label>
+          <label>${t("wall.night_to")} <input type="time" name="to" .value=${s.to}
+            @change=${(e: Event) => update({ to: (e.target as HTMLInputElement).value || s.to })} /></label>
+        </div>
+        <label class="toggle"><input type="checkbox" name="reload" .checked=${s.reload}
+          @change=${(e: Event) => update({ reload: (e.target as HTMLInputElement).checked })} />
+          ${t("wall.nightly_reload")}</label>
+        ${lists.length > 1
+          ? html`<label>${t("wall.list")}
+              <select name="list" @change=${(e: Event) => update({ list: (e.target as HTMLSelectElement).value })}>
+                ${lists.map((l) => html`<option value=${l.id} ?selected=${l.id === s.list}>${l.name}</option>`)}
+              </select></label>`
+          : nothing}
+        <div class="actions">
+          <button class="primary" @click=${() => (this.showSettings = false)}>${t("calendar.close")}</button>
+        </div>
+      </div>
+    </div>`;
   }
 
   private renderMember(session: WallSession) {
@@ -140,6 +333,7 @@ export class HubbubWallView extends LitElement {
         <button class="primary big" @click=${() => this.lock()}>${t("wall.done")}</button>
       </div>
       ${session.is_adult ? this.renderApprovals() : nothing}
+      ${this.renderMyDay(session.member_id)}
       <section class="card">
         <h2>${t("wall.your_tasks")}</h2>
         ${tasks.length === 0 ? html`<p class="empty">${t("wall.nothing")}</p>` : nothing}
@@ -178,6 +372,24 @@ export class HubbubWallView extends LitElement {
           </section>`
         : nothing}
     `;
+  }
+
+  private renderMyDay(memberId: string) {
+    const day = localDay(this.now);
+    const items = occurrencesBetween(this.replica, this.now, dayStart(addDays(day, 1))).filter(
+      (o) => o.members.includes(memberId) || (o.members.length === 0 && o.kind !== "external"),
+    );
+    if (!items.length) return nothing;
+    return html`<section class="card">
+      <h2>${this.localize("wall.your_day")}</h2>
+      <ul class="tasks">
+        ${items.map((o) => html`<li>
+          <span class="dot" style=${styleMap({ background: occurrenceColor(o, this.replica) })}></span>
+          <span class="when">${o.allDay ? this.localize("calendar.all_day") : time(o.start)}</span>
+          <span class="title">${occurrenceTitle(o, this.localize)}</span>
+        </li>`)}
+      </ul>
+    </section>`;
   }
 
   private renderApprovals() {
@@ -315,10 +527,15 @@ export class HubbubWallView extends LitElement {
   static override styles = [
     sharedStyles,
     avatarStyles,
+    weatherStyles,
     css`
       :host {
+        /* full screen, over Home Assistant's sidebar and header */
+        position: fixed;
+        inset: 0;
+        z-index: 8;
+        overflow-y: auto;
         display: block;
-        min-height: 100vh;
         padding: 16px 24px 32px;
         box-sizing: border-box;
         background: var(--primary-background-color, #fafafa);
@@ -343,6 +560,148 @@ export class HubbubWallView extends LitElement {
         font-size: 24px;
         text-align: center;
       }
+      .weather-now {
+        font-size: 15px;
+      }
+      .offline {
+        color: var(--error-color, #db4437);
+        font-size: 16px;
+      }
+      .overview {
+        display: grid;
+        grid-template-columns: minmax(260px, 1.1fr) minmax(360px, 2fr) minmax(220px, 1fr);
+        gap: 20px;
+        align-items: start;
+      }
+      .overview > .card {
+        margin: 0;
+      }
+      .people .hint {
+        margin-top: 0;
+      }
+      .week h2,
+      .shopping h2 {
+        margin-top: 0;
+      }
+      .week-day {
+        padding: 8px 0;
+        border-bottom: 1px solid var(--divider-color, #e0e0e0);
+      }
+      .week-day:last-child {
+        border-bottom: none;
+      }
+      .week-day .label {
+        font-size: 15px;
+        font-weight: 500;
+        color: var(--secondary-text-color, #727272);
+        margin-bottom: 4px;
+      }
+      .week-day.today .label {
+        color: var(--primary-color, #03a9f4);
+      }
+      .entry {
+        display: flex;
+        align-items: baseline;
+        gap: 8px;
+        font-size: 17px;
+        line-height: 1.5;
+      }
+      .entry .when,
+      ul.tasks .when {
+        flex: none;
+        min-width: 4.6em;
+        color: var(--secondary-text-color, #727272);
+        font-variant-numeric: tabular-nums;
+        font-size: 0.9em;
+      }
+      .entry .what {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .dot {
+        flex: none;
+        width: 10px;
+        height: 10px;
+        border-radius: 50%;
+        align-self: center;
+      }
+      .shopping ul {
+        list-style: none;
+        padding: 0;
+        margin: 0;
+        font-size: 18px;
+        line-height: 1.8;
+      }
+      .shopping .qty {
+        color: var(--secondary-text-color, #727272);
+        margin-right: 4px;
+      }
+      .night {
+        position: fixed;
+        inset: 0;
+        background: #000;
+        color: #777;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        z-index: 30;
+        cursor: pointer;
+      }
+      .night-clock {
+        text-align: center;
+        transition: transform 2s ease;
+      }
+      .night-clock .time {
+        font-size: 96px;
+        font-weight: 200;
+        color: #888;
+      }
+      .night-clock .date {
+        color: #555;
+        font-size: 22px;
+      }
+      .dialog {
+        background: var(--card-background-color, #fff);
+        border-radius: 20px;
+        padding: 24px;
+        display: flex;
+        flex-direction: column;
+        gap: 14px;
+        min-width: 360px;
+        max-width: 90vw;
+      }
+      .dialog h2 {
+        margin: 0;
+      }
+      .dialog label {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+      }
+      .dialog label.toggle {
+        flex-direction: row;
+        align-items: center;
+        gap: 8px;
+      }
+      .dialog .row {
+        display: flex;
+        gap: 16px;
+      }
+      @media (max-width: 1100px) {
+        .overview {
+          grid-template-columns: 1fr 1fr;
+        }
+        .people {
+          grid-column: 1 / -1;
+          order: -1;
+        }
+      }
+      @media (max-width: 700px) {
+        .overview {
+          grid-template-columns: 1fr;
+        }
+      }
       .exit {
         opacity: 0.6;
       }
@@ -351,7 +710,7 @@ export class HubbubWallView extends LitElement {
       }
       .grid {
         display: grid;
-        grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+        grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
         gap: 16px;
       }
       button.member {
@@ -359,8 +718,8 @@ export class HubbubWallView extends LitElement {
         flex-direction: column;
         align-items: center;
         gap: 8px;
-        padding: 20px 12px;
-        min-height: 240px;
+        padding: 16px 12px;
+        min-height: 170px;
         border-radius: 16px;
         background: var(--ha-card-background, var(--card-background-color, #fff));
         border: 1px solid var(--divider-color, #e0e0e0);
@@ -517,4 +876,4 @@ export class HubbubWallView extends LitElement {
   ];
 }
 
-customElements.define("hubbub-wall-view", HubbubWallView);
+define("hubbub-wall-view", HubbubWallView);

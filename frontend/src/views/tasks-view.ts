@@ -1,4 +1,5 @@
 import { css, html, LitElement, nothing } from "lit";
+import { define } from "../components/define";
 
 import { avatar } from "../components/avatar";
 import { avatarStyles, sharedStyles } from "../components/styles";
@@ -539,4 +540,4 @@ export class HubbubTasksView extends LitElement {
   ];
 }
 
-customElements.define("hubbub-tasks-view", HubbubTasksView);
+define("hubbub-tasks-view", HubbubTasksView);

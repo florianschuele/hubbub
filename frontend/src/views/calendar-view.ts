@@ -1,16 +1,15 @@
 import { css, html, LitElement, nothing } from "lit";
+import { define } from "../components/define";
 import { styleMap } from "lit/directives/style-map.js";
 
 import { avatar } from "../components/avatar";
 import { avatarStyles, sharedStyles } from "../components/styles";
 import {
   addDays,
-  birthdayOccurrences,
-  byStart,
+  covers,
+  lastDay,
   dayStart,
   deviceTimeZone,
-  expandEvents,
-  externalOccurrences,
   floating,
   formatFloating,
   localDay,
@@ -18,6 +17,7 @@ import {
   wallOf,
 } from "../data/agenda";
 import type { Replica } from "../data/replica";
+import { concerns, occurrencesBetween } from "../data/today";
 import type { Member } from "../data/types";
 import type { Key, Localize } from "../localize";
 
@@ -66,14 +66,6 @@ export function weekStart(day: string): string {
   const weekday = (floating(day).getUTCDay() + 6) % 7;
   return addDays(day, -weekday);
 }
-
-function lastDay(o: Occurrence): string {
-  if (o.allDay) return addDays(o.endDay, -1) < o.startDay ? o.startDay : addDays(o.endDay, -1);
-  const end = new Date(Math.max(o.start.getTime(), o.end.getTime() - 1));
-  return localDay(end);
-}
-
-const covers = (o: Occurrence, day: string) => o.startDay <= day && day <= lastDay(o);
 
 interface Editing {
   occurrence?: Occurrence;
@@ -130,17 +122,8 @@ export class HubbubCalendarView extends LitElement {
 
   /** Everything that overlaps [from, to), filtered by member. */
   private occurrences(from: Date, to: Date): Occurrence[] {
-    const calendars = new Map(this.replica.list("external_calendars").map((c) => [c.id, c]));
-    const all = [
-      ...expandEvents(this.replica.list("events"), from, to),
-      ...externalOccurrences(this.replica.list("external_events"), calendars, from, to),
-      ...birthdayOccurrences(this.replica.list("members"), from, to),
-    ];
-    const filtered =
-      this.filter === "all"
-        ? all
-        : all.filter((o) => o.members.length === 0 || o.members.includes(this.filter));
-    return filtered.sort(byStart);
+    const all = occurrencesBetween(this.replica, from, to);
+    return this.filter === "all" ? all : all.filter((o) => concerns(o, this.filter));
   }
 
   private color(o: Occurrence): string {
@@ -937,4 +920,4 @@ export class HubbubCalendarView extends LitElement {
   ];
 }
 
-customElements.define("hubbub-calendar-view", HubbubCalendarView);
+define("hubbub-calendar-view", HubbubCalendarView);

@@ -35,7 +35,7 @@ WebSocket (`hubbub/sync`); phones speak it over the gateway
 
 `members`, `shopping_lists`, `shopping_items`, `tasks`, `completions`,
 `points`, `rewards`, `redemptions`, `events`, `external_calendars`,
-`external_events`. Field definitions live in
+`external_events`, `weather`. Field definitions live in
 `custom_components/hubbub/domain/schema.py`.
 
 Some collections have rules beyond field validation
@@ -71,6 +71,9 @@ Some collections have rules beyond field validation
   entities. The server copies their events into `external_events`, which no
   client can write. Record IDs are derived from the source event, so an
   unchanged copy produces no changes; deselecting a calendar deletes its copy.
+- `weather` holds at most one record, written only by the server: the
+  current conditions and a five-day forecast of the `weather` entity an admin
+  picked (`hubbub/weather/select`). It changes only when the values change.
 
 Clients may predict these effects for an offline user (the app moves a
 repeating task to its next date right away); the next sync replaces the
@@ -86,6 +89,15 @@ prediction with the server's records.
  "changes": [{"collection": "shopping_items", "record": {"id": "...", "seq": 42, ...}}],
  "full": false, "cursor": 42, "capabilities": ["members", "shopping"]}
 ```
+
+## Screens that stay open
+
+A wall tablet or a dashboard may stay open for weeks. Clients therefore
+sync on every nudge, after the transport reconnects, when the page becomes
+visible again, and every five minutes as a safety net. The HA WebSocket
+subscription (`hubbub/subscribe`) survives reloads of the integration and
+starts with the current cursor, so a client that missed something catches up
+right away.
 
 ## Live updates
 

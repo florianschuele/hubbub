@@ -5,6 +5,7 @@
  */
 
 import { css, html, LitElement, nothing } from "lit";
+import { define } from "../components/define";
 
 import { sharedStyles } from "../components/styles";
 import {
@@ -28,6 +29,7 @@ import { SyncEngine } from "../data/sync-engine";
 import { localizer } from "../localize";
 import "../views/calendar-view";
 import "../views/rewards-view";
+import "../views/today-view";
 import "../views/shopping-view";
 import "../views/tasks-view";
 import { normalizeGatewayUrl, type PairingInvite, parsePairingFragment } from "./pairing-link";
@@ -35,13 +37,14 @@ import { normalizeGatewayUrl, type PairingInvite, parsePairingFragment } from ".
 const SUSPECT_RETRY_MS = 15 * 60 * 1000;
 
 type Screen = "loading" | "welcome" | "invite" | "checking" | "ready" | "revoked";
-type Tab = "tasks" | "calendar" | "shopping" | "rewards" | "more";
+type Tab = "today" | "calendar" | "tasks" | "shopping" | "more";
+const TABS: Tab[] = ["today", "calendar", "tasks", "shopping", "more"];
 
 const TAB_ICONS: Record<Tab, string> = {
-  tasks: "✓",
+  today: "☀️",
   calendar: "📅",
+  tasks: "✓",
   shopping: "🛒",
-  rewards: "★",
   more: "☰",
 };
 
@@ -88,7 +91,8 @@ export class HubbubApp extends LitElement {
   constructor() {
     super();
     this.screen = "loading";
-    this.tab = (localStorage.getItem("hubbub.app.tab") as Tab | null) ?? "tasks";
+    const saved = localStorage.getItem("hubbub.app.tab") as Tab | null;
+    this.tab = saved && TABS.includes(saved) ? saved : "today";
     this.busy = false;
     this.revision = 0;
     this.scanning = false;
@@ -448,7 +452,7 @@ export class HubbubApp extends LitElement {
         : nothing}
       <main class="content">${this.renderTab()}</main>
       <nav class="tabs">
-        ${(["tasks", "calendar", "shopping", "rewards", "more"] as const).map(
+        ${TABS.map(
           (tab) => html`<button class=${this.tab === tab ? "active" : ""}
               aria-current=${this.tab === tab ? "page" : "false"} @click=${() => this.selectTab(tab)}>
               <span class="icon" aria-hidden="true">${TAB_ICONS[tab]}</span>
@@ -468,6 +472,9 @@ export class HubbubApp extends LitElement {
     if (!this.replica) return nothing;
     const me = this.identity?.memberId ?? null;
     switch (this.tab) {
+      case "today":
+        return html`<hubbub-today-view .replica=${this.replica} .localize=${this.localize}
+          .revision=${this.revision} .me=${me}></hubbub-today-view>`;
       case "tasks":
         return html`<hubbub-tasks-view .replica=${this.replica} .localize=${this.localize}
           .revision=${this.revision} .me=${me} .isAdult=${true}></hubbub-tasks-view>`;
@@ -477,9 +484,6 @@ export class HubbubApp extends LitElement {
       case "shopping":
         return html`<hubbub-shopping-view .replica=${this.replica} .localize=${this.localize}
           .revision=${this.revision}></hubbub-shopping-view>`;
-      case "rewards":
-        return html`<hubbub-rewards-view .replica=${this.replica} .localize=${this.localize}
-          .revision=${this.revision} .me=${me} .isAdult=${true}></hubbub-rewards-view>`;
       default:
         return this.renderMore();
     }
@@ -491,6 +495,9 @@ export class HubbubApp extends LitElement {
       ? this.replica?.get("members", this.identity.memberId)
       : undefined;
     return html`
+      <h2 class="more-title">${t("tab.rewards")}</h2>
+      <hubbub-rewards-view .replica=${this.replica} .localize=${this.localize}
+        .revision=${this.revision} .me=${this.identity?.memberId ?? null} .isAdult=${true}></hubbub-rewards-view>
       <section class="card">
         <dl>
           <dt>${t("app.household")}</dt>
@@ -668,7 +675,7 @@ function normalizeCode(value: string): string {
   return raw.length === 8 ? `${raw.slice(0, 4)}-${raw.slice(4)}` : raw;
 }
 
-customElements.define("hubbub-app", HubbubApp);
+define("hubbub-app", HubbubApp);
 
 if ("serviceWorker" in navigator) {
   navigator.serviceWorker.register("./sw.js", { scope: "./" }).catch(() => undefined);

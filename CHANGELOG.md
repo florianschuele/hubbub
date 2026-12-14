@@ -4,6 +4,34 @@ All notable changes are listed here. The project follows semantic versioning.
 
 ## [Unreleased]
 
+### Added (0.5: wall)
+
+- Today view in the phone app (the first tab) and the panel: weather, what's
+  left of today's schedule, tomorrow, due tasks to check off, birthdays
+- The weather of a `weather` entity an admin picks is mirrored to all devices
+  (current conditions and a five-day forecast)
+- Full wall mode: full screen; clock and weather, the coming week, everyone
+  with chores and points, the shopping list; "your day" after tapping a name;
+  night dimming with a burn-in-safe clock; settings per tablet; screen wake
+  lock where the browser allows it; optional nightly refresh
+- Lovelace cards: today, agenda, tasks, points and shopping list, with a
+  visual editor; one sync for all cards on a page; a 1 kB loader is all that
+  other pages load
+- Phone app navigation: Today · Calendar · Tasks · Shopping · More (rewards
+  moved under More)
+- docs/wall-tablet.md
+
+### Fixed
+
+- Reloading or updating the integration removed and re-added the panel,
+  which sent every open panel and wall tablet to the default dashboard; the
+  panel now stays and is removed only with the integration
+- After a reload, open panels stopped receiving live updates until the page
+  was reloaded
+- Clients that missed a subscription after a Home Assistant restart did not
+  catch up; they now resubscribe on reconnect and sync every five minutes
+- A newer bundle loaded into an open page failed on already defined elements
+
 ### Added (0.4: calendar)
 
 - Events with participants, location, notes, category and reminder times;

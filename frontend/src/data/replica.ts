@@ -31,6 +31,7 @@ export const COLLECTIONS: CollectionName[] = [
   "events",
   "external_calendars",
   "external_events",
+  "weather",
 ];
 
 type Table = Record<string, AnyRecord>;

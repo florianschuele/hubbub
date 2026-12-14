@@ -21,6 +21,8 @@ from homeassistant.helpers.typing import ConfigType
 
 from . import services, websocket_api
 from .const import (
+    CARDS_FILE,
+    CARDS_LOADER_FILE,
     CONF_BOOTSTRAPPED,
     CONF_FIRST_MEMBER,
     CONF_HOUSEHOLD_NAME,
@@ -30,17 +32,19 @@ from .const import (
     PANEL_ICON,
     PANEL_TITLE,
     PANEL_URL_PATH,
+    SIGNAL_CHANGED,
     SIGNAL_SELFCHECK,
     STATIC_URL,
     STORAGE_VERSION,
 )
-from .domain import SYSTEM, Household, new_ulid
+from .domain import SYSTEM, Change, Household, new_ulid
 from .events import async_setup_events
 from .external import ExternalMirror
 from .remote_access import RemoteAccess, async_setup_remote_access, async_unload_remote_access
 from .selfcheck import async_run_selfcheck, update_repair_issue
 from .storage import HouseholdStorage
 from .wall import WallSessions
+from .weather_mirror import WeatherMirror
 
 PLATFORMS: list[Platform] = [
     Platform.BINARY_SENSOR,
@@ -50,6 +54,7 @@ PLATFORMS: list[Platform] = [
     Platform.TODO,
 ]
 FRONTEND_DIR = Path(__file__).parent / "frontend"
+CARDS_KEY = f"{DOMAIN}_cards_url"
 COMPACTION_INTERVAL = timedelta(hours=24)
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
@@ -64,6 +69,7 @@ class HubbubData:
     remote: RemoteAccess
     wall: WallSessions
     mirror: ExternalMirror
+    weather: WeatherMirror
 
 
 type HubbubConfigEntry = ConfigEntry[HubbubData]
@@ -90,8 +96,16 @@ async def async_setup_entry(hass: HomeAssistant, entry: HubbubConfigEntry) -> bo
         household.tz = ZoneInfo(hass.config.time_zone)
 
     entry.async_on_unload(hass.bus.async_listen(EVENT_CORE_CONFIG_UPDATE, follow_time_zone))
+
+    @callback
+    def announce(changes: list[Change]) -> None:
+        if changes:
+            async_dispatcher_send(hass, SIGNAL_CHANGED, household.seq)
+
+    entry.async_on_unload(household.subscribe(announce))
     mirror = ExternalMirror(hass, household)
-    entry.runtime_data = HubbubData(household, storage, remote, WallSessions(), mirror)
+    weather = WeatherMirror(hass, entry, household)
+    entry.runtime_data = HubbubData(household, storage, remote, WallSessions(), mirror, weather)
     entry.async_on_unload(async_setup_events(hass, household))
 
     if not entry.data.get(CONF_BOOTSTRAPPED):
@@ -122,12 +136,18 @@ async def async_setup_entry(hass: HomeAssistant, entry: HubbubConfigEntry) -> bo
     daily()
     entry.async_on_unload(async_track_time_interval(hass, daily, COMPACTION_INTERVAL))
 
+    # The panel stays across unload/reload: removing it would send every open
+    # panel and wall tablet to the default dashboard. It goes with the entry.
     await _async_register_panel(hass)
-    entry.async_on_unload(lambda: frontend.async_remove_panel(hass, PANEL_URL_PATH))
+    await _async_register_cards(hass)
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     mirror.async_start()
     entry.async_on_unload(mirror.async_stop)
+    weather.async_start()
+    entry.async_on_unload(weather.async_stop)
+    # clients that stayed open across a reload catch up
+    async_dispatcher_send(hass, SIGNAL_CHANGED, household.seq)
     return True
 
 
@@ -145,6 +165,10 @@ async def async_remove_entry(hass: HomeAssistant, entry: HubbubConfigEntry) -> N
     await HouseholdStorage(hass, entry.entry_id).async_remove()
     await Store(hass, STORAGE_VERSION, f"{DOMAIN}.{entry.entry_id}.gateway").async_remove()
     update_repair_issue(hass, None, None)
+    if PANEL_URL_PATH in hass.data.get(frontend.DATA_PANELS, {}):
+        frontend.async_remove_panel(hass, PANEL_URL_PATH)
+    if url := hass.data.pop(CARDS_KEY, None):
+        frontend.remove_extra_js_url(hass, url)
 
 
 async def async_run_entry_selfcheck(hass: HomeAssistant, entry: HubbubConfigEntry) -> None:
@@ -166,7 +190,9 @@ async def _async_register_panel(hass: HomeAssistant) -> None:
             [StaticPathConfig(STATIC_URL, str(FRONTEND_DIR), cache_headers=False)]
         )
         hass.data[key] = True
-    version = await hass.async_add_executor_job(_bundle_hash)
+    if PANEL_URL_PATH in hass.data.get(frontend.DATA_PANELS, {}):
+        return
+    version = await hass.async_add_executor_job(_bundle_hash, PANEL_FILE)
     await panel_custom.async_register_panel(
         hass,
         frontend_url_path=PANEL_URL_PATH,
@@ -179,9 +205,22 @@ async def _async_register_panel(hass: HomeAssistant) -> None:
     )
 
 
-def _bundle_hash() -> str:
-    """Return a short hash of the panel bundle, for cache busting."""
+async def _async_register_cards(hass: HomeAssistant) -> None:
+    """Offer the Lovelace cards on every dashboard (once per HA instance)."""
+    if hass.data.get(CARDS_KEY):
+        return
+    version = await hass.async_add_executor_job(_bundle_hash, CARDS_LOADER_FILE, CARDS_FILE)
+    url = f"{STATIC_URL}/{CARDS_LOADER_FILE}?v={version}"
+    frontend.add_extra_js_url(hass, url)
+    hass.data[CARDS_KEY] = url
+
+
+def _bundle_hash(*names: str) -> str:
+    """Return a short hash of frontend bundles, for cache busting."""
+    digest = hashlib.sha256()
     try:
-        return hashlib.sha256((FRONTEND_DIR / PANEL_FILE).read_bytes()).hexdigest()[:12]
+        for name in names:
+            digest.update((FRONTEND_DIR / name).read_bytes())
     except FileNotFoundError:
         return "missing"
+    return digest.hexdigest()[:12]

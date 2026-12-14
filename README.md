@@ -6,15 +6,15 @@ Assistant. Phones get an installable web app that works offline and syncs from
 anywhere, without being part of your home network and without access to Home
 Assistant itself.
 
-> **Status: early development (0.4).** Members, the family calendar, shopping
-> lists, chores with points and rewards, the Home Assistant panel, a basic
-> wall-tablet mode and the phone app work. The full wall mode is next. Don't
-> rely on it for your family's data yet.
+> **Status: early development (0.5).** Members, the family calendar, shopping
+> lists, chores with points and rewards, the Today view, the wall tablet,
+> dashboard cards and the phone app work. Notifications are next. Don't rely on
+> it for your family's data yet.
 
 ## What works today
 
 - Set up a household in the Home Assistant UI
-- **Hubbub panel** in the sidebar: tasks, calendar, shopping lists, rewards and
+- **Hubbub panel** in the sidebar: today, tasks, calendar, shopping lists, rewards and
   household members, live across every open browser
 - **Family calendar** with list, day, week and month views and a filter per
   person: all-day and multi-day events, repeating events (RFC 5545 rules, with
@@ -37,9 +37,25 @@ Assistant itself.
 - **Points and rewards**: chores can earn points, optionally confirmed by a
   parent first; children ask for rewards, parents approve. Points are only ever
   credited by Home Assistant, from a ledger that keeps every change
-- **Wall mode** (`/hubbub/wall`) for a shared tablet: everyone's day at a
-  glance; tap your name (and PIN) to check off chores and ask for rewards;
-  parents approve with their PIN
+- **Today**: weather, what's left of today's schedule, tomorrow, what's due and
+  upcoming birthdays, on the phone (the first tab) and in the panel. The
+  weather comes from any `weather` entity an admin picks.
+- **Wall mode** (`/hubbub/wall`) for a shared tablet, full screen: clock and
+  weather, the coming week, everyone with their chores and points, and the
+  shopping list. Tap your name (and PIN) to check off chores, see your day and
+  ask for rewards; parents approve with their PIN. Dims to a slowly moving
+  clock at night and keeps running for weeks on its own (reconnects after
+  restarts, optional nightly refresh). See
+  [docs/wall-tablet.md](docs/wall-tablet.md).
+- **Dashboard cards** for any Home Assistant dashboard: `hubbub-today-card`,
+  `hubbub-agenda-card`, `hubbub-tasks-card`, `hubbub-points-card` and
+  `hubbub-shopping-card`, with a visual editor. For example:
+
+  ```yaml
+  type: custom:hubbub-tasks-card
+  member: me        # or a name; leave out for everyone
+  upcoming: true    # also the next seven days
+  ```
 - `sensor.hubbub_<member>_points` and `sensor.hubbub_<member>_open_tasks`,
   events (`hubbub_task_completed`, `hubbub_points_changed`,
   `hubbub_reward_requested`, `hubbub_reward_approved`) and actions

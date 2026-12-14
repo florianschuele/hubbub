@@ -11,7 +11,8 @@ export type CollectionName =
   | "redemptions"
   | "events"
   | "external_calendars"
-  | "external_events";
+  | "external_events"
+  | "weather";
 
 export interface BaseRecord {
   id: string;
@@ -141,6 +142,24 @@ export interface ExternalEvent extends BaseRecord {
   end: string;
 }
 
+export interface ForecastDay {
+  date: string;
+  condition: string | null;
+  high: number | null;
+  low: number | null;
+  precipitation_probability: number | null;
+}
+
+/** The weather entity an admin picked, mirrored by the server. */
+export interface Weather extends BaseRecord {
+  entity_id: string;
+  name: string | null;
+  condition: string | null;
+  temperature: number | null;
+  unit: string | null;
+  forecast: ForecastDay[] | null;
+}
+
 export interface RecordTypes {
   members: Member;
   shopping_lists: ShoppingList;
@@ -153,6 +172,7 @@ export interface RecordTypes {
   events: CalendarEvent;
   external_calendars: ExternalCalendar;
   external_events: ExternalEvent;
+  weather: Weather;
 }
 
 export type AnyRecord = RecordTypes[CollectionName];
@@ -200,4 +220,6 @@ export interface Transport {
   sync(cursor: number | null, ops: Op[]): Promise<SyncResponse>;
   /** Calls back with the server cursor whenever something changed. Returns an unsubscribe. */
   subscribe(onNudge: (cursor: number) => void): Promise<() => void>;
+  /** Calls back after the connection was re-established, if the transport knows. */
+  onReconnect?(callback: () => void): () => void;
 }

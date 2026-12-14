@@ -94,6 +94,29 @@ async def test_two_clients_see_changes_live(
     assert [c["record"]["name"] for c in msg["result"]["changes"]] == ["Food"]
 
 
+async def test_nudges_survive_a_reload(hass: HomeAssistant, setup_hubbub, hass_ws_client) -> None:
+    """A wall tablet open for weeks keeps getting updates across reloads."""
+    tablet = await hass_ws_client(hass)
+    await tablet.send_json_auto_id({"type": "hubbub/subscribe"})
+    assert (await tablet.receive_json())["success"]
+    start = (await tablet.receive_json())["event"]["cursor"]
+
+    assert await hass.config_entries.async_reload(setup_hubbub.entry_id)
+    await hass.async_block_till_done()
+    assert (await tablet.receive_json())["event"]["cursor"] == start  # catch-up after reload
+
+    admin = await hass_ws_client(hass)
+    await admin.send_json_auto_id(
+        {
+            "type": "hubbub/sync",
+            "cursor": None,
+            "ops": [put("shopping_lists", new_ulid(), name="X")],
+        }
+    )
+    assert (await admin.receive_json())["success"]
+    assert (await tablet.receive_json())["event"]["cursor"] == start + 1
+
+
 async def test_non_admin_cannot_edit_members(
     hass: HomeAssistant, setup_hubbub, hass_ws_client, hass_read_only_access_token
 ) -> None:

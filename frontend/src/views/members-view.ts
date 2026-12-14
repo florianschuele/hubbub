@@ -1,4 +1,5 @@
 import { css, html, LitElement, nothing } from "lit";
+import { define } from "../components/define";
 
 import type { HaAdmin, HaUser } from "../data/ha-transport";
 import type { Replica } from "../data/replica";
@@ -248,4 +249,4 @@ export class HubbubMembersView extends LitElement {
   ];
 }
 
-customElements.define("hubbub-members-view", HubbubMembersView);
+define("hubbub-members-view", HubbubMembersView);

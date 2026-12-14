@@ -306,6 +306,15 @@ export function birthdayOccurrences(members: Member[], from: Date, to: Date): Oc
   return result;
 }
 
+/** The last local day an occurrence touches. */
+export function lastDay(o: Occurrence): string {
+  if (o.allDay) return addDays(o.endDay, -1) < o.startDay ? o.startDay : addDays(o.endDay, -1);
+  return localDay(new Date(Math.max(o.start.getTime(), o.end.getTime() - 1)));
+}
+
+/** Whether an occurrence shows on a local day. */
+export const covers = (o: Occurrence, day: string) => o.startDay <= day && day <= lastDay(o);
+
 export const byStart = (a: Occurrence, b: Occurrence) =>
   a.start.getTime() - b.start.getTime() ||
   Number(b.allDay) - Number(a.allDay) ||

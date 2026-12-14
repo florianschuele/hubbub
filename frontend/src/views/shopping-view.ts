@@ -1,4 +1,5 @@
 import { css, html, LitElement, nothing } from "lit";
+import { define } from "../components/define";
 
 import type { Replica } from "../data/replica";
 import type { ShoppingItem, ShoppingList } from "../data/types";
@@ -261,4 +262,4 @@ export function parseItem(input: string): { name: string; quantity?: number; uni
   return { name: text };
 }
 
-customElements.define("hubbub-shopping-view", HubbubShoppingView);
+define("hubbub-shopping-view", HubbubShoppingView);

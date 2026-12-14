@@ -1,4 +1,5 @@
 import { css, html, LitElement, nothing, svg } from "lit";
+import { define } from "../components/define";
 import { encode } from "uqr";
 
 import type { AuditEntry, DeviceInfo, GatewaySnapshot, HaAdmin } from "../data/ha-transport";
@@ -446,4 +447,4 @@ function errorMessage(err: unknown): string {
   return String(err);
 }
 
-customElements.define("hubbub-devices-view", HubbubDevicesView);
+define("hubbub-devices-view", HubbubDevicesView);

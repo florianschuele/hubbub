@@ -17,8 +17,14 @@ PANEL_TITLE: Final = "Hubbub"
 PANEL_ICON: Final = "mdi:home-heart"
 STATIC_URL: Final = "/hubbub_static"
 PANEL_FILE: Final = "hubbub-panel.js"
+# Lovelace cards: a tiny loader on every page, the cards themselves on demand
+CARDS_LOADER_FILE: Final = "hubbub-cards-loader.js"
+CARDS_FILE: Final = "hubbub-cards.js"
 
 STORAGE_VERSION: Final = 1
 SAVE_DELAY: Final = 2  # seconds
 
 SIGNAL_SELFCHECK: Final = "hubbub_selfcheck"
+# the household changed; payload: the new cursor. Survives reloads of the entry.
+SIGNAL_CHANGED: Final = "hubbub_changed"
+CONF_WEATHER_ENTITY: Final = "weather_entity"

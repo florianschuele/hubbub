@@ -1,4 +1,5 @@
 import { css, html, LitElement, nothing } from "lit";
+import { define } from "../components/define";
 
 import { avatar } from "../components/avatar";
 import { avatarStyles, sharedStyles } from "../components/styles";
@@ -356,4 +357,4 @@ export class HubbubRewardsView extends LitElement {
   ];
 }
 
-customElements.define("hubbub-rewards-view", HubbubRewardsView);
+define("hubbub-rewards-view", HubbubRewardsView);

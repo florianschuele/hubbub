@@ -9,6 +9,8 @@ export interface HaConnection {
     callback: (message: T) => void,
     message: Record<string, unknown>,
   ): Promise<() => Promise<void>>;
+  addEventListener?(event: "ready" | "disconnected", callback: () => void): void;
+  removeEventListener?(event: "ready" | "disconnected", callback: () => void): void;
 }
 
 export interface HubbubInfo {
@@ -72,6 +74,12 @@ export class HaTransport implements Transport {
       { type: "hubbub/subscribe" },
     );
     return () => void unsubscribe().catch(() => undefined);
+  }
+
+  onReconnect(callback: () => void): () => void {
+    const listener = () => callback();
+    this.connection.addEventListener?.("ready", listener);
+    return () => this.connection.removeEventListener?.("ready", listener);
   }
 
   info(): Promise<HubbubInfo> {
@@ -148,6 +156,8 @@ export class HaAdmin {
   audit = () => this.call<AuditEntry[]>("hubbub/audit");
   setPin = (memberId: string, pin: string | null) =>
     this.call<null>("hubbub/member/set_pin", { member_id: memberId, pin });
+  selectWeather = (entityId: string | null) =>
+    this.call<{ entity_id: string | null }>("hubbub/weather/select", { entity_id: entityId });
   adjustPoints = (memberId: string, delta: number, note?: string) =>
     this.call<PointsEntry>("hubbub/points/adjust", { member_id: memberId, delta, note });
 

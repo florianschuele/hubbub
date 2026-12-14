@@ -4,6 +4,7 @@
  */
 
 import { css, html, LitElement, nothing } from "lit";
+import { define } from "../components/define";
 
 import {
   HaAdmin,
@@ -24,6 +25,8 @@ import "../views/members-view";
 import "../views/rewards-view";
 import "../views/shopping-view";
 import "../views/tasks-view";
+import "../views/today-view";
+import type { HaWeatherEntity } from "../views/today-view";
 import "../views/wall-view";
 
 interface Hass {
@@ -34,7 +37,7 @@ interface Hass {
   entities?: Record<string, { platform?: string }>;
 }
 
-type Tab = "tasks" | "calendar" | "shopping" | "rewards" | "members" | "devices";
+type Tab = "today" | "tasks" | "calendar" | "shopping" | "rewards" | "members" | "devices";
 
 interface Route {
   prefix: string;
@@ -71,7 +74,7 @@ export class HubbubPanel extends LitElement {
 
   constructor() {
     super();
-    this.tab = (localStorage.getItem("hubbub.tab") as Tab | null) ?? "tasks";
+    this.tab = (localStorage.getItem("hubbub.tab") as Tab | null) ?? "today";
     this.users = [];
     this.revision = 0;
     this.narrow = false;
@@ -144,7 +147,7 @@ export class HubbubPanel extends LitElement {
       return this.replica && this.info && this.wall
         ? html`<hubbub-wall-view .replica=${this.replica} .localize=${this.localize}
             .revision=${this.revision} .wall=${this.wall}
-            .householdName=${this.info.household_name}
+            .householdName=${this.info.household_name} .status=${this.engine?.status ?? "idle"}
             @exit=${() => this.navigate("")}></hubbub-wall-view>`
         : nothing;
     }
@@ -178,15 +181,20 @@ export class HubbubPanel extends LitElement {
   }
 
   private tabs(): Tab[] {
-    const tabs: Tab[] = ["tasks", "calendar", "shopping", "rewards", "members"];
+    const tabs: Tab[] = ["today", "tasks", "calendar", "shopping", "rewards", "members"];
     return this.info?.is_admin ? [...tabs, "devices"] : tabs;
   }
 
   /** Calendars in Home Assistant that can be shown in Hubbub (not Hubbub's own). */
   private haCalendars(): HaCalendar[] {
+    return this.haEntities("calendar");
+  }
+
+  /** Entities of a domain in Home Assistant, except Hubbub's own. */
+  private haEntities(domain: string): HaWeatherEntity[] {
     const own = (id: string) => this.hass?.entities?.[id]?.platform === "hubbub";
     return Object.values(this.hass?.states ?? {})
-      .filter((s) => s.entity_id.startsWith("calendar.") && !own(s.entity_id))
+      .filter((s) => s.entity_id.startsWith(`${domain}.`) && !own(s.entity_id))
       .map((s) => ({
         entity_id: s.entity_id,
         name: String(s.attributes.friendly_name ?? s.entity_id),
@@ -195,8 +203,12 @@ export class HubbubPanel extends LitElement {
   }
 
   private renderTab() {
-    const tab = this.tabs().includes(this.tab) ? this.tab : "tasks";
+    const tab = this.tabs().includes(this.tab) ? this.tab : "today";
     switch (tab) {
+      case "today":
+        return html`<hubbub-today-view .replica=${this.replica} .localize=${this.localize}
+          .revision=${this.revision} .me=${this.info!.member_id} .isAdmin=${this.info!.is_admin}
+          .admin=${this.admin} .weatherEntities=${this.haEntities("weather")}></hubbub-today-view>`;
       case "tasks":
         return html`<hubbub-tasks-view .replica=${this.replica} .localize=${this.localize}
           .revision=${this.revision} .me=${this.info!.member_id}
@@ -304,4 +316,4 @@ export class HubbubPanel extends LitElement {
   ];
 }
 
-customElements.define("hubbub-panel", HubbubPanel);
+define("hubbub-panel", HubbubPanel);

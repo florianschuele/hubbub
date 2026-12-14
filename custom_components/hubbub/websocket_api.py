@@ -14,12 +14,12 @@ from typing import TYPE_CHECKING, Any
 
 from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers.dispatcher import async_dispatcher_connect
 import voluptuous as vol
 
-from .const import CONF_HOUSEHOLD_NAME, DOMAIN
+from .const import CONF_HOUSEHOLD_NAME, DOMAIN, SIGNAL_CHANGED
 from .domain import (
     MAX_OPS_PER_REQUEST,
-    Change,
     Household,
     Principal,
     Rejected,
@@ -131,31 +131,23 @@ def ws_sync(
 def ws_subscribe(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
-    """Send a nudge with the new cursor whenever something changes."""
+    """Send a nudge with the new cursor whenever something changes.
+
+    The subscription outlives reloads of the integration, so panels and wall
+    tablets that stay open for weeks keep getting updates.
+    """
     entry = _entry(hass)
     if entry is None:
         _not_loaded(connection, msg)
         return
-    household = entry.runtime_data.household
 
     @callback
-    def on_change(changes: list[Change]) -> None:
-        if changes:
-            connection.send_message(
-                websocket_api.event_message(msg["id"], {"cursor": household.seq})
-            )
+    def nudge(cursor: int) -> None:
+        connection.send_message(websocket_api.event_message(msg["id"], {"cursor": cursor}))
 
-    unsubscribe = household.subscribe(on_change)
-
-    @callback
-    def close() -> None:
-        # ValueError: the household was reloaded and the listener is already gone
-        with contextlib.suppress(ValueError):
-            unsubscribe()
-
-    connection.subscriptions[msg["id"]] = close
+    connection.subscriptions[msg["id"]] = async_dispatcher_connect(hass, SIGNAL_CHANGED, nudge)
     connection.send_result(msg["id"])
-    connection.send_message(websocket_api.event_message(msg["id"], {"cursor": household.seq}))
+    nudge(entry.runtime_data.household.seq)
 
 
 @websocket_api.websocket_command({vol.Required("type"): "hubbub/users"})
@@ -518,3 +510,25 @@ async def ws_points_adjust(
         return household.adjust_points(msg["member_id"], msg["delta"], msg.get("note"), by)
     except Rejected as err:
         raise ValueError(err.code) from err
+
+
+# ------------------------------------------------------------------ weather
+
+
+@_admin(
+    {
+        vol.Required("type"): "hubbub/weather/select",
+        vol.Required("entity_id"): vol.Any(None, vol.All(str, vol.Length(max=255))),
+    }
+)
+async def ws_weather_select(
+    hass: HomeAssistant, entry: HubbubConfigEntry, msg: dict[str, Any]
+) -> Any:
+    """Pick the weather entity shown in the Today view and on the wall."""
+    entity_id = msg["entity_id"]
+    if entity_id is not None and (
+        not entity_id.startswith("weather.") or hass.states.get(entity_id) is None
+    ):
+        raise ValueError("unknown_entity")
+    entry.runtime_data.weather.async_select(entity_id)
+    return {"entity_id": entity_id}

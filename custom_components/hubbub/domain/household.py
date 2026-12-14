@@ -299,6 +299,27 @@ class Household:
             self._notify(changes)
         return bool(changes)
 
+    def mirror_weather(self, values: Mapping[str, Any] | None) -> bool:
+        """Set (or with None remove) the household's weather record."""
+        record_id = stable_ulid("weather")
+        changes: list[Change] = []
+        existing = self._records["weather"].get(record_id)
+        if values is None:
+            if existing is not None and not existing["deleted"]:
+                self._delete(COLLECTIONS["weather"], record_id, changes)
+        else:
+            fields = COLLECTIONS["weather"].fields
+            clean = {name: fields[name].validate(name, values.get(name)) for name in fields}
+            if existing is not None and not existing["deleted"]:
+                self.update("weather", record_id, clean, changes)
+            else:
+                if existing is not None:
+                    del self._records["weather"][record_id]
+                self._create_with_id("weather", record_id, clean, changes)
+        if changes:
+            self._notify(changes)
+        return bool(changes)
+
     # ------------------------------------------------- server-side effects
 
     def create(self, collection: str, values: Mapping[str, Any], changes: list[Change]) -> str:
