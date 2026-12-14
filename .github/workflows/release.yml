@@ -1,0 +1,42 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # attach the HACS zip to the release
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Build frontend
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run build
+      - name: Check versions match the tag
+        run: |
+          tag="${GITHUB_REF_NAME#v}"
+          test "$(jq -r .version custom_components/hubbub/manifest.json)" = "$tag"
+      - name: Package
+        run: |
+          cd custom_components/hubbub
+          zip -r ../../hubbub.zip . -x '__pycache__/*'
+          cd ../..
+          sha256sum hubbub.zip custom_components/hubbub/frontend/* > SHA256SUMS
+      - uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
+        with:
+          files: |
+            hubbub.zip
+            SHA256SUMS
+          generate_release_notes: true
