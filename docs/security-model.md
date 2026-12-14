@@ -33,6 +33,18 @@ Assistant, so a bug in it is a bug in Home Assistant.
 | Hygiene | Devices unused for 180 days are revoked automatically; one-click revoke; deleting a member revokes their devices |
 | Kill switch | `switch.hubbub_remote_access` |
 
+## Calendars
+
+- Phones never read Home Assistant calendars themselves. Only calendars an
+  admin selects are copied, and only their summary, description, location and
+  times, for two weeks back and six months ahead. The copy is readable by
+  every member device like any other household data, so don't select a
+  calendar the whole family should not see.
+- Hubbub's own calendar entities are never mirrored back into Hubbub.
+- Repeat rules are limited (frequency daily to yearly, at most 300
+  characters, at most 2000 occurrences per event and window) so that a
+  hostile client cannot make the server or other devices expand huge series.
+
 ## Points, approvals and the wall tablet
 
 - Points are written only by the server, as a consequence of an approved

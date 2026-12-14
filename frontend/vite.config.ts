@@ -15,5 +15,7 @@ export default defineConfig({
   },
   test: {
     include: ["test/**/*.test.ts"],
+    // calendar tests assume a device in Berlin (with daylight saving time)
+    env: { TZ: "Europe/Berlin" },
   },
 });

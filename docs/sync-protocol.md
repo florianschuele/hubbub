@@ -34,7 +34,8 @@ WebSocket (`hubbub/sync`); phones speak it over the gateway
 ## Collections
 
 `members`, `shopping_lists`, `shopping_items`, `tasks`, `completions`,
-`points`, `rewards`, `redemptions`. Field definitions live in
+`points`, `rewards`, `redemptions`, `events`, `external_calendars`,
+`external_events`. Field definitions live in
 `custom_components/hubbub/domain/schema.py`.
 
 Some collections have rules beyond field validation
@@ -54,6 +55,22 @@ Some collections have rules beyond field validation
 - `points` cannot be written by any client; it changes only as a consequence
   of the above, or through the admin command `hubbub/points/adjust`.
 - Completions and redemptions are never deleted (history).
+- `events` store *wall time*, not instants: `start`/`end` are
+  `YYYY-MM-DDTHH:MM:SS` plus an IANA `tz`, or `YYYY-MM-DD` for all-day events
+  (end exclusive, no `tz`). A repeating event has an RFC 5545 `rrule`
+  (`FREQ` daily to yearly; a UTC `UNTIL` is read in the event's zone) and is
+  expanded in wall time, so "every Monday 08:00" stays at 08:00 across daylight
+  saving time. Skipped occurrences are listed in `exdates` (their original
+  wall-time start). A changed occurrence is its own event with
+  `recurrence_of` (the series) and `recurrence_id` (the original start); it
+  has no rule and its series must be a live series. Deleting a series deletes
+  its changed occurrences. Clients and the server expand with the same rules
+  (python-dateutil and rrule.js, checked against
+  `tests/fixtures/rrule_vectors.json`).
+- `external_calendars` (admins only) selects Home Assistant calendar
+  entities. The server copies their events into `external_events`, which no
+  client can write. Record IDs are derived from the source event, so an
+  unchanged copy produces no changes; deselecting a calendar deletes its copy.
 
 Clients may predict these effects for an offline user (the app moves a
 repeating task to its next date right away); the next sync replaces the

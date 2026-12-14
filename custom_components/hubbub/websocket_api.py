@@ -37,7 +37,7 @@ if TYPE_CHECKING:
     from . import HubbubConfigEntry
 
 API_VERSION = 1
-CAPABILITIES = ["members", "shopping", "tasks", "points"]
+CAPABILITIES = ["members", "shopping", "tasks", "points", "calendar"]
 
 
 @callback

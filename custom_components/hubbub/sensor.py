@@ -54,10 +54,13 @@ async def async_setup_entry(
 
     reconcile([])
     entry.async_on_unload(household.subscribe(reconcile))
+
     # "open today" changes at midnight without any data changing
-    entry.async_on_unload(
-        async_track_time_change(hass, lambda _now: reconcile([]), hour=0, minute=0, second=5)
-    )
+    @callback
+    def midnight(_now: object) -> None:
+        reconcile([])
+
+    entry.async_on_unload(async_track_time_change(hass, midnight, hour=0, minute=0, second=5))
 
 
 class PairedDevicesSensor(SensorEntity):

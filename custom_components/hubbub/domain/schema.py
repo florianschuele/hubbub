@@ -16,7 +16,7 @@ import math
 import re
 from typing import Any
 
-from . import recurrence
+from . import agenda, recurrence
 from .ids import is_ulid
 
 
@@ -42,9 +42,13 @@ class Kind(StrEnum):
     COLOR = "color"
     REF = "ref"
     REFS = "refs"  # list of distinct references, in order
+    WHEN = "when"  # a date, or a wall-clock datetime (see agenda.py)
+    WHENS = "whens"  # list of WHEN
+    INTS = "ints"  # list of integers
 
 
 _COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
+MAX_REFS = 20
 
 
 class Rejected(ValueError):
@@ -81,6 +85,8 @@ class Field:
     private: bool = False
     # Extra check for STR values; raises ValueError when invalid.
     check: Callable[[str], object] | None = None
+    # Maximum number of entries of list kinds.
+    max_items: int = MAX_REFS
 
     def validate(self, name: str, value: Any) -> Any:
         """Return the normalized value or raise ValidationError."""
@@ -141,10 +147,34 @@ class Field:
                 if not is_ulid(value):
                     raise ValidationError("invalid", name)
                 return value
+            case Kind.WHEN:
+                if not isinstance(value, str):
+                    raise ValidationError("invalid", name)
+                try:
+                    return agenda.normalize_when(value)
+                except ValueError:
+                    raise ValidationError("invalid", name) from None
+            case Kind.WHENS:
+                if not isinstance(value, list) or len(value) > self.max_items:
+                    raise ValidationError("invalid", name)
+                try:
+                    return sorted({agenda.normalize_when(v) for v in value if isinstance(v, str)})
+                except ValueError:
+                    raise ValidationError("invalid", name) from None
+            case Kind.INTS:
+                if (
+                    not isinstance(value, list)
+                    or len(value) > self.max_items
+                    or not all(isinstance(v, int) and not isinstance(v, bool) for v in value)
+                ):
+                    raise ValidationError("invalid", name)
+                for v in value:
+                    self._check_range(name, v)
+                return sorted(set(value))
             case Kind.REFS:
                 if (
                     not isinstance(value, list)
-                    or len(value) > MAX_REFS
+                    or len(value) > self.max_items
                     or not all(is_ulid(v) for v in value)
                     or len(set(value)) != len(value)
                 ):
@@ -159,7 +189,6 @@ class Field:
             raise ValidationError("out_of_range", name)
 
 
-MAX_REFS = 20
 ALL_ROLES = frozenset(Role)
 ADMIN_ROLES = frozenset({Role.ADMIN, Role.SYSTEM})
 PLANNER_ROLES = frozenset({Role.ADMIN, Role.MEMBER, Role.SYSTEM})  # not the wall tablet
@@ -304,6 +333,61 @@ REDEMPTIONS = Collection(
     },
 )
 
+EVENTS = Collection(
+    name="events",
+    write_roles=PLANNER_ROLES,
+    author_field="created_by",
+    # deleting a series deletes its changed occurrences
+    cascade={"events": "recurrence_of"},
+    fields={
+        "summary": Field(Kind.STR, required=True, max_len=200),
+        "description": Field(Kind.TEXT, max_len=4000),
+        "location": Field(Kind.STR, max_len=200),
+        "start": Field(Kind.WHEN, required=True),
+        "end": Field(Kind.WHEN, required=True),
+        # IANA time zone of start/end (timed events); the household's if empty
+        "tz": Field(Kind.STR, max_len=64, check=agenda.validate_tz),
+        "rrule": Field(Kind.STR, max_len=300, check=agenda.validate_rrule),
+        "exdates": Field(Kind.WHENS, max_items=500),
+        "participants": Field(Kind.REFS, ref="members"),
+        "category": Field(Kind.STR, max_len=40),
+        "color": Field(Kind.COLOR),
+        # minutes before the start
+        "reminders": Field(Kind.INTS, max_items=5, min_value=0, max_value=40_320),
+        # a changed occurrence of a series
+        "recurrence_of": Field(Kind.REF, ref="events"),
+        "recurrence_id": Field(Kind.WHEN),
+        "created_by": Field(Kind.REF, ref="members", server_only=True),
+    },
+)
+
+EXTERNAL_CALENDARS = Collection(
+    name="external_calendars",
+    write_roles=ADMIN_ROLES,
+    cascade={"external_events": "calendar_id"},
+    fields={
+        # a calendar entity in Home Assistant, mirrored read-only
+        "entity_id": Field(Kind.STR, required=True, max_len=255),
+        "name": Field(Kind.STR, max_len=60),
+        "color": Field(Kind.COLOR),
+        "member_id": Field(Kind.REF, ref="members"),
+    },
+)
+
+EXTERNAL_EVENTS = Collection(
+    name="external_events",
+    write_roles=NOBODY,
+    fields={
+        "calendar_id": Field(Kind.REF, required=True, ref="external_calendars"),
+        "summary": Field(Kind.STR, max_len=255),
+        "description": Field(Kind.TEXT, max_len=4000),
+        "location": Field(Kind.STR, max_len=255),
+        # a date (all-day, end exclusive) or an ISO datetime with offset
+        "start": Field(Kind.STR, required=True, max_len=40),
+        "end": Field(Kind.STR, required=True, max_len=40),
+    },
+)
+
 COLLECTIONS: dict[str, Collection] = {
     c.name: c
     for c in (
@@ -315,5 +399,8 @@ COLLECTIONS: dict[str, Collection] = {
         POINTS,
         REWARDS,
         REDEMPTIONS,
+        EVENTS,
+        EXTERNAL_CALENDARS,
+        EXTERNAL_EVENTS,
     )
 }

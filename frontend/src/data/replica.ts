@@ -28,6 +28,9 @@ export const COLLECTIONS: CollectionName[] = [
   "points",
   "rewards",
   "redemptions",
+  "events",
+  "external_calendars",
+  "external_events",
 ];
 
 type Table = Record<string, AnyRecord>;
@@ -62,6 +65,8 @@ const emptyTables = (): Tables =>
 const CASCADE: Partial<Record<CollectionName, [CollectionName, string][]>> = {
   shopping_lists: [["shopping_items", "list_id"]],
   tasks: [["completions", "task_id"]],
+  events: [["events", "recurrence_of"]],
+  external_calendars: [["external_events", "calendar_id"]],
 };
 
 export interface RejectedOp {

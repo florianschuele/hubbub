@@ -8,7 +8,10 @@ export type CollectionName =
   | "completions"
   | "points"
   | "rewards"
-  | "redemptions";
+  | "redemptions"
+  | "events"
+  | "external_calendars"
+  | "external_events";
 
 export interface BaseRecord {
   id: string;
@@ -100,6 +103,44 @@ export interface Redemption extends BaseRecord {
   decided_by: string | null;
 }
 
+export interface CalendarEvent extends BaseRecord {
+  summary: string;
+  description: string | null;
+  location: string | null;
+  /** "2026-12-14" (all-day, end exclusive) or wall time "2026-12-14T08:00:00" */
+  start: string;
+  end: string;
+  /** IANA zone of start/end; the household's if null */
+  tz: string | null;
+  rrule: string | null;
+  exdates: string[] | null;
+  participants: string[] | null;
+  category: string | null;
+  color: string | null;
+  /** minutes before the start */
+  reminders: number[] | null;
+  recurrence_of: string | null;
+  recurrence_id: string | null;
+  created_by: string | null;
+}
+
+export interface ExternalCalendar extends BaseRecord {
+  entity_id: string;
+  name: string | null;
+  color: string | null;
+  member_id: string | null;
+}
+
+export interface ExternalEvent extends BaseRecord {
+  calendar_id: string;
+  summary: string | null;
+  description: string | null;
+  location: string | null;
+  /** a date (all-day, end exclusive) or an ISO datetime with offset */
+  start: string;
+  end: string;
+}
+
 export interface RecordTypes {
   members: Member;
   shopping_lists: ShoppingList;
@@ -109,6 +150,9 @@ export interface RecordTypes {
   points: PointsEntry;
   rewards: Reward;
   redemptions: Redemption;
+  events: CalendarEvent;
+  external_calendars: ExternalCalendar;
+  external_events: ExternalEvent;
 }
 
 export type AnyRecord = RecordTypes[CollectionName];

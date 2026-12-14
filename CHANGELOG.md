@@ -4,6 +4,37 @@ All notable changes are listed here. The project follows semantic versioning.
 
 ## [Unreleased]
 
+### Added (0.4: calendar)
+
+- Events with participants, location, notes, category and reminder times;
+  all-day and multi-day events; wall time plus time zone, so repeating events
+  keep their local time across daylight saving time
+- Repeating events per RFC 5545 (daily, weekly, monthly, yearly with the usual
+  BY* parts, COUNT/UNTIL), with skipped and moved single occurrences
+- Calendar in the panel and the phone app: list, day, week and month views,
+  filter by member, editor with "only this event" or "all events"; works
+  offline, expanding repeats on the device
+- `calendar.hubbub_family` and one calendar entity per member, including
+  create, update and delete from Home Assistant for single occurrences, the
+  whole series, or this and the following occurrences
+- Birthdays from member details (29 February falls on 28 February in other
+  years)
+- External Home Assistant calendars selected by an admin are mirrored
+  read-only to all devices and refreshed when the source changes
+- Shared recurrence test vectors for the server and the app
+
+### Changed
+
+- The household follows changes of Home Assistant's time zone without a
+  restart
+- The midnight refresh of the open-tasks sensors ran its callback off the
+  event loop; it now runs on it
+
+### Not yet
+
+- Reminders are stored but not delivered; that comes with notifications
+  (0.6). Writing into external calendars is not supported yet.
+
 ### Added (0.3: tasks and points)
 
 - Tasks with assignees, fixed/rotating/open assignment, due dates, repeat rules

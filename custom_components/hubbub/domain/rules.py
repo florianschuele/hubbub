@@ -21,7 +21,7 @@ from collections.abc import Mapping
 from datetime import date
 from typing import TYPE_CHECKING, Any
 
-from . import recurrence
+from . import agenda, recurrence
 from .schema import Rejected, Role
 
 if TYPE_CHECKING:
@@ -87,7 +87,7 @@ def _merged(existing: Mapping[str, Any] | None, values: Mapping[str, Any], key: 
 
 
 class MemberRules(Rules):
-    """Removing a member takes them out of every task."""
+    """Removing a member takes them out of every task and event."""
 
     def after_delete(
         self, household: Household, previous: Mapping[str, Any], changes: list[Change]
@@ -98,6 +98,44 @@ class MemberRules(Rules):
                 assignees = [a for a in task["assignees"] if a != member_id]
                 household.update("tasks", task["id"], {"assignees": assignees}, changes)
                 TaskRules.fix_turn(household, household.get("tasks", task["id"]), changes)
+        for event in household.records("events"):
+            if member_id in (event["participants"] or []):
+                participants = [p for p in event["participants"] if p != member_id]
+                household.update("events", event["id"], {"participants": participants}, changes)
+        for calendar in household.records("external_calendars"):
+            if calendar["member_id"] == member_id:
+                household.update("external_calendars", calendar["id"], {"member_id": None}, changes)
+
+
+class EventRules(Rules):
+    """Start and end fit together; changed occurrences point at a series."""
+
+    def check_put(
+        self,
+        household: Household,
+        existing: Mapping[str, Any] | None,
+        values: dict[str, Any],
+        principal: Principal,
+    ) -> dict[str, Any]:
+        start, end = _merged(existing, values, "start"), _merged(existing, values, "end")
+        if start is not None and end is not None:
+            if agenda.is_all_day(start) != agenda.is_all_day(end):
+                raise Rejected("invalid:end")
+            if end < start or (agenda.is_all_day(start) and end == start):
+                raise Rejected("invalid:end")
+        parent_id = _merged(existing, values, "recurrence_of")
+        recurrence_id = _merged(existing, values, "recurrence_id")
+        if (parent_id is None) != (recurrence_id is None):
+            raise Rejected("required:recurrence_id" if parent_id else "required:recurrence_of")
+        if parent_id is not None:
+            parent = household.get("events", parent_id)
+            if parent is None or not parent["rrule"] or parent["recurrence_of"]:
+                raise Rejected("invalid_ref:recurrence_of")
+            if _merged(existing, values, "rrule"):
+                raise Rejected("invalid:rrule")
+            if agenda.is_all_day(recurrence_id) != agenda.is_all_day(parent["start"]):
+                raise Rejected("invalid:recurrence_id")
+        return values
 
 
 class TaskRules(Rules):
@@ -357,6 +395,7 @@ class RedemptionRules(Rules):
 
 RULES: dict[str, Rules] = {
     "members": MemberRules(),
+    "events": EventRules(),
     "tasks": TaskRules(),
     "completions": CompletionRules(),
     "redemptions": RedemptionRules(),

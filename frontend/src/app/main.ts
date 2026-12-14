@@ -26,6 +26,7 @@ import { idbPersistence } from "../data/idb-persistence";
 import { type RejectedOp, Replica } from "../data/replica";
 import { SyncEngine } from "../data/sync-engine";
 import { localizer } from "../localize";
+import "../views/calendar-view";
 import "../views/rewards-view";
 import "../views/shopping-view";
 import "../views/tasks-view";
@@ -34,9 +35,15 @@ import { normalizeGatewayUrl, type PairingInvite, parsePairingFragment } from ".
 const SUSPECT_RETRY_MS = 15 * 60 * 1000;
 
 type Screen = "loading" | "welcome" | "invite" | "checking" | "ready" | "revoked";
-type Tab = "tasks" | "shopping" | "rewards" | "more";
+type Tab = "tasks" | "calendar" | "shopping" | "rewards" | "more";
 
-const TAB_ICONS: Record<Tab, string> = { tasks: "✓", shopping: "🛒", rewards: "★", more: "☰" };
+const TAB_ICONS: Record<Tab, string> = {
+  tasks: "✓",
+  calendar: "📅",
+  shopping: "🛒",
+  rewards: "★",
+  more: "☰",
+};
 
 const isIos = () => /iPad|iPhone|iPod/.test(navigator.userAgent);
 const isStandalone = () =>
@@ -441,7 +448,7 @@ export class HubbubApp extends LitElement {
         : nothing}
       <main class="content">${this.renderTab()}</main>
       <nav class="tabs">
-        ${(["tasks", "shopping", "rewards", "more"] as const).map(
+        ${(["tasks", "calendar", "shopping", "rewards", "more"] as const).map(
           (tab) => html`<button class=${this.tab === tab ? "active" : ""}
               aria-current=${this.tab === tab ? "page" : "false"} @click=${() => this.selectTab(tab)}>
               <span class="icon" aria-hidden="true">${TAB_ICONS[tab]}</span>
@@ -464,6 +471,9 @@ export class HubbubApp extends LitElement {
       case "tasks":
         return html`<hubbub-tasks-view .replica=${this.replica} .localize=${this.localize}
           .revision=${this.revision} .me=${me} .isAdult=${true}></hubbub-tasks-view>`;
+      case "calendar":
+        return html`<hubbub-calendar-view .replica=${this.replica} .localize=${this.localize}
+          .revision=${this.revision} .me=${me}></hubbub-calendar-view>`;
       case "shopping":
         return html`<hubbub-shopping-view .replica=${this.replica} .localize=${this.localize}
           .revision=${this.revision}></hubbub-shopping-view>`;

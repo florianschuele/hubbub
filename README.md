@@ -6,16 +6,28 @@ Assistant. Phones get an installable web app that works offline and syncs from
 anywhere, without being part of your home network and without access to Home
 Assistant itself.
 
-> **Status: early development (0.3).** Members, shopping lists, chores with
-> points and rewards, the Home Assistant panel, a basic wall-tablet mode and the
-> phone app work. The calendar is next. Don't rely on it for your family's data
-> yet.
+> **Status: early development (0.4).** Members, the family calendar, shopping
+> lists, chores with points and rewards, the Home Assistant panel, a basic
+> wall-tablet mode and the phone app work. The full wall mode is next. Don't
+> rely on it for your family's data yet.
 
 ## What works today
 
 - Set up a household in the Home Assistant UI
-- **Hubbub panel** in the sidebar: tasks, shopping lists, rewards and household
-  members, live across every open browser
+- **Hubbub panel** in the sidebar: tasks, calendar, shopping lists, rewards and
+  household members, live across every open browser
+- **Family calendar** with list, day, week and month views and a filter per
+  person: all-day and multi-day events, repeating events (RFC 5545 rules, with
+  single occurrences skipped or moved), participants, location, notes and
+  categories. Birthdays come from the members' details.
+- **Other calendars from Home Assistant** (Google, CalDAV, Local Calendar,
+  school holidays…) can be shown to the whole family, phones included: an
+  admin picks them in the panel and Hubbub keeps a read-only copy from two
+  weeks ago to six months ahead, updated as soon as the source changes
+- `calendar.hubbub_family` and one `calendar.hubbub_<member>` per person, so
+  Hubbub events work with HA's calendar page, calendar triggers and the
+  `calendar.*` actions; events created or changed there (including "only this
+  one" and "this and following") are Hubbub events everywhere
 - Each shopping list is a **`todo` entity** (`todo.hubbub_<list>`), so it works
   with Assist ("add milk to groceries"), the stock to-do card and automations
 - Typing "2 kg Flour" or "Eggs 10" fills in quantity and unit

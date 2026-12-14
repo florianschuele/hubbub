@@ -42,6 +42,14 @@
       "exposure_problem": {
         "name": "Exposure problem"
       }
+    },
+    "calendar": {
+      "family": {
+        "name": "Family"
+      },
+      "member": {
+        "name": "{member}"
+      }
     }
   },
   "issues": {
@@ -65,6 +73,12 @@
     },
     "member_needed": {
       "message": "This task has several assignees; say who did it."
+    },
+    "unknown_event": {
+      "message": "This event does not exist (any more)."
+    },
+    "birthday": {
+      "message": "Birthdays come from the members' details; change them there."
     }
   },
   "services": {

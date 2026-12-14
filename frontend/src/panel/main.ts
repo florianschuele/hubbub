@@ -17,6 +17,8 @@ import { Replica, type RejectedOp } from "../data/replica";
 import { SyncEngine } from "../data/sync-engine";
 import { localizer, type Localize } from "../localize";
 import { sharedStyles } from "../components/styles";
+import "../views/calendar-view";
+import type { HaCalendar } from "../views/calendar-view";
 import "../views/devices-view";
 import "../views/members-view";
 import "../views/rewards-view";
@@ -28,9 +30,11 @@ interface Hass {
   connection: HaConnection;
   language?: string;
   locale?: { language?: string };
+  states?: Record<string, { entity_id: string; attributes: Record<string, unknown> }>;
+  entities?: Record<string, { platform?: string }>;
 }
 
-type Tab = "tasks" | "shopping" | "rewards" | "members" | "devices";
+type Tab = "tasks" | "calendar" | "shopping" | "rewards" | "members" | "devices";
 
 interface Route {
   prefix: string;
@@ -174,8 +178,20 @@ export class HubbubPanel extends LitElement {
   }
 
   private tabs(): Tab[] {
-    const tabs: Tab[] = ["tasks", "shopping", "rewards", "members"];
+    const tabs: Tab[] = ["tasks", "calendar", "shopping", "rewards", "members"];
     return this.info?.is_admin ? [...tabs, "devices"] : tabs;
+  }
+
+  /** Calendars in Home Assistant that can be shown in Hubbub (not Hubbub's own). */
+  private haCalendars(): HaCalendar[] {
+    const own = (id: string) => this.hass?.entities?.[id]?.platform === "hubbub";
+    return Object.values(this.hass?.states ?? {})
+      .filter((s) => s.entity_id.startsWith("calendar.") && !own(s.entity_id))
+      .map((s) => ({
+        entity_id: s.entity_id,
+        name: String(s.attributes.friendly_name ?? s.entity_id),
+      }))
+      .sort((a, b) => a.name.localeCompare(b.name));
   }
 
   private renderTab() {
@@ -185,6 +201,10 @@ export class HubbubPanel extends LitElement {
         return html`<hubbub-tasks-view .replica=${this.replica} .localize=${this.localize}
           .revision=${this.revision} .me=${this.info!.member_id}
           .isAdult=${this.info!.is_adult}></hubbub-tasks-view>`;
+      case "calendar":
+        return html`<hubbub-calendar-view .replica=${this.replica} .localize=${this.localize}
+          .revision=${this.revision} .me=${this.info!.member_id} .isAdmin=${this.info!.is_admin}
+          .haCalendars=${this.haCalendars()}></hubbub-calendar-view>`;
       case "rewards":
         return html`<hubbub-rewards-view .replica=${this.replica} .localize=${this.localize}
           .revision=${this.revision} .me=${this.info!.member_id} .isAdult=${this.info!.is_adult}

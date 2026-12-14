@@ -22,6 +22,7 @@ from datetime import UTC, date, datetime, timedelta, tzinfo
 import logging
 from typing import Any
 
+from .agenda import stable_ulid
 from .ids import is_ulid, new_ulid
 from .rules import RULES
 from .schema import COLLECTIONS, Collection, Kind, Rejected, Role, ValidationError
@@ -241,11 +242,74 @@ class Household:
         self._notify(changes)
         return self.public("points", self._records["points"][record_id])
 
+    def mirror_external(self, calendar_id: str, items: list[Mapping[str, Any]]) -> bool:
+        """Replace the mirrored events of an external calendar.
+
+        ``items`` are occurrences with ``summary``, ``start``, ``end`` and
+        optionally ``description`` and ``location``. Records get stable IDs, so
+        an unchanged occurrence keeps its record and costs nothing to sync.
+        Returns whether anything changed.
+        """
+        if self.get("external_calendars", calendar_id) is None:
+            return False
+        limits = COLLECTIONS["external_events"].fields
+        wanted: dict[str, dict[str, Any]] = {}
+
+        def text(item: Mapping[str, Any], name: str) -> str | None:
+            value = item.get(name)
+            return str(value)[: limits[name].max_len] if value else None
+
+        for item in items:
+            summary, start, end = (
+                text(item, "summary") or "",
+                str(item["start"])[:40],
+                str(item["end"])[:40],
+            )
+            values = {
+                "calendar_id": calendar_id,
+                "summary": summary,
+                "description": text(item, "description"),
+                "location": text(item, "location"),
+                "start": start,
+                "end": end,
+            }
+            key = "\0".join((calendar_id, start, end, summary))
+            record_id = stable_ulid(key)
+            while record_id in wanted:  # identical twins
+                key += "\0"
+                record_id = stable_ulid(key)
+            wanted[record_id] = values
+
+        changes: list[Change] = []
+        table = self._records["external_events"]
+        for record_id, record in list(table.items()):
+            if record["deleted"] or record["calendar_id"] != calendar_id:
+                continue
+            if record_id not in wanted:
+                self._delete(COLLECTIONS["external_events"], record_id, changes)
+        for record_id, values in wanted.items():
+            existing = table.get(record_id)
+            if existing is not None and not existing["deleted"]:
+                self.update("external_events", record_id, values, changes)
+                continue
+            if existing is not None:  # an old tombstone with the same key: revive it
+                del table[record_id]
+            self._create_with_id("external_events", record_id, values, changes)
+        if changes:
+            self._notify(changes)
+        return bool(changes)
+
     # ------------------------------------------------- server-side effects
 
     def create(self, collection: str, values: Mapping[str, Any], changes: list[Change]) -> str:
         """Create a record without permission checks (derived records only)."""
         record_id = new_ulid()
+        self._create_with_id(collection, record_id, values, changes)
+        return record_id
+
+    def _create_with_id(
+        self, collection: str, record_id: str, values: Mapping[str, Any], changes: list[Change]
+    ) -> None:
         record: dict[str, Any] = {
             "id": record_id,
             "seq": 0,
@@ -258,7 +322,6 @@ class Household:
         self._records[collection][record_id] = record
         self._touch(record)
         changes.append(Change(collection, record_id))
-        return record_id
 
     def update(
         self, collection: str, record_id: str, values: Mapping[str, Any], changes: list[Change]

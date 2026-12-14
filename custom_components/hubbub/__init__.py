@@ -11,8 +11,8 @@ from zoneinfo import ZoneInfo
 from homeassistant.components import frontend, panel_custom
 from homeassistant.components.http import StaticPathConfig
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import Platform
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.const import EVENT_CORE_CONFIG_UPDATE, Platform
+from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.event import async_track_time_interval
@@ -36,6 +36,7 @@ from .const import (
 )
 from .domain import SYSTEM, Household, new_ulid
 from .events import async_setup_events
+from .external import ExternalMirror
 from .remote_access import RemoteAccess, async_setup_remote_access, async_unload_remote_access
 from .selfcheck import async_run_selfcheck, update_repair_issue
 from .storage import HouseholdStorage
@@ -43,6 +44,7 @@ from .wall import WallSessions
 
 PLATFORMS: list[Platform] = [
     Platform.BINARY_SENSOR,
+    Platform.CALENDAR,
     Platform.SENSOR,
     Platform.SWITCH,
     Platform.TODO,
@@ -61,6 +63,7 @@ class HubbubData:
     storage: HouseholdStorage
     remote: RemoteAccess
     wall: WallSessions
+    mirror: ExternalMirror
 
 
 type HubbubConfigEntry = ConfigEntry[HubbubData]
@@ -81,7 +84,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: HubbubConfigEntry) -> bo
     remote = await async_setup_remote_access(
         hass, entry.entry_id, household, entry.data[CONF_HOUSEHOLD_NAME]
     )
-    entry.runtime_data = HubbubData(household, storage, remote, WallSessions())
+
+    @callback
+    def follow_time_zone(_event: Event) -> None:
+        household.tz = ZoneInfo(hass.config.time_zone)
+
+    entry.async_on_unload(hass.bus.async_listen(EVENT_CORE_CONFIG_UPDATE, follow_time_zone))
+    mirror = ExternalMirror(hass, household)
+    entry.runtime_data = HubbubData(household, storage, remote, WallSessions(), mirror)
     entry.async_on_unload(async_setup_events(hass, household))
 
     if not entry.data.get(CONF_BOOTSTRAPPED):
@@ -116,6 +126,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: HubbubConfigEntry) -> bo
     entry.async_on_unload(lambda: frontend.async_remove_panel(hass, PANEL_URL_PATH))
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    mirror.async_start()
+    entry.async_on_unload(mirror.async_stop)
     return True
 
 
