@@ -326,6 +326,24 @@ def test_redemption_rules(family: Family) -> None:
     assert family.refused(delete("redemptions", direct), ADMIN) == "forbidden"
 
 
+def test_removing_a_reward_or_member_withdraws_open_requests(family: Family) -> None:
+    ice_cream, pony = family.reward(cost=5), family.reward(cost=5)
+    family.hh.adjust_points(family.ann, 20, None, None)
+    family.hh.adjust_points(family.ben, 20, None, None)
+    for_ann = family.redeem(ice_cream, family.ann, family.wall_ann)
+    pony_ann = family.redeem(pony, family.ann, family.wall_ann)
+    granted = family.redeem(ice_cream, family.ben, family.mom_phone)
+    for_ben = family.redeem(ice_cream, family.ben, family.wall_ben)
+    family.ok(delete("rewards", ice_cream), ADMIN)
+    status = {r["id"]: r["status"] for r in family.hh.records("redemptions")}
+    assert status == {
+        for_ann: "cancelled", pony_ann: "requested", granted: "approved", for_ben: "cancelled"
+    }  # fmt: skip
+    assert family.hh.reserved(family.ann) == 5
+    family.ok(delete("members", family.ann), ADMIN)
+    assert family.hh.get("redemptions", pony_ann)["status"] == "cancelled"  # type: ignore[index]
+
+
 def test_approval_needs_points_at_decision_time(family: Family) -> None:
     reward = family.reward(cost=10)
     family.hh.adjust_points(family.ann, 10, None, None)

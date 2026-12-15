@@ -36,6 +36,9 @@
       },
       "open_tasks": {
         "name": "{member} offene Aufgaben"
+      },
+      "today": {
+        "name": "Heute"
       }
     },
     "binary_sensor": {

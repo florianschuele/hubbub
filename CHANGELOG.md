@@ -4,6 +4,24 @@ All notable changes are listed here. The project follows semantic versioning.
 
 ## [Unreleased]
 
+### Added (0.7: ESP32 display)
+
+- An ESPHome package and display component: today's events and everyone's
+  points, each member's tasks to check off ("Who are you?"), and the shopping
+  list; in the household's language; screen off after five minutes
+- Example devices for the Waveshare ESP32-S3-Touch-LCD-7 (800×480) and the
+  Guition ESP32-S3-4848S040 (480×480), and a desktop simulator
+- `sensor.hubbub_today`: today at a glance; its `display` attribute feeds the
+  displays
+- Taps come back as `esphome.hubbub` events, accepted from ESPHome devices
+  only and applied with the new display role, which never approves
+- docs/esp32-display.md; CI builds the simulator and validates the examples
+
+### Fixed
+
+- Removing a reward or a member withdraws their open reward requests (they
+  showed up as "? would like ?")
+
 ### Added (0.6: notifications)
 
 - Web Push to paired phones, end-to-end encrypted (RFC 8291) with Hubbub's

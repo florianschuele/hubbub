@@ -37,6 +37,7 @@ from .const import (
     STATIC_URL,
     STORAGE_VERSION,
 )
+from .displays import Displays
 from .domain import SYSTEM, Change, Household, new_ulid
 from .events import async_setup_events
 from .external import ExternalMirror
@@ -72,6 +73,7 @@ class HubbubData:
     mirror: ExternalMirror
     weather: WeatherMirror
     notifier: Notifier
+    displays: Displays
 
 
 type HubbubConfigEntry = ConfigEntry[HubbubData]
@@ -108,10 +110,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: HubbubConfigEntry) -> bo
     mirror = ExternalMirror(hass, household)
     weather = WeatherMirror(hass, entry, household)
     notifier = Notifier(hass, entry, household, remote.state)
+    displays = Displays(hass, household)
     entry.runtime_data = HubbubData(
-        household, storage, remote, WallSessions(), mirror, weather, notifier
+        household, storage, remote, WallSessions(), mirror, weather, notifier, displays
     )
     entry.async_on_unload(async_setup_events(hass, household))
+    entry.async_on_unload(displays.async_start())
 
     if not entry.data.get(CONF_BOOTSTRAPPED):
         first = entry.data.get(CONF_FIRST_MEMBER)

@@ -1,0 +1,96 @@
+# Hubbub on the Guition ESP32-S3-4848S040 (4", 480×480, capacitive touch;
+# also sold as a "smart panel" or with relays).
+#
+# Copy this file to your ESPHome folder, add the secrets below to secrets.yaml
+# and install it (USB the first time, then over the air). Add the device to
+# Home Assistant when it is found. See docs/esp32-display.md.
+
+substitutions:
+  name: hubbub-display
+  friendly_name: Hubbub display
+  screen_off_after: 5min
+  # A smaller screen: slightly smaller text.
+  hubbub_font_small: "16"
+  hubbub_font_body: "20"
+  hubbub_font_large: "24"
+
+esphome:
+  name: ${name}
+  friendly_name: ${friendly_name}
+
+esp32:
+  variant: esp32s3
+  flash_size: 16MB
+  framework:
+    type: esp-idf
+
+psram:
+  mode: octal
+  speed: 80MHz
+
+logger:
+
+api:
+  encryption:
+    key: !secret hubbub_display_api_key
+
+ota:
+  - platform: esphome
+    password: !secret hubbub_display_ota_password
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+
+packages:
+  hubbub: github://florianschuele/hubbub/esphome/packages/hubbub-display.yaml@main
+
+# The panel's controller is set up over SPI, then fed over the RGB bus.
+spi:
+  - id: lcd_spi
+    clk_pin: GPIO48
+    mosi_pin: GPIO47
+
+i2c:
+  sda: GPIO19
+  scl: GPIO45
+
+display:
+  - platform: mipi_rgb
+    model: GUITION-4848S040
+    id: hubbub_screen
+    update_interval: never
+    auto_clear_enabled: false
+
+output:
+  - platform: ledc
+    id: backlight_output
+    pin: GPIO38
+    frequency: 100Hz
+
+light:
+  - platform: monochromatic
+    id: backlight
+    name: Backlight
+    output: backlight_output
+    restore_mode: ALWAYS_ON
+    default_transition_length: 250ms
+
+touchscreen:
+  - platform: gt911
+    id: hubbub_touch
+    on_release:
+      - if:
+          condition: lvgl.is_paused
+          then:
+            - lvgl.resume:
+            - lvgl.widget.redraw:
+            - light.turn_on: backlight
+
+lvgl:
+  buffer_size: 25%
+  on_idle:
+    timeout: ${screen_off_after}
+    then:
+      - light.turn_off: backlight
+      - lvgl.pause:

@@ -14,6 +14,10 @@ frontend/dist/
 # built bundles are release artifacts, produced by CI
 custom_components/hubbub/frontend/
 
+# ESPHome
+.esphome/
+esphome/**/secrets.yaml
+
 # Local HA dev instance
 /config/
 

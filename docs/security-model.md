@@ -93,6 +93,25 @@ Assistant, so a bug in it is a bug in Home Assistant.
   child from approving their own rewards; it does not protect against an
   attacker with Home Assistant access.
 
+## ESP32 displays
+
+- Displays are ESPHome devices. They read `sensor.hubbub_today` like any
+  ESPHome device reads a state, and report taps as `esphome.hubbub` events.
+  They need no permission to perform Home Assistant actions.
+- Hubbub accepts these events only from enabled devices that belong to the
+  ESPHome integration, i.e. devices an admin added with their API key. The
+  device ID comes from Home Assistant's ESPHome integration. A device with
+  modified firmware can claim to be another display; that gains it nothing,
+  because all displays have the same rights.
+- A display acts as `Role.SCREEN`: it may check off a task for a member the
+  task is open for, and tick off shopping items. It never counts as an adult
+  (it has no PIN entry), so a child's chore that needs approval stays pending,
+  and it cannot write tasks, events, members or rewards. At most 30 taps a
+  minute per device are applied.
+- `sensor.hubbub_today` holds today's overview (events, members with points,
+  open tasks, shopping lists). Like every entity it is visible to all Home
+  Assistant users and devices; it is kept out of the recorder's history.
+
 ## The phone
 
 - The private key is created non-extractable and stored in IndexedDB; scripts

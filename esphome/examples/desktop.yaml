@@ -1,0 +1,38 @@
+# Try the Hubbub display on a Linux or macOS computer, without hardware.
+#
+# Needs SDL2 (Debian/Ubuntu: sudo apt install libsdl2-dev). From this folder:
+#
+#   esphome run desktop.yaml
+#
+# A window opens; the mouse is the finger. Add the "device" to Home Assistant
+# (Settings → Devices & services → Add integration → ESPHome, host: the
+# computer's address, port 6053) and it shows your family's day.
+
+esphome:
+  name: hubbub-desktop
+  friendly_name: Hubbub desktop
+
+host:
+
+logger:
+
+api:
+
+substitutions:
+  # Use the component from this checkout instead of GitHub.
+  hubbub_components: ../components
+
+packages:
+  hubbub: !include ../packages/hubbub-display.yaml
+
+display:
+  - platform: sdl
+    id: hubbub_screen
+    auto_clear_enabled: false
+    update_interval: never
+    dimensions:
+      width: 800
+      height: 480
+
+touchscreen:
+  - platform: sdl

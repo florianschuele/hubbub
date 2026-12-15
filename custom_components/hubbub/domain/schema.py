@@ -27,6 +27,7 @@ class Role(StrEnum):
     ADMIN = "admin"  # HA admin in the panel
     MEMBER = "member"  # HA user in the panel, or a paired phone
     DISPLAY = "display"  # wall tablet
+    SCREEN = "screen"  # ESP32 display: no PIN entry, so never an adult
     SYSTEM = "system"  # HA itself: entities, actions, automations
 
 

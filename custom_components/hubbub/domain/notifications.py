@@ -148,7 +148,7 @@ def reminders_between(
 # ------------------------------------------------------------------- digest
 
 
-def _external_today(household: Household, start: datetime, end: datetime) -> list[dict[str, Any]]:
+def external_today(household: Household, start: datetime, end: datetime) -> list[dict[str, Any]]:
     """Mirrored events of other calendars on the day ``[start, end)``."""
     calendars = {c["id"] for c in household.records("external_calendars")}
     day = start.date()
@@ -186,7 +186,7 @@ def digest(household: Household, member_id: str, now: datetime) -> dict[str, Any
     for occurrence in agenda.expand(household.records("events"), start, end, tz):
         item = {"s": occurrence.event["summary"], "start": _when(occurrence.start)}
         entries.append((occurrence.sort_key(tz).isoformat(), item))
-    for item in _external_today(household, start, end):
+    for item in external_today(household, start, end):
         entries.append((item["start"] if "T" in item["start"] else start.isoformat(), item))
     # all-day first, then by time
     entries.sort(key=lambda e: ("T" in e[1]["start"], e[0]))

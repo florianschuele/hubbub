@@ -1,0 +1,103 @@
+# Hubbub on an ESPHome touch display: today, tasks to check off, shopping.
+#
+# Include it in a device configuration that sets up the display and the
+# touchscreen (see ../examples). The interface is drawn with LVGL from
+# sensor.hubbub_today; taps go back to Home Assistant as esphome.hubbub events,
+# which Hubbub turns into check-offs. The device needs no permission to
+# perform Home Assistant actions.
+#
+#   packages:
+#     hubbub: github://florianschuele/hubbub/esphome/packages/hubbub-display.yaml@main
+#
+# Everything below can be changed with substitutions in the device file.
+
+substitutions:
+  # Where the hubbub_display component comes from; use the same ref as above.
+  hubbub_components: github://florianschuele/hubbub@main
+  hubbub_version: "0.7.0"
+  hubbub_entity: sensor.hubbub_today
+  hubbub_dark: "false"
+  hubbub_accent: "#3f88c5"
+  hubbub_font: Roboto
+  hubbub_font_small: "18"
+  hubbub_font_body: "22"
+  hubbub_font_large: "28"
+  # After this long without a touch, the display forgets who was using it.
+  hubbub_reset_after: 2min
+
+esphome:
+  # LVGL 9.6
+  min_version: 2026.11.0
+
+external_components:
+  - source: ${hubbub_components}
+    components: [hubbub_display]
+
+api:
+  on_client_connected:
+    # Let Hubbub know this display (Home Assistant needs a moment to listen).
+    - delay: 5s
+    - homeassistant.event:
+        event: esphome.hubbub
+        data:
+          action: hello
+          version: ${hubbub_version}
+
+time:
+  - platform: homeassistant
+    id: hubbub_time
+
+text_sensor:
+  - platform: homeassistant
+    id: hubbub_data
+    entity_id: ${hubbub_entity}
+    attribute: display
+    internal: true
+
+font:
+  - file: gfonts://${hubbub_font}
+    id: hubbub_font_small
+    size: ${hubbub_font_small}
+    glyphsets: [GF_Latin_Core]
+  - file: gfonts://${hubbub_font}
+    id: hubbub_font_body
+    size: ${hubbub_font_body}
+    glyphsets: [GF_Latin_Core]
+  - file:
+      type: gfonts
+      family: ${hubbub_font}
+      weight: medium
+    id: hubbub_font_large
+    size: ${hubbub_font_large}
+    glyphsets: [GF_Latin_Core]
+
+lvgl:
+  default_font: hubbub_font_body
+  # hubbub_display draws on this page
+  pages:
+    - id: hubbub_page
+
+hubbub_display:
+  id: hubbub
+  source: hubbub_data
+  time_id: hubbub_time
+  font_small: hubbub_font_small
+  font_body: hubbub_font_body
+  font_large: hubbub_font_large
+  dark: ${hubbub_dark}
+  accent_color: ${hubbub_accent}
+  reset_after: ${hubbub_reset_after}
+  on_complete:
+    - homeassistant.event:
+        event: esphome.hubbub
+        data:
+          action: complete
+          task: !lambda return task;
+          member: !lambda return member;
+          due: !lambda return due;
+  on_check:
+    - homeassistant.event:
+        event: esphome.hubbub
+        data:
+          action: check
+          item: !lambda return item;

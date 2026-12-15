@@ -6,10 +6,10 @@ Assistant. Phones get an installable web app that works offline and syncs from
 anywhere, without being part of your home network and without access to Home
 Assistant itself.
 
-> **Status: early development (0.6).** Members, the family calendar, shopping
+> **Status: early development (0.7).** Members, the family calendar, shopping
 > lists, chores with points and rewards, the Today view, the wall tablet,
-> dashboard cards, the phone app and notifications work. ESP32 displays are
-> next. Don't rely on it for your family's data yet.
+> dashboard cards, the phone app, notifications and ESP32 displays work. Meal
+> planning is next. Don't rely on it for your family's data yet.
 
 ## What works today
 
@@ -56,7 +56,12 @@ Assistant itself.
   member: me        # or a name; leave out for everyone
   upcoming: true    # also the next seven days
   ```
-- `sensor.hubbub_<member>_points` and `sensor.hubbub_<member>_open_tasks`,
+- **ESP32 touch display** with ESPHome: today, everyone's tasks to check off
+  and the shopping list, on a Waveshare 7" or Guition 4" board, or in a window
+  on your computer. It needs no permission to perform Home Assistant actions
+  and cannot approve anything; see [docs/esp32-display.md](docs/esp32-display.md).
+- `sensor.hubbub_today` (today at a glance),
+  `sensor.hubbub_<member>_points` and `sensor.hubbub_<member>_open_tasks`,
   events (`hubbub_task_completed`, `hubbub_task_overdue`,
   `hubbub_points_changed`, `hubbub_reward_requested`, `hubbub_reward_approved`,
   `hubbub_event_reminder`) and actions (`hubbub.add_task`,
@@ -114,6 +119,8 @@ Hubbub needs Home Assistant 2026.10 or newer.
   (enforced by `tests/test_architecture.py`).
 - `custom_components/hubbub/`: the Home Assistant glue: storage, config flow,
   WebSocket commands, entities, the panel and the self-check.
+- `esphome/`: the ESP32 display: an ESPHome package, a component that draws
+  the interface with LVGL, and example devices.
 - `frontend/`: Lit + TypeScript. A local replica with an outbox of pending
   operations, so the UI never waits for the network. The same code powers the
   HA panel and the phone app (`frontend/src/app/`).
@@ -132,6 +139,11 @@ cd frontend
 npm ci
 npm test
 npm run build   # panel bundle and phone app into custom_components/hubbub/frontend/
+
+# ESP32 display (ESPHome 2026.11+; the simulator needs SDL2)
+cd ..
+esphome/check-examples.sh
+esphome run esphome/examples/desktop.yaml
 ```
 
 To try it in a real instance, symlink `custom_components/hubbub` into the

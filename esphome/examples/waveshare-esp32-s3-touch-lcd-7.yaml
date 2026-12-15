@@ -1,0 +1,100 @@
+# Hubbub on the Waveshare ESP32-S3-Touch-LCD-7 (7", 800×480, capacitive touch).
+#
+# Copy this file to your ESPHome folder, add the secrets below to secrets.yaml
+# and install it (USB the first time, then over the air). Add the device to
+# Home Assistant when it is found. See docs/esp32-display.md.
+
+substitutions:
+  name: hubbub-display
+  friendly_name: Hubbub display
+  # The screen switches off after this long without a touch; a tap wakes it.
+  screen_off_after: 5min
+
+esphome:
+  name: ${name}
+  friendly_name: ${friendly_name}
+
+esp32:
+  variant: esp32s3
+  flash_size: 8MB
+  framework:
+    type: esp-idf
+
+psram:
+  mode: octal
+  speed: 80MHz
+
+logger:
+
+api:
+  encryption:
+    key: !secret hubbub_display_api_key
+
+ota:
+  - platform: esphome
+    password: !secret hubbub_display_ota_password
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+
+packages:
+  hubbub: github://florianschuele/hubbub/esphome/packages/hubbub-display.yaml@main
+
+# The board's IO expander drives the backlight and the reset lines.
+i2c:
+  sda: GPIO8
+  scl: GPIO9
+
+ch422g:
+  - id: exio
+
+display:
+  - platform: mipi_rgb
+    model: ESP32-S3-TOUCH-LCD-7-800X480
+    id: hubbub_screen
+    update_interval: never
+    auto_clear_enabled: false
+    # EXIO2 (the backlight) is a light below, so it can be switched off.
+    enable_pin:
+      - ch422g: exio
+        number: 6
+
+output:
+  - platform: gpio
+    id: backlight_output
+    pin:
+      ch422g: exio
+      number: 2
+
+light:
+  - platform: binary
+    id: backlight
+    name: Backlight
+    output: backlight_output
+    restore_mode: ALWAYS_ON
+
+touchscreen:
+  - platform: gt911
+    id: hubbub_touch
+    interrupt_pin: GPIO4
+    reset_pin:
+      ch422g: exio
+      number: 1
+    on_release:
+      - if:
+          condition: lvgl.is_paused
+          then:
+            - logger.log: Waking up
+            - lvgl.resume:
+            - lvgl.widget.redraw:
+            - light.turn_on: backlight
+
+lvgl:
+  buffer_size: 25%
+  on_idle:
+    timeout: ${screen_off_after}
+    then:
+      - logger.log: Screen off
+      - light.turn_off: backlight
+      - lvgl.pause:

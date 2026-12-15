@@ -13,6 +13,8 @@ Who counts as an adult (may approve, may act for others):
 * HA users and paired phones linked to an adult member;
 * the wall tablet while an adult is selected there, but only if that adult
   has a PIN (otherwise a child could just tap the parent's avatar).
+
+An ESP32 display (``Role.SCREEN``) has no PIN entry and is never an adult.
 """
 
 from __future__ import annotations
@@ -32,7 +34,7 @@ def is_adult(household: Household, principal: Principal) -> bool:
     """Whether the principal may approve and act for other members."""
     if principal.role in (Role.ADMIN, Role.SYSTEM):
         return True
-    if principal.member_id is None:
+    if principal.member_id is None or principal.role is Role.SCREEN:
         return False
     member = household.get("members", principal.member_id)
     if member is None or member["kind"] != "adult":
@@ -105,6 +107,23 @@ class MemberRules(Rules):
         for calendar in household.records("external_calendars"):
             if calendar["member_id"] == member_id:
                 household.update("external_calendars", calendar["id"], {"member_id": None}, changes)
+        _cancel_requests(household, "member_id", member_id, changes)
+
+
+class RewardRules(Rules):
+    """Removing a reward withdraws the open requests for it."""
+
+    def after_delete(
+        self, household: Household, previous: Mapping[str, Any], changes: list[Change]
+    ) -> None:
+        _cancel_requests(household, "reward_id", previous["id"], changes)
+
+
+def _cancel_requests(household: Household, key: str, value: str, changes: list[Change]) -> None:
+    """Withdraw open reward requests that nobody can decide any more."""
+    for request in household.records("redemptions"):
+        if request[key] == value and request["status"] == "requested":
+            household.update("redemptions", request["id"], {"status": "cancelled"}, changes)
 
 
 class EventRules(Rules):
@@ -395,6 +414,7 @@ class RedemptionRules(Rules):
 
 RULES: dict[str, Rules] = {
     "members": MemberRules(),
+    "rewards": RewardRules(),
     "events": EventRules(),
     "tasks": TaskRules(),
     "completions": CompletionRules(),

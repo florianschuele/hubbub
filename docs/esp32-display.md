@@ -1,0 +1,118 @@
+# ESP32 display
+
+A small touch screen for the kitchen or the children's room: the family's day,
+everyone's tasks to check off, and the shopping list. It runs
+[ESPHome](https://esphome.io) and talks to Home Assistant like any other
+ESPHome device. It is a display with check-off, not a full planner: planning
+happens in the app.
+
+| Today | Tasks | Shopping |
+|---|---|---|
+| Today's events, birthdays, and every member with points and open tasks | "Who are you?", then that member's tasks; tap to check one off | Everything left to buy, list by list; tap to tick it off |
+
+- Texts, dates and times follow Home Assistant's language (English and German).
+- A child's chore that needs approval goes to the parents; their phones get
+  the request ([notifications.md](notifications.md)). The display cannot
+  approve anything, so no PIN is needed on it.
+- After two minutes without a touch, the display forgets who was using it and
+  goes back to Today. After five minutes the screen switches off; a tap wakes it.
+- A red dot next to the clock means there is no connection to Home Assistant.
+
+## Hardware
+
+Two boards are ready to use, both with an ESP32-S3, PSRAM and a capacitive
+touch screen:
+
+| Board | Screen | Configuration |
+|---|---|---|
+| Waveshare ESP32-S3-Touch-LCD-7 | 7", 800×480 | [waveshare-esp32-s3-touch-lcd-7.yaml](../esphome/examples/waveshare-esp32-s3-touch-lcd-7.yaml) |
+| Guition ESP32-S3-4848S040 | 4", 480×480 | [guition-esp32-s3-4848s040.yaml](../esphome/examples/guition-esp32-s3-4848s040.yaml) |
+
+Other ESPHome touch displays work too if ESPHome supports them with LVGL and
+they have PSRAM; 480 pixels in each direction is about the minimum. Start from
+one of the examples and replace the display, touchscreen and backlight parts.
+
+## Setting it up
+
+You need ESPHome 2026.11 or newer (for example the ESPHome Device Builder
+add-on) and Hubbub 0.7 or newer.
+
+1. Copy the example for your board into your ESPHome folder.
+2. Add to your `secrets.yaml`: `wifi_ssid`, `wifi_password`,
+   `hubbub_display_api_key` (a random key; the Device Builder makes one for
+   new devices, or run `openssl rand -base64 32`) and
+   `hubbub_display_ota_password`.
+3. Install it: over USB the first time, wirelessly after that. The first build
+   takes a while.
+4. Home Assistant finds the new device: **Settings → Devices & services →
+   ESPHome → Add**, with the API key from step 2.
+
+That's all. The device does **not** need "Allow the device to perform Home
+Assistant actions".
+
+## Adjusting it
+
+Set these in the `substitutions:` of your device file:
+
+| Substitution | Default | |
+|---|---|---|
+| `hubbub_dark` | `"false"` | dark colors |
+| `hubbub_accent` | `"#3f88c5"` | the accent color |
+| `hubbub_font` | `Roboto` | any Google font |
+| `hubbub_font_small` / `_body` / `_large` | `"18"` / `"22"` / `"28"` | text sizes |
+| `hubbub_reset_after` | `2min` | when the display forgets who was using it |
+| `screen_off_after` | `5min` | when the screen switches off (in the examples) |
+
+The screen is a normal ESPHome light (`Backlight`), so automations can switch
+it off at night or dim it (the Guition board can dim, the Waveshare board can
+only switch).
+
+The examples load the package and the display component from the `main`
+branch. To keep a display on a known version, replace `@main` with a release
+tag in the `packages:` line and add
+`hubbub_components: github://florianschuele/hubbub@<tag>` to the substitutions.
+
+## Trying it without hardware
+
+[desktop.yaml](../esphome/examples/desktop.yaml) runs the same interface in a
+window on a Linux or macOS computer (needs SDL2):
+
+```sh
+cd esphome/examples
+esphome run desktop.yaml
+```
+
+Add it in Home Assistant like a device (ESPHome, host: the computer's address).
+The mouse is the finger.
+
+## How it works
+
+- The display reads `sensor.hubbub_today`. Its `display` attribute holds the
+  day as compact JSON, ready to show: texts in the household's language,
+  members, events, open tasks with whom they are open for, and the shopping
+  lists. ESPHome devices can read any entity without extra permission.
+- A tap is sent as an `esphome.hubbub` event (`action: complete` with `task`,
+  `member` and `due`, or `action: check` with `item`). Home Assistant forwards
+  these from every ESPHome device and adds the device's ID.
+- Hubbub accepts them only from enabled devices of the ESPHome integration
+  (devices an admin added), at most 30 a minute per device, and applies them as
+  a display: it may check off a task for a member it is open for and tick off
+  shopping items, nothing else. It cannot approve, change plans or delete
+  anything, and it never counts as a parent.
+- What `sensor.hubbub_today` contains is visible to everyone with access to
+  Home Assistant, as any entity is. It holds today's overview only.
+
+The other attributes of `sensor.hubbub_today` are handy in templates:
+`day` (the date as text), `events` (time and title), `birthdays`,
+`open_tasks` and `shopping_items` (counts).
+
+## Troubleshooting
+
+- **Nothing but "Hubbub" on the screen:** the display has no data yet. Check
+  that the device is added in Home Assistant and that `sensor.hubbub_today`
+  exists; the device's log says "Unexpected data" if Hubbub and the display
+  package do not fit together (update both).
+- **Taps do nothing:** look at Home Assistant's log for "Ignoring
+  esphome.hubbub": the device is disabled or not an ESPHome device.
+- **Boxes instead of letters:** the font lacks those characters; the examples
+  include Latin letters with accents and umlauts.

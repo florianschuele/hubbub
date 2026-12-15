@@ -1,21 +1,26 @@
-"""Sensors: paired phones, and points and open tasks per member."""
+"""Sensors: paired phones, points and open tasks per member, and today's overview."""
 
 from __future__ import annotations
 
+from datetime import date
 from typing import Any
 
-from homeassistant.components.sensor import SensorEntity, SensorStateClass
+from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, SensorStateClass
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.event import async_track_time_change
+from homeassistant.util import dt as dt_util
 
 from . import HubbubConfigEntry
 from .domain import Change, Household, open_tasks
+from .domain import display as display_format
 from .entity import device_info
 
 # Collections whose changes can move a member's numbers.
 _RELEVANT = {"members", "tasks", "completions", "points"}
+# Collections today's overview does not show.
+_NOT_SHOWN = {"rewards", "redemptions", "weather"}
 
 
 async def async_setup_entry(
@@ -24,8 +29,9 @@ async def async_setup_entry(
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     """Add sensors; member sensors follow the member list."""
-    async_add_entities([PairedDevicesSensor(entry)])
     household = entry.runtime_data.household
+    today = TodaySensor(entry, household)
+    async_add_entities([PairedDevicesSensor(entry), today])
     entities: dict[str, list[MemberSensor]] = {}
 
     @callback
@@ -51,6 +57,8 @@ async def async_setup_entry(
             for sensors in entities.values():
                 for sensor in sensors:
                     sensor.refresh()
+        if not changes or any(c.collection not in _NOT_SHOWN for c in changes):
+            today.refresh()
 
     reconcile([])
     entry.async_on_unload(household.subscribe(reconcile))
@@ -154,4 +162,63 @@ class OpenTasksSensor(MemberSensor):
                 for t in tasks[:20]
             ],
             "overdue": sum(1 for t in tasks if t["due"] is not None and t["due"] < today),
+        }
+
+
+class TodaySensor(SensorEntity):
+    """Today at a glance, for displays and dashboards.
+
+    The state is today's date. ``display`` holds the overview ESP32 displays
+    render (see ``domain/display.py``); the other attributes are a readable
+    summary for templates.
+    """
+
+    _attr_has_entity_name = True
+    _attr_should_poll = False
+    _attr_translation_key = "today"
+    _attr_device_class = SensorDeviceClass.DATE
+    # The overview changes with every checked-off item; keep it out of the history.
+    _unrecorded_attributes = frozenset(
+        {"display", "day", "events", "birthdays", "open_tasks", "shopping_items"}
+    )
+
+    def __init__(self, entry: HubbubConfigEntry, household: Household) -> None:
+        """Bind to the household."""
+        self._household = household
+        self._attr_unique_id = f"{entry.entry_id}_today"
+        self._attr_device_info = device_info(entry)
+        self._overview: dict[str, Any] = {}
+
+    async def async_added_to_hass(self) -> None:
+        """Compute the first overview."""
+        self._overview = self._compute()
+
+    @callback
+    def refresh(self) -> None:
+        """Recompute and write the state if the entity is live."""
+        if self.hass is not None and self.entity_id:
+            self._overview = self._compute()
+            self.async_write_ha_state()
+
+    def _compute(self) -> dict[str, Any]:
+        return display_format.overview(self._household, dt_util.now(), self.hass.config.language)
+
+    @property
+    def native_value(self) -> date | None:
+        """Today in the household's time zone."""
+        return date.fromisoformat(self._overview["date"]) if self._overview else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """A readable summary, and the overview for displays."""
+        overview = self._overview
+        if not overview:
+            return {}
+        return {
+            "day": overview["day"],
+            "events": [{"time": e["t"], "title": e["s"]} for e in overview["e"]],
+            "birthdays": overview["b"],
+            "open_tasks": len(overview["t"]),
+            "shopping_items": sum(len(s["i"]) for s in overview["sl"]),
+            "display": display_format.encode(overview),
         }
