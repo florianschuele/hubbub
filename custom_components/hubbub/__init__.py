@@ -13,6 +13,7 @@ from homeassistant.components.http import StaticPathConfig
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EVENT_CORE_CONFIG_UPDATE, Platform
 from homeassistant.core import Event, HomeAssistant, callback
+from homeassistant.exceptions import ConfigEntryError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.event import async_track_time_interval
@@ -39,6 +40,7 @@ from .const import (
 )
 from .displays import Displays
 from .domain import SYSTEM, Change, Household, new_ulid
+from .domain.migrations import NewerDataError
 from .events import async_setup_events
 from .external import ExternalMirror
 from .notifier import Notifier
@@ -89,7 +91,15 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 async def async_setup_entry(hass: HomeAssistant, entry: HubbubConfigEntry) -> bool:
     """Load the household and start serving it."""
     storage = HouseholdStorage(hass, entry.entry_id)
-    household = Household(await storage.async_load(), tz=ZoneInfo(hass.config.time_zone))
+    try:
+        household = Household(await storage.async_load(), tz=ZoneInfo(hass.config.time_zone))
+    except NewerDataError as err:
+        # Nothing is saved: the newer version's data stays as it was.
+        raise ConfigEntryError(
+            translation_domain=DOMAIN,
+            translation_key="newer_data",
+            translation_placeholders={"found": str(err.version)},
+        ) from err
     storage.attach(household)
     remote = await async_setup_remote_access(
         hass, entry.entry_id, household, entry.data[CONF_HOUSEHOLD_NAME]

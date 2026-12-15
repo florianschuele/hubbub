@@ -10,8 +10,9 @@ from collections.abc import Callable
 from typing import Any
 
 from ..domain import Change, Household, Principal, RequestError, Role
+from ..domain.schema import FEATURES
 
-CAPABILITIES = ["members", "shopping", "tasks", "points", "calendar", "push"]
+CAPABILITIES = [*FEATURES, "push"]
 
 EventSink = Callable[[str, dict[str, Any]], None]
 

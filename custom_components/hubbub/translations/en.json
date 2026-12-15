@@ -99,6 +99,9 @@
     },
     "unknown_shopping_lists": {
       "message": "No shopping list called \"{value}\"."
+    },
+    "newer_data": {
+      "message": "This household was saved by a newer version of Hubbub (data format {found}). Update Hubbub again; nothing was changed."
     }
   },
   "services": {

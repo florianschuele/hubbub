@@ -87,8 +87,27 @@ prediction with the server's records.
 // response
 {"results": [{"id": "...", "status": "applied"}],
  "changes": [{"collection": "shopping_items", "record": {"id": "...", "seq": 42, ...}}],
- "full": false, "cursor": 42, "capabilities": ["members", "shopping"]}
+ "full": false, "cursor": 42, "capabilities": ["completions", "events", "meals", ...]}
 ```
+
+`capabilities` names the features the server offers: `members`, `shopping`,
+`tasks`, `points`, `calendar`, `meals` (from 1.0), `pinboard` (from 1.0), and
+`push` through the gateway.
+
+## Versions
+
+Phones get the app from the central origin, which serves every household,
+whatever version of Hubbub runs at home. App and server are therefore
+updated independently, and the protocol is forward-compatible both ways:
+
+- The server ignores request fields it does not know.
+- The app ignores changes for collections it does not know, and offers only
+  what the server's `capabilities` include (the Meals tab needs `meals`, the
+  pinboard `pinboard`). The app remembers them for starts without a network.
+- An operation on a collection the server does not know is rejected
+  (`unknown_collection`) and reported like any other rejection.
+- New fields in records are added, never renamed; a record from an older
+  version simply lacks them (see `domain/migrations.py` for stored data).
 
 A request may say `"pull": false`: the operations are applied and the
 response holds only `results`, no changes and no cursor. Phones use this for

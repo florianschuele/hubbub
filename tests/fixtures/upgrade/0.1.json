@@ -1,0 +1,330 @@
+{
+ "entry": {
+  "data": {
+   "bootstrapped": true,
+   "first_member": "Anna",
+   "household_name": "The Millers"
+  },
+  "options": {},
+  "version": 1
+ },
+ "expected": {
+  "balances": {},
+  "records": {
+   "members": {
+    "01M9XRJA22CMTQWY5ZDT6BGYNJ": {
+     "avatar": null,
+     "birthday": null,
+     "color": "#3f88c5",
+     "created_at": "2026-12-15T21:08:36.034Z",
+     "deleted": false,
+     "ha_user_id": null,
+     "id": "01M9XRJA22CMTQWY5ZDT6BGYNJ",
+     "kind": "adult",
+     "name": "Anna",
+     "person_entity_id": null,
+     "pin_hash": null,
+     "seq": 1,
+     "updated_at": "2026-12-15T21:08:36.034Z"
+    },
+    "01M9XRJA3F98TRGX6D58MFHPF5": {
+     "avatar": null,
+     "birthday": "1988-03-14",
+     "color": "#e94f37",
+     "created_at": "2026-12-15T21:08:36.080Z",
+     "deleted": false,
+     "ha_user_id": null,
+     "id": "01M9XRJA3F98TRGX6D58MFHPF5",
+     "kind": "adult",
+     "name": "Tom",
+     "person_entity_id": null,
+     "pin_hash": null,
+     "seq": 2,
+     "updated_at": "2026-12-15T21:08:36.080Z"
+    },
+    "01M9XRJA3G7KWN2KSTC9ZTC2WD": {
+     "avatar": null,
+     "birthday": "2016-07-01",
+     "color": null,
+     "created_at": "2026-12-15T21:08:36.080Z",
+     "deleted": false,
+     "ha_user_id": null,
+     "id": "01M9XRJA3G7KWN2KSTC9ZTC2WD",
+     "kind": "child",
+     "name": "Mia",
+     "person_entity_id": null,
+     "pin_hash": null,
+     "seq": 3,
+     "updated_at": "2026-12-15T21:08:36.080Z"
+    },
+    "01M9XRJA3GV8FB53DHZF18QTZM": {
+     "created_at": "2026-12-15T21:08:36.080Z",
+     "deleted": true,
+     "id": "01M9XRJA3GV8FB53DHZF18QTZM",
+     "seq": 11,
+     "updated_at": "2026-12-15T21:08:36.084Z"
+    }
+   },
+   "shopping_items": {
+    "01M9XRJA3GDRDY3YWNP3Z678F9": {
+     "added_by": null,
+     "category": null,
+     "checked": null,
+     "created_at": "2026-12-15T21:08:36.080Z",
+     "deleted": false,
+     "id": "01M9XRJA3GDRDY3YWNP3Z678F9",
+     "list_id": "01M9XRJA3GTH62M5TVHC35RSS8",
+     "name": "Milk",
+     "note": null,
+     "position": null,
+     "quantity": 2,
+     "seq": 7,
+     "unit": "l",
+     "updated_at": "2026-12-15T21:08:36.080Z"
+    },
+    "01M9XRJA3GRWT57XCVJ0QYTVSD": {
+     "added_by": null,
+     "category": null,
+     "checked": true,
+     "created_at": "2026-12-15T21:08:36.080Z",
+     "deleted": false,
+     "id": "01M9XRJA3GRWT57XCVJ0QYTVSD",
+     "list_id": "01M9XRJA3GTH62M5TVHC35RSS8",
+     "name": "Bread",
+     "note": null,
+     "position": null,
+     "quantity": null,
+     "seq": 9,
+     "unit": null,
+     "updated_at": "2026-12-15T21:08:36.080Z"
+    },
+    "01M9XRJA3GVS8KEES1EAC5HXDE": {
+     "created_at": "2026-12-15T21:08:36.080Z",
+     "deleted": true,
+     "id": "01M9XRJA3GVS8KEES1EAC5HXDE",
+     "seq": 12,
+     "updated_at": "2026-12-15T21:08:36.084Z"
+    },
+    "01M9XRJA3GWFQ3A5V4G758PQPW": {
+     "added_by": null,
+     "category": null,
+     "checked": null,
+     "created_at": "2026-12-15T21:08:36.080Z",
+     "deleted": false,
+     "id": "01M9XRJA3GWFQ3A5V4G758PQPW",
+     "list_id": "01M9XRJA3GTH62M5TVHC35RSS8",
+     "name": "Äpfel & Eier",
+     "note": null,
+     "position": 2,
+     "quantity": null,
+     "seq": 8,
+     "unit": null,
+     "updated_at": "2026-12-15T21:08:36.080Z"
+    }
+   },
+   "shopping_lists": {
+    "01M9XRJA3G1JHZ95WSMNCAHW1F": {
+     "created_at": "2026-12-15T21:08:36.080Z",
+     "deleted": false,
+     "icon": null,
+     "id": "01M9XRJA3G1JHZ95WSMNCAHW1F",
+     "name": "Drugstore",
+     "position": 2,
+     "seq": 6,
+     "updated_at": "2026-12-15T21:08:36.080Z"
+    },
+    "01M9XRJA3GTH62M5TVHC35RSS8": {
+     "created_at": "2026-12-15T21:08:36.080Z",
+     "deleted": false,
+     "icon": null,
+     "id": "01M9XRJA3GTH62M5TVHC35RSS8",
+     "name": "Groceries",
+     "position": 1,
+     "seq": 5,
+     "updated_at": "2026-12-15T21:08:36.080Z"
+    }
+   }
+  }
+ },
+ "features": [
+  "members",
+  "shopping",
+  "tombstones"
+ ],
+ "pin": null,
+ "stores": {
+  "hubbub.01JUPGRADE0000000000000000.members": {
+   "data": {
+    "01M9XRJA22CMTQWY5ZDT6BGYNJ": {
+     "avatar": null,
+     "birthday": null,
+     "color": "#3f88c5",
+     "created_at": "2026-12-15T21:08:36.034Z",
+     "deleted": false,
+     "ha_user_id": null,
+     "id": "01M9XRJA22CMTQWY5ZDT6BGYNJ",
+     "kind": "adult",
+     "name": "Anna",
+     "person_entity_id": null,
+     "pin_hash": null,
+     "seq": 1,
+     "updated_at": "2026-12-15T21:08:36.034Z"
+    },
+    "01M9XRJA3F98TRGX6D58MFHPF5": {
+     "avatar": null,
+     "birthday": "1988-03-14",
+     "color": "#e94f37",
+     "created_at": "2026-12-15T21:08:36.080Z",
+     "deleted": false,
+     "ha_user_id": null,
+     "id": "01M9XRJA3F98TRGX6D58MFHPF5",
+     "kind": "adult",
+     "name": "Tom",
+     "person_entity_id": null,
+     "pin_hash": null,
+     "seq": 2,
+     "updated_at": "2026-12-15T21:08:36.080Z"
+    },
+    "01M9XRJA3G7KWN2KSTC9ZTC2WD": {
+     "avatar": null,
+     "birthday": "2016-07-01",
+     "color": null,
+     "created_at": "2026-12-15T21:08:36.080Z",
+     "deleted": false,
+     "ha_user_id": null,
+     "id": "01M9XRJA3G7KWN2KSTC9ZTC2WD",
+     "kind": "child",
+     "name": "Mia",
+     "person_entity_id": null,
+     "pin_hash": null,
+     "seq": 3,
+     "updated_at": "2026-12-15T21:08:36.080Z"
+    },
+    "01M9XRJA3GV8FB53DHZF18QTZM": {
+     "created_at": "2026-12-15T21:08:36.080Z",
+     "deleted": true,
+     "id": "01M9XRJA3GV8FB53DHZF18QTZM",
+     "seq": 11,
+     "updated_at": "2026-12-15T21:08:36.084Z"
+    }
+   },
+   "key": "hubbub.01JUPGRADE0000000000000000.members",
+   "minor_version": 1,
+   "version": 1
+  },
+  "hubbub.01JUPGRADE0000000000000000.meta": {
+   "data": {
+    "purged_seq": 0,
+    "seen_ops": {
+     "01M9XRJA22N3TRT8S8SRFEAFXE": "2026-12-15T21:08:36.034Z",
+     "01M9XRJA3G0BV5MAB7EGCGARN1": "2026-12-15T21:08:36.080Z",
+     "01M9XRJA3G2C3REEW9M2S0XCGG": "2026-12-15T21:08:36.080Z",
+     "01M9XRJA3G3EBJ5ZA1GSGWKQQD": "2026-12-15T21:08:36.080Z",
+     "01M9XRJA3GD9TS0VMX8KD1DWGM": "2026-12-15T21:08:36.080Z",
+     "01M9XRJA3GN4FVC286EG42NWP7": "2026-12-15T21:08:36.080Z",
+     "01M9XRJA3GNMDHVHD4Y3PM7H2G": "2026-12-15T21:08:36.080Z",
+     "01M9XRJA3GP70JWD25CX595JYX": "2026-12-15T21:08:36.080Z",
+     "01M9XRJA3GWJSMP367QX99H6GR": "2026-12-15T21:08:36.080Z",
+     "01M9XRJA3GZ1PVVW1HEMTKKWQ8": "2026-12-15T21:08:36.080Z",
+     "01M9XRJA3MF3CW1E898AXGB4Z1": "2026-12-15T21:08:36.084Z",
+     "01M9XRJA3MX3042RXS8AV5HHNN": "2026-12-15T21:08:36.084Z"
+    },
+    "seq": 12,
+    "version": 1
+   },
+   "key": "hubbub.01JUPGRADE0000000000000000.meta",
+   "minor_version": 1,
+   "version": 1
+  },
+  "hubbub.01JUPGRADE0000000000000000.shopping_items": {
+   "data": {
+    "01M9XRJA3GDRDY3YWNP3Z678F9": {
+     "added_by": null,
+     "category": null,
+     "checked": null,
+     "created_at": "2026-12-15T21:08:36.080Z",
+     "deleted": false,
+     "id": "01M9XRJA3GDRDY3YWNP3Z678F9",
+     "list_id": "01M9XRJA3GTH62M5TVHC35RSS8",
+     "name": "Milk",
+     "note": null,
+     "position": null,
+     "quantity": 2,
+     "seq": 7,
+     "unit": "l",
+     "updated_at": "2026-12-15T21:08:36.080Z"
+    },
+    "01M9XRJA3GRWT57XCVJ0QYTVSD": {
+     "added_by": null,
+     "category": null,
+     "checked": true,
+     "created_at": "2026-12-15T21:08:36.080Z",
+     "deleted": false,
+     "id": "01M9XRJA3GRWT57XCVJ0QYTVSD",
+     "list_id": "01M9XRJA3GTH62M5TVHC35RSS8",
+     "name": "Bread",
+     "note": null,
+     "position": null,
+     "quantity": null,
+     "seq": 9,
+     "unit": null,
+     "updated_at": "2026-12-15T21:08:36.080Z"
+    },
+    "01M9XRJA3GVS8KEES1EAC5HXDE": {
+     "created_at": "2026-12-15T21:08:36.080Z",
+     "deleted": true,
+     "id": "01M9XRJA3GVS8KEES1EAC5HXDE",
+     "seq": 12,
+     "updated_at": "2026-12-15T21:08:36.084Z"
+    },
+    "01M9XRJA3GWFQ3A5V4G758PQPW": {
+     "added_by": null,
+     "category": null,
+     "checked": null,
+     "created_at": "2026-12-15T21:08:36.080Z",
+     "deleted": false,
+     "id": "01M9XRJA3GWFQ3A5V4G758PQPW",
+     "list_id": "01M9XRJA3GTH62M5TVHC35RSS8",
+     "name": "Äpfel & Eier",
+     "note": null,
+     "position": 2,
+     "quantity": null,
+     "seq": 8,
+     "unit": null,
+     "updated_at": "2026-12-15T21:08:36.080Z"
+    }
+   },
+   "key": "hubbub.01JUPGRADE0000000000000000.shopping_items",
+   "minor_version": 1,
+   "version": 1
+  },
+  "hubbub.01JUPGRADE0000000000000000.shopping_lists": {
+   "data": {
+    "01M9XRJA3G1JHZ95WSMNCAHW1F": {
+     "created_at": "2026-12-15T21:08:36.080Z",
+     "deleted": false,
+     "icon": null,
+     "id": "01M9XRJA3G1JHZ95WSMNCAHW1F",
+     "name": "Drugstore",
+     "position": 2,
+     "seq": 6,
+     "updated_at": "2026-12-15T21:08:36.080Z"
+    },
+    "01M9XRJA3GTH62M5TVHC35RSS8": {
+     "created_at": "2026-12-15T21:08:36.080Z",
+     "deleted": false,
+     "icon": null,
+     "id": "01M9XRJA3GTH62M5TVHC35RSS8",
+     "name": "Groceries",
+     "position": 1,
+     "seq": 5,
+     "updated_at": "2026-12-15T21:08:36.080Z"
+    }
+   },
+   "key": "hubbub.01JUPGRADE0000000000000000.shopping_lists",
+   "minor_version": 1,
+   "version": 1
+  }
+ },
+ "test_only_device_key": null
+}

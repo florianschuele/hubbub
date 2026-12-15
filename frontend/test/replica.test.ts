@@ -43,6 +43,38 @@ describe("Replica", () => {
   });
 });
 
+describe("Replica across versions", () => {
+  const response = (extra: object) => ({ results: [], full: false, cursor: 5, ...extra });
+
+  it("ignores collections a newer server has and it does not know", async () => {
+    const r = new Replica();
+    await r.applyResponse([], {
+      ...response({}),
+      changes: [
+        { collection: "gadgets", record: { id: "g1", seq: 4 } },
+        { collection: "members", record: { id: "m1", seq: 5, name: "Anna", deleted: false } },
+      ],
+    } as never);
+    expect(r.list("members").map((m) => m.name)).toEqual(["Anna"]);
+    expect(r.cursor).toBe(5);
+  });
+
+  it("offers what the server stores, and remembers it", async () => {
+    const persistence = memoryPersistence();
+    const r = new Replica(persistence);
+    expect(r.supports("meals")).toBe(true); // not told yet: assume everything
+    await r.applyResponse([], { ...response({ capabilities: ["members", "pinboard"] }), changes: [] });
+    expect(r.supports("meals")).toBe(false);
+    expect(r.supports("pinboard")).toBe(true);
+    const restarted = new Replica(persistence);
+    await restarted.load();
+    expect(restarted.supports("meals")).toBe(false);
+    // a response without capabilities (pull: false) changes nothing
+    await restarted.applyResponse([], { ...response({}), changes: [] });
+    expect(restarted.supports("meals")).toBe(false);
+  });
+});
+
 describe("SyncEngine", () => {
   it("syncs two clients live", async () => {
     const server = new FakeServer();

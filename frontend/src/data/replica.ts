@@ -43,6 +43,8 @@ export interface ReplicaState {
   cursor: number | null;
   base: Tables;
   outbox: Op[];
+  /** the features the server offers, from its last sync response */
+  capabilities?: string[] | null;
 }
 
 /** Where a replica keeps its state between app starts. */
@@ -77,8 +79,11 @@ export interface RejectedOp {
   error: string;
 }
 
+const known = new Set<string>(COLLECTIONS);
+
 export class Replica extends EventTarget {
   cursor: number | null = null;
+  private capabilities: string[] | null = null;
   private base: Tables = emptyTables();
   private outbox: Op[] = [];
   private view: Tables = emptyTables();
@@ -93,6 +98,7 @@ export class Replica extends EventTarget {
       this.cursor = state.cursor;
       this.base = { ...emptyTables(), ...state.base };
       this.outbox = state.outbox;
+      this.capabilities = state.capabilities ?? null;
     }
     this.rebuild();
   }
@@ -106,6 +112,11 @@ export class Replica extends EventTarget {
 
   list<C extends CollectionName>(collection: C): RecordTypes[C][] {
     return Object.values(this.view[collection]).filter((r) => !r.deleted) as RecordTypes[C][];
+  }
+
+  /** Whether the server offers a feature ("meals", "pinboard", …); assumed until it says. */
+  supports(feature: string): boolean {
+    return this.capabilities === null || this.capabilities.includes(feature);
   }
 
   get pending(): number {
@@ -154,8 +165,11 @@ export class Replica extends EventTarget {
 
     if (response.full) this.base = emptyTables();
     for (const change of response.changes) {
+      // a newer server may have collections this app does not know yet
+      if (!known.has(change.collection)) continue;
       this.base[change.collection][change.record.id] = change.record;
     }
+    if (Array.isArray(response.capabilities)) this.capabilities = response.capabilities;
     if (response.full) {
       // a full resync carries no tombstones; drop records the server no longer has
       for (const collection of COLLECTIONS) {
@@ -175,7 +189,12 @@ export class Replica extends EventTarget {
   // ------------------------------------------------------------ internal
 
   private async persist(): Promise<void> {
-    await this.persistence.save({ cursor: this.cursor, base: this.base, outbox: this.outbox });
+    await this.persistence.save({
+      cursor: this.cursor,
+      base: this.base,
+      outbox: this.outbox,
+      capabilities: this.capabilities,
+    });
   }
 
   /** view = base + pending operations, applied with the server's rules. */

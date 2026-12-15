@@ -1,0 +1,975 @@
+{
+ "entry": {
+  "data": {
+   "bootstrapped": true,
+   "first_member": "Anna",
+   "household_name": "The Millers"
+  },
+  "options": {},
+  "version": 1
+ },
+ "expected": {
+  "balances": {
+   "01M9XRJQHWBBS0KS7BW157SB4M": 0,
+   "01M9XRJQNJ47GGTKDTCGQWH3MZ": 15,
+   "01M9XRJQNJ97HYX0MR16SGDVBE": 5
+  },
+  "records": {
+   "completions": {
+    "01M9XRJQPP9Z42ECCEFJSNDCWB": {
+     "created_at": "2026-12-15T21:08:50.006Z",
+     "decided_by": null,
+     "deleted": false,
+     "due": "2026-12-15",
+     "id": "01M9XRJQPP9Z42ECCEFJSNDCWB",
+     "member_id": "01M9XRJQNJ97HYX0MR16SGDVBE",
+     "points": 5,
+     "seq": 18,
+     "status": "approved",
+     "task_id": "01M9XRJQPNB5VJKPZ98471Q472",
+     "updated_at": "2026-12-15T21:08:50.006Z"
+    },
+    "01M9XRJQPQG062D9WEZSG769P0": {
+     "created_at": "2026-12-15T21:08:50.007Z",
+     "decided_by": null,
+     "deleted": false,
+     "due": "2026-12-15",
+     "id": "01M9XRJQPQG062D9WEZSG769P0",
+     "member_id": "01M9XRJQNJ47GGTKDTCGQWH3MZ",
+     "points": 10,
+     "seq": 21,
+     "status": "pending",
+     "task_id": "01M9XRJQPNJ678G36RGCEV8DF6",
+     "updated_at": "2026-12-15T21:08:50.007Z"
+    }
+   },
+   "events": {
+    "01M9XRJQPR6T0NP15TF2QJATFQ": {
+     "category": null,
+     "color": null,
+     "created_at": "2026-12-15T21:08:50.009Z",
+     "created_by": null,
+     "deleted": false,
+     "description": null,
+     "end": "2026-12-31",
+     "exdates": null,
+     "id": "01M9XRJQPR6T0NP15TF2QJATFQ",
+     "location": null,
+     "participants": [
+      "01M9XRJQHWBBS0KS7BW157SB4M",
+      "01M9XRJQNJ97HYX0MR16SGDVBE",
+      "01M9XRJQNJ47GGTKDTCGQWH3MZ"
+     ],
+     "recurrence_id": null,
+     "recurrence_of": null,
+     "reminders": null,
+     "rrule": null,
+     "seq": 31,
+     "start": "2026-12-27",
+     "summary": "Trip to the sea",
+     "tz": null,
+     "updated_at": "2026-12-15T21:08:50.009Z"
+    },
+    "01M9XRJQPR95NH7Z5C15WQ5Q9E": {
+     "category": null,
+     "color": "#8e5ea2",
+     "created_at": "2026-12-15T21:08:50.009Z",
+     "created_by": null,
+     "deleted": false,
+     "description": null,
+     "end": "2026-12-16T09:30:00",
+     "exdates": null,
+     "id": "01M9XRJQPR95NH7Z5C15WQ5Q9E",
+     "location": null,
+     "participants": null,
+     "recurrence_id": null,
+     "recurrence_of": null,
+     "reminders": null,
+     "rrule": null,
+     "seq": 32,
+     "start": "2026-12-16T09:00:00",
+     "summary": "Dentist",
+     "tz": "Europe/Berlin",
+     "updated_at": "2026-12-15T21:08:50.009Z"
+    },
+    "01M9XRJQPRQTZ8BV0S95YX030A": {
+     "category": null,
+     "color": null,
+     "created_at": "2026-12-15T21:08:50.009Z",
+     "created_by": null,
+     "deleted": false,
+     "description": null,
+     "end": "2026-12-01T17:30:00",
+     "exdates": [
+      "2026-12-22T16:30:00"
+     ],
+     "id": "01M9XRJQPRQTZ8BV0S95YX030A",
+     "location": "Pool",
+     "participants": [
+      "01M9XRJQNJ47GGTKDTCGQWH3MZ"
+     ],
+     "recurrence_id": null,
+     "recurrence_of": null,
+     "reminders": [
+      30
+     ],
+     "rrule": "FREQ=WEEKLY",
+     "seq": 30,
+     "start": "2026-12-01T16:30:00",
+     "summary": "Swimming",
+     "tz": "Europe/Berlin",
+     "updated_at": "2026-12-15T21:08:50.009Z"
+    }
+   },
+   "external_calendars": {},
+   "external_events": {},
+   "members": {
+    "01M9XRJQHWBBS0KS7BW157SB4M": {
+     "avatar": null,
+     "birthday": null,
+     "color": "#3f88c5",
+     "created_at": "2026-12-15T21:08:49.853Z",
+     "deleted": false,
+     "ha_user_id": null,
+     "has_pin": true,
+     "id": "01M9XRJQHWBBS0KS7BW157SB4M",
+     "kind": "adult",
+     "name": "Anna",
+     "person_entity_id": null,
+     "pin_hash": "pbkdf2_sha256$60000$e2765f709135ac7436a503acc6136018$a9322dcd3772df334768d6f226ae70971999ad634b246cc9b790229d0289dadc",
+     "seq": 13,
+     "updated_at": "2026-12-15T21:08:50.003Z"
+    },
+    "01M9XRJQNJ1M6Y6KRMBJ00ZBJ9": {
+     "created_at": "2026-12-15T21:08:49.970Z",
+     "deleted": true,
+     "id": "01M9XRJQNJ1M6Y6KRMBJ00ZBJ9",
+     "seq": 11,
+     "updated_at": "2026-12-15T21:08:49.983Z"
+    },
+    "01M9XRJQNJ47GGTKDTCGQWH3MZ": {
+     "avatar": null,
+     "birthday": "2016-07-01",
+     "color": null,
+     "created_at": "2026-12-15T21:08:49.970Z",
+     "deleted": false,
+     "ha_user_id": null,
+     "has_pin": null,
+     "id": "01M9XRJQNJ47GGTKDTCGQWH3MZ",
+     "kind": "child",
+     "name": "Mia",
+     "person_entity_id": null,
+     "pin_hash": null,
+     "seq": 3,
+     "updated_at": "2026-12-15T21:08:49.970Z"
+    },
+    "01M9XRJQNJ97HYX0MR16SGDVBE": {
+     "avatar": null,
+     "birthday": "1988-03-14",
+     "color": "#e94f37",
+     "created_at": "2026-12-15T21:08:49.970Z",
+     "deleted": false,
+     "ha_user_id": null,
+     "has_pin": null,
+     "id": "01M9XRJQNJ97HYX0MR16SGDVBE",
+     "kind": "adult",
+     "name": "Tom",
+     "person_entity_id": null,
+     "pin_hash": null,
+     "seq": 2,
+     "updated_at": "2026-12-15T21:08:49.970Z"
+    }
+   },
+   "points": {
+    "01M9XRJQPPTB5KG7ZPQSHKYHVA": {
+     "by": null,
+     "created_at": "2026-12-15T21:08:50.006Z",
+     "deleted": false,
+     "delta": 5,
+     "id": "01M9XRJQPPTB5KG7ZPQSHKYHVA",
+     "member_id": "01M9XRJQNJ97HYX0MR16SGDVBE",
+     "note": null,
+     "reason": "task",
+     "ref_id": "01M9XRJQPP9Z42ECCEFJSNDCWB",
+     "seq": 20,
+     "updated_at": "2026-12-15T21:08:50.006Z"
+    },
+    "01M9XRJQPQ1ZS5QJKB072B0P81": {
+     "by": null,
+     "created_at": "2026-12-15T21:08:50.007Z",
+     "deleted": false,
+     "delta": 25,
+     "id": "01M9XRJQPQ1ZS5QJKB072B0P81",
+     "member_id": "01M9XRJQNJ47GGTKDTCGQWH3MZ",
+     "note": "Helped with the groceries",
+     "reason": "adjustment",
+     "ref_id": null,
+     "seq": 23,
+     "updated_at": "2026-12-15T21:08:50.007Z"
+    },
+    "01M9XRJQPRAB8KM12QA9PKPCQW": {
+     "by": "01M9XRJQHWBBS0KS7BW157SB4M",
+     "created_at": "2026-12-15T21:08:50.008Z",
+     "deleted": false,
+     "delta": -10,
+     "id": "01M9XRJQPRAB8KM12QA9PKPCQW",
+     "member_id": "01M9XRJQNJ47GGTKDTCGQWH3MZ",
+     "note": null,
+     "reason": "reward",
+     "ref_id": "01M9XRJQPRYZMDWPTAC2CB4N2S",
+     "seq": 28,
+     "updated_at": "2026-12-15T21:08:50.008Z"
+    }
+   },
+   "redemptions": {
+    "01M9XRJQPRXK60PK2M6GH9P8B8": {
+     "cost": 10,
+     "created_at": "2026-12-15T21:08:50.008Z",
+     "decided_by": null,
+     "deleted": false,
+     "id": "01M9XRJQPRXK60PK2M6GH9P8B8",
+     "member_id": "01M9XRJQNJ47GGTKDTCGQWH3MZ",
+     "reward_id": "01M9XRJQPQH2CN09NK5ZD1KH8S",
+     "seq": 29,
+     "status": "requested",
+     "updated_at": "2026-12-15T21:08:50.008Z"
+    },
+    "01M9XRJQPRYZMDWPTAC2CB4N2S": {
+     "cost": 10,
+     "created_at": "2026-12-15T21:08:50.008Z",
+     "decided_by": "01M9XRJQHWBBS0KS7BW157SB4M",
+     "deleted": false,
+     "id": "01M9XRJQPRYZMDWPTAC2CB4N2S",
+     "member_id": "01M9XRJQNJ47GGTKDTCGQWH3MZ",
+     "reward_id": "01M9XRJQPQH2CN09NK5ZD1KH8S",
+     "seq": 27,
+     "status": "approved",
+     "updated_at": "2026-12-15T21:08:50.008Z"
+    }
+   },
+   "rewards": {
+    "01M9XRJQPQ3D4NWGTSVFE0DK81": {
+     "active": null,
+     "cost": 30,
+     "created_at": "2026-12-15T21:08:50.007Z",
+     "deleted": false,
+     "icon": null,
+     "id": "01M9XRJQPQ3D4NWGTSVFE0DK81",
+     "position": null,
+     "seq": 25,
+     "title": "Movie night",
+     "updated_at": "2026-12-15T21:08:50.007Z"
+    },
+    "01M9XRJQPQH2CN09NK5ZD1KH8S": {
+     "active": null,
+     "cost": 10,
+     "created_at": "2026-12-15T21:08:50.007Z",
+     "deleted": false,
+     "icon": null,
+     "id": "01M9XRJQPQH2CN09NK5ZD1KH8S",
+     "position": null,
+     "seq": 24,
+     "title": "Ice cream",
+     "updated_at": "2026-12-15T21:08:50.007Z"
+    }
+   },
+   "shopping_items": {
+    "01M9XRJQNW2MAWSA3P9RVM9JDA": {
+     "added_by": null,
+     "category": null,
+     "checked": null,
+     "created_at": "2026-12-15T21:08:49.980Z",
+     "deleted": false,
+     "id": "01M9XRJQNW2MAWSA3P9RVM9JDA",
+     "list_id": "01M9XRJQNWHMD7TBBJJQAPSWVC",
+     "name": "Milk",
+     "note": null,
+     "position": null,
+     "quantity": 2,
+     "seq": 7,
+     "unit": "l",
+     "updated_at": "2026-12-15T21:08:49.980Z"
+    },
+    "01M9XRJQNW9XDD1QWEDP0CQG8E": {
+     "added_by": null,
+     "category": null,
+     "checked": true,
+     "created_at": "2026-12-15T21:08:49.980Z",
+     "deleted": false,
+     "id": "01M9XRJQNW9XDD1QWEDP0CQG8E",
+     "list_id": "01M9XRJQNWHMD7TBBJJQAPSWVC",
+     "name": "Bread",
+     "note": null,
+     "position": null,
+     "quantity": null,
+     "seq": 9,
+     "unit": null,
+     "updated_at": "2026-12-15T21:08:49.980Z"
+    },
+    "01M9XRJQNWA4K576FS1N3VKNPP": {
+     "created_at": "2026-12-15T21:08:49.980Z",
+     "deleted": true,
+     "id": "01M9XRJQNWA4K576FS1N3VKNPP",
+     "seq": 12,
+     "updated_at": "2026-12-15T21:08:49.983Z"
+    },
+    "01M9XRJQNWW1FT2FEXYD6R6CBW": {
+     "added_by": null,
+     "category": null,
+     "checked": null,
+     "created_at": "2026-12-15T21:08:49.980Z",
+     "deleted": false,
+     "id": "01M9XRJQNWW1FT2FEXYD6R6CBW",
+     "list_id": "01M9XRJQNWHMD7TBBJJQAPSWVC",
+     "name": "Äpfel & Eier",
+     "note": null,
+     "position": 2,
+     "quantity": null,
+     "seq": 8,
+     "unit": null,
+     "updated_at": "2026-12-15T21:08:49.980Z"
+    }
+   },
+   "shopping_lists": {
+    "01M9XRJQNWHMD7TBBJJQAPSWVC": {
+     "created_at": "2026-12-15T21:08:49.980Z",
+     "deleted": false,
+     "icon": null,
+     "id": "01M9XRJQNWHMD7TBBJJQAPSWVC",
+     "name": "Groceries",
+     "position": 1,
+     "seq": 5,
+     "updated_at": "2026-12-15T21:08:49.980Z"
+    },
+    "01M9XRJQNWX0W9EB9G2HA58PWM": {
+     "created_at": "2026-12-15T21:08:49.980Z",
+     "deleted": false,
+     "icon": null,
+     "id": "01M9XRJQNWX0W9EB9G2HA58PWM",
+     "name": "Drugstore",
+     "position": 2,
+     "seq": 6,
+     "updated_at": "2026-12-15T21:08:49.980Z"
+    }
+   },
+   "tasks": {
+    "01M9XRJQPNB5VJKPZ98471Q472": {
+     "assignees": [
+      "01M9XRJQNJ97HYX0MR16SGDVBE",
+      "01M9XRJQNJ47GGTKDTCGQWH3MZ"
+     ],
+     "assignment": "rotating",
+     "created_at": "2026-12-15T21:08:50.005Z",
+     "created_by": null,
+     "current_assignee": "01M9XRJQNJ47GGTKDTCGQWH3MZ",
+     "deleted": false,
+     "done": null,
+     "due": "2026-12-22",
+     "icon": null,
+     "id": "01M9XRJQPNB5VJKPZ98471Q472",
+     "needs_approval": null,
+     "notes": null,
+     "points": 5,
+     "position": null,
+     "repeat": "FREQ=WEEKLY;BYDAY=TU",
+     "seq": 19,
+     "title": "Take out the trash",
+     "updated_at": "2026-12-15T21:08:50.006Z"
+    },
+    "01M9XRJQPNJ678G36RGCEV8DF6": {
+     "assignees": [
+      "01M9XRJQNJ47GGTKDTCGQWH3MZ"
+     ],
+     "assignment": null,
+     "created_at": "2026-12-15T21:08:50.005Z",
+     "created_by": null,
+     "current_assignee": null,
+     "deleted": false,
+     "done": true,
+     "due": "2026-12-15",
+     "icon": null,
+     "id": "01M9XRJQPNJ678G36RGCEV8DF6",
+     "needs_approval": true,
+     "notes": null,
+     "points": 10,
+     "position": null,
+     "repeat": null,
+     "seq": 22,
+     "title": "Tidy your room",
+     "updated_at": "2026-12-15T21:08:50.007Z"
+    },
+    "01M9XRJQPNYVG6QM6PAWME7AQH": {
+     "assignees": [
+      "01M9XRJQHWBBS0KS7BW157SB4M"
+     ],
+     "assignment": "fixed",
+     "created_at": "2026-12-15T21:08:50.005Z",
+     "created_by": null,
+     "current_assignee": null,
+     "deleted": false,
+     "done": null,
+     "due": null,
+     "icon": null,
+     "id": "01M9XRJQPNYVG6QM6PAWME7AQH",
+     "needs_approval": null,
+     "notes": null,
+     "points": null,
+     "position": null,
+     "repeat": null,
+     "seq": 17,
+     "title": "Call the plumber",
+     "updated_at": "2026-12-15T21:08:50.005Z"
+    }
+   },
+   "weather": {}
+  }
+ },
+ "features": [
+  "members",
+  "shopping",
+  "tombstones",
+  "pin",
+  "tasks",
+  "points",
+  "rewards",
+  "events",
+  "phone"
+ ],
+ "pin": "2468",
+ "stores": {
+  "hubbub.01JUPGRADE0000000000000000.completions": {
+   "data": {
+    "01M9XRJQPP9Z42ECCEFJSNDCWB": {
+     "created_at": "2026-12-15T21:08:50.006Z",
+     "decided_by": null,
+     "deleted": false,
+     "due": "2026-12-15",
+     "id": "01M9XRJQPP9Z42ECCEFJSNDCWB",
+     "member_id": "01M9XRJQNJ97HYX0MR16SGDVBE",
+     "points": 5,
+     "seq": 18,
+     "status": "approved",
+     "task_id": "01M9XRJQPNB5VJKPZ98471Q472",
+     "updated_at": "2026-12-15T21:08:50.006Z"
+    },
+    "01M9XRJQPQG062D9WEZSG769P0": {
+     "created_at": "2026-12-15T21:08:50.007Z",
+     "decided_by": null,
+     "deleted": false,
+     "due": "2026-12-15",
+     "id": "01M9XRJQPQG062D9WEZSG769P0",
+     "member_id": "01M9XRJQNJ47GGTKDTCGQWH3MZ",
+     "points": 10,
+     "seq": 21,
+     "status": "pending",
+     "task_id": "01M9XRJQPNJ678G36RGCEV8DF6",
+     "updated_at": "2026-12-15T21:08:50.007Z"
+    }
+   },
+   "key": "hubbub.01JUPGRADE0000000000000000.completions",
+   "minor_version": 1,
+   "version": 1
+  },
+  "hubbub.01JUPGRADE0000000000000000.events": {
+   "data": {
+    "01M9XRJQPR6T0NP15TF2QJATFQ": {
+     "category": null,
+     "color": null,
+     "created_at": "2026-12-15T21:08:50.009Z",
+     "created_by": null,
+     "deleted": false,
+     "description": null,
+     "end": "2026-12-31",
+     "exdates": null,
+     "id": "01M9XRJQPR6T0NP15TF2QJATFQ",
+     "location": null,
+     "participants": [
+      "01M9XRJQHWBBS0KS7BW157SB4M",
+      "01M9XRJQNJ97HYX0MR16SGDVBE",
+      "01M9XRJQNJ47GGTKDTCGQWH3MZ"
+     ],
+     "recurrence_id": null,
+     "recurrence_of": null,
+     "reminders": null,
+     "rrule": null,
+     "seq": 31,
+     "start": "2026-12-27",
+     "summary": "Trip to the sea",
+     "tz": null,
+     "updated_at": "2026-12-15T21:08:50.009Z"
+    },
+    "01M9XRJQPR95NH7Z5C15WQ5Q9E": {
+     "category": null,
+     "color": "#8e5ea2",
+     "created_at": "2026-12-15T21:08:50.009Z",
+     "created_by": null,
+     "deleted": false,
+     "description": null,
+     "end": "2026-12-16T09:30:00",
+     "exdates": null,
+     "id": "01M9XRJQPR95NH7Z5C15WQ5Q9E",
+     "location": null,
+     "participants": null,
+     "recurrence_id": null,
+     "recurrence_of": null,
+     "reminders": null,
+     "rrule": null,
+     "seq": 32,
+     "start": "2026-12-16T09:00:00",
+     "summary": "Dentist",
+     "tz": "Europe/Berlin",
+     "updated_at": "2026-12-15T21:08:50.009Z"
+    },
+    "01M9XRJQPRQTZ8BV0S95YX030A": {
+     "category": null,
+     "color": null,
+     "created_at": "2026-12-15T21:08:50.009Z",
+     "created_by": null,
+     "deleted": false,
+     "description": null,
+     "end": "2026-12-01T17:30:00",
+     "exdates": [
+      "2026-12-22T16:30:00"
+     ],
+     "id": "01M9XRJQPRQTZ8BV0S95YX030A",
+     "location": "Pool",
+     "participants": [
+      "01M9XRJQNJ47GGTKDTCGQWH3MZ"
+     ],
+     "recurrence_id": null,
+     "recurrence_of": null,
+     "reminders": [
+      30
+     ],
+     "rrule": "FREQ=WEEKLY",
+     "seq": 30,
+     "start": "2026-12-01T16:30:00",
+     "summary": "Swimming",
+     "tz": "Europe/Berlin",
+     "updated_at": "2026-12-15T21:08:50.009Z"
+    }
+   },
+   "key": "hubbub.01JUPGRADE0000000000000000.events",
+   "minor_version": 1,
+   "version": 1
+  },
+  "hubbub.01JUPGRADE0000000000000000.external_calendars": {
+   "data": {},
+   "key": "hubbub.01JUPGRADE0000000000000000.external_calendars",
+   "minor_version": 1,
+   "version": 1
+  },
+  "hubbub.01JUPGRADE0000000000000000.external_events": {
+   "data": {},
+   "key": "hubbub.01JUPGRADE0000000000000000.external_events",
+   "minor_version": 1,
+   "version": 1
+  },
+  "hubbub.01JUPGRADE0000000000000000.gateway": {
+   "data": {
+    "audit": [],
+    "devices": [
+     {
+      "app_origin": "https://hubbub.schuele-embedded.de",
+      "check": null,
+      "confirmed_at": "2026-12-01T10:00:00+00:00",
+      "created_at": "2026-12-01T10:00:00+00:00",
+      "id": "01M9XRJQQ5FCJAZ4BZMY5QQZPW",
+      "last_ip": null,
+      "last_seen": null,
+      "member_id": "01M9XRJQHWBBS0KS7BW157SB4M",
+      "name": "Anna's phone",
+      "public_key": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEVPAvaZG7CvKGx1I2engAFUQAMDTvtPFGAoZ3B6trJonU20hE-dwWissDWVq94b-JcBs2kjnOfEHuDHnv3PH6dw",
+      "status": "active"
+     }
+    ],
+    "settings": {
+     "allow_central_app": true,
+     "enabled": true,
+     "public_url": "https://home.example.org",
+     "serve_local_app": false
+    }
+   },
+   "key": "hubbub.01JUPGRADE0000000000000000.gateway",
+   "minor_version": 1,
+   "version": 1
+  },
+  "hubbub.01JUPGRADE0000000000000000.members": {
+   "data": {
+    "01M9XRJQHWBBS0KS7BW157SB4M": {
+     "avatar": null,
+     "birthday": null,
+     "color": "#3f88c5",
+     "created_at": "2026-12-15T21:08:49.853Z",
+     "deleted": false,
+     "ha_user_id": null,
+     "has_pin": true,
+     "id": "01M9XRJQHWBBS0KS7BW157SB4M",
+     "kind": "adult",
+     "name": "Anna",
+     "person_entity_id": null,
+     "pin_hash": "pbkdf2_sha256$60000$e2765f709135ac7436a503acc6136018$a9322dcd3772df334768d6f226ae70971999ad634b246cc9b790229d0289dadc",
+     "seq": 13,
+     "updated_at": "2026-12-15T21:08:50.003Z"
+    },
+    "01M9XRJQNJ1M6Y6KRMBJ00ZBJ9": {
+     "created_at": "2026-12-15T21:08:49.970Z",
+     "deleted": true,
+     "id": "01M9XRJQNJ1M6Y6KRMBJ00ZBJ9",
+     "seq": 11,
+     "updated_at": "2026-12-15T21:08:49.983Z"
+    },
+    "01M9XRJQNJ47GGTKDTCGQWH3MZ": {
+     "avatar": null,
+     "birthday": "2016-07-01",
+     "color": null,
+     "created_at": "2026-12-15T21:08:49.970Z",
+     "deleted": false,
+     "ha_user_id": null,
+     "has_pin": null,
+     "id": "01M9XRJQNJ47GGTKDTCGQWH3MZ",
+     "kind": "child",
+     "name": "Mia",
+     "person_entity_id": null,
+     "pin_hash": null,
+     "seq": 3,
+     "updated_at": "2026-12-15T21:08:49.970Z"
+    },
+    "01M9XRJQNJ97HYX0MR16SGDVBE": {
+     "avatar": null,
+     "birthday": "1988-03-14",
+     "color": "#e94f37",
+     "created_at": "2026-12-15T21:08:49.970Z",
+     "deleted": false,
+     "ha_user_id": null,
+     "has_pin": null,
+     "id": "01M9XRJQNJ97HYX0MR16SGDVBE",
+     "kind": "adult",
+     "name": "Tom",
+     "person_entity_id": null,
+     "pin_hash": null,
+     "seq": 2,
+     "updated_at": "2026-12-15T21:08:49.970Z"
+    }
+   },
+   "key": "hubbub.01JUPGRADE0000000000000000.members",
+   "minor_version": 1,
+   "version": 1
+  },
+  "hubbub.01JUPGRADE0000000000000000.meta": {
+   "data": {
+    "purged_seq": 0,
+    "seen_ops": {
+     "01M9XRJQHWZH70CS56KM13M426": "2026-12-15T21:08:49.853Z",
+     "01M9XRJQNJ0RTX0C758VYYENJ2": "2026-12-15T21:08:49.970Z",
+     "01M9XRJQNJ46MVANFHBT9H6J44": "2026-12-15T21:08:49.970Z",
+     "01M9XRJQNJA3N9QP0YMYM3VFJQ": "2026-12-15T21:08:49.970Z",
+     "01M9XRJQNW9ZM69ZYD4KHK2SBC": "2026-12-15T21:08:49.981Z",
+     "01M9XRJQNWB5FDZMCKMSYFYQER": "2026-12-15T21:08:49.980Z",
+     "01M9XRJQNWBSWKZZ35CEQDW1N4": "2026-12-15T21:08:49.980Z",
+     "01M9XRJQNWF23JR9E7C7FAF2CH": "2026-12-15T21:08:49.980Z",
+     "01M9XRJQNWFWRDNVH93RRGPPSC": "2026-12-15T21:08:49.980Z",
+     "01M9XRJQNWX36QBEX4QYR3BCA5": "2026-12-15T21:08:49.980Z",
+     "01M9XRJQNZKZV0BT41YJ16DQC7": "2026-12-15T21:08:49.983Z",
+     "01M9XRJQNZTYP09RXN2N0KMK12": "2026-12-15T21:08:49.983Z",
+     "01M9XRJQPNECANFFH21707YR15": "2026-12-15T21:08:50.005Z",
+     "01M9XRJQPNJABRNWN80CXNEYKV": "2026-12-15T21:08:50.005Z",
+     "01M9XRJQPNM19030HMV0SPTW5Z": "2026-12-15T21:08:50.005Z",
+     "01M9XRJQPP699Q520K66NDGZMQ": "2026-12-15T21:08:50.006Z",
+     "01M9XRJQPQ3XRWXGHFX4N3CEQ9": "2026-12-15T21:08:50.007Z",
+     "01M9XRJQPQ9H7EN3YEA54TDHS0": "2026-12-15T21:08:50.007Z",
+     "01M9XRJQPQYC2WG0X0GY0ZB0W2": "2026-12-15T21:08:50.007Z",
+     "01M9XRJQPRA0WEC2AS7ESMTT1H": "2026-12-15T21:08:50.008Z",
+     "01M9XRJQPRB245PGJ37Y1Q6SKS": "2026-12-15T21:08:50.009Z",
+     "01M9XRJQPRFFKGMR63PG9C9MRF": "2026-12-15T21:08:50.009Z",
+     "01M9XRJQPRK1YAHTS5Z4D1AKGP": "2026-12-15T21:08:50.008Z",
+     "01M9XRJQPRKZGN6BRV70ZM43NT": "2026-12-15T21:08:50.009Z",
+     "01M9XRJQPRZ81TPEFQ5QS5C54B": "2026-12-15T21:08:50.008Z"
+    },
+    "seq": 32,
+    "version": 1
+   },
+   "key": "hubbub.01JUPGRADE0000000000000000.meta",
+   "minor_version": 1,
+   "version": 1
+  },
+  "hubbub.01JUPGRADE0000000000000000.points": {
+   "data": {
+    "01M9XRJQPPTB5KG7ZPQSHKYHVA": {
+     "by": null,
+     "created_at": "2026-12-15T21:08:50.006Z",
+     "deleted": false,
+     "delta": 5,
+     "id": "01M9XRJQPPTB5KG7ZPQSHKYHVA",
+     "member_id": "01M9XRJQNJ97HYX0MR16SGDVBE",
+     "note": null,
+     "reason": "task",
+     "ref_id": "01M9XRJQPP9Z42ECCEFJSNDCWB",
+     "seq": 20,
+     "updated_at": "2026-12-15T21:08:50.006Z"
+    },
+    "01M9XRJQPQ1ZS5QJKB072B0P81": {
+     "by": null,
+     "created_at": "2026-12-15T21:08:50.007Z",
+     "deleted": false,
+     "delta": 25,
+     "id": "01M9XRJQPQ1ZS5QJKB072B0P81",
+     "member_id": "01M9XRJQNJ47GGTKDTCGQWH3MZ",
+     "note": "Helped with the groceries",
+     "reason": "adjustment",
+     "ref_id": null,
+     "seq": 23,
+     "updated_at": "2026-12-15T21:08:50.007Z"
+    },
+    "01M9XRJQPRAB8KM12QA9PKPCQW": {
+     "by": "01M9XRJQHWBBS0KS7BW157SB4M",
+     "created_at": "2026-12-15T21:08:50.008Z",
+     "deleted": false,
+     "delta": -10,
+     "id": "01M9XRJQPRAB8KM12QA9PKPCQW",
+     "member_id": "01M9XRJQNJ47GGTKDTCGQWH3MZ",
+     "note": null,
+     "reason": "reward",
+     "ref_id": "01M9XRJQPRYZMDWPTAC2CB4N2S",
+     "seq": 28,
+     "updated_at": "2026-12-15T21:08:50.008Z"
+    }
+   },
+   "key": "hubbub.01JUPGRADE0000000000000000.points",
+   "minor_version": 1,
+   "version": 1
+  },
+  "hubbub.01JUPGRADE0000000000000000.redemptions": {
+   "data": {
+    "01M9XRJQPRXK60PK2M6GH9P8B8": {
+     "cost": 10,
+     "created_at": "2026-12-15T21:08:50.008Z",
+     "decided_by": null,
+     "deleted": false,
+     "id": "01M9XRJQPRXK60PK2M6GH9P8B8",
+     "member_id": "01M9XRJQNJ47GGTKDTCGQWH3MZ",
+     "reward_id": "01M9XRJQPQH2CN09NK5ZD1KH8S",
+     "seq": 29,
+     "status": "requested",
+     "updated_at": "2026-12-15T21:08:50.008Z"
+    },
+    "01M9XRJQPRYZMDWPTAC2CB4N2S": {
+     "cost": 10,
+     "created_at": "2026-12-15T21:08:50.008Z",
+     "decided_by": "01M9XRJQHWBBS0KS7BW157SB4M",
+     "deleted": false,
+     "id": "01M9XRJQPRYZMDWPTAC2CB4N2S",
+     "member_id": "01M9XRJQNJ47GGTKDTCGQWH3MZ",
+     "reward_id": "01M9XRJQPQH2CN09NK5ZD1KH8S",
+     "seq": 27,
+     "status": "approved",
+     "updated_at": "2026-12-15T21:08:50.008Z"
+    }
+   },
+   "key": "hubbub.01JUPGRADE0000000000000000.redemptions",
+   "minor_version": 1,
+   "version": 1
+  },
+  "hubbub.01JUPGRADE0000000000000000.rewards": {
+   "data": {
+    "01M9XRJQPQ3D4NWGTSVFE0DK81": {
+     "active": null,
+     "cost": 30,
+     "created_at": "2026-12-15T21:08:50.007Z",
+     "deleted": false,
+     "icon": null,
+     "id": "01M9XRJQPQ3D4NWGTSVFE0DK81",
+     "position": null,
+     "seq": 25,
+     "title": "Movie night",
+     "updated_at": "2026-12-15T21:08:50.007Z"
+    },
+    "01M9XRJQPQH2CN09NK5ZD1KH8S": {
+     "active": null,
+     "cost": 10,
+     "created_at": "2026-12-15T21:08:50.007Z",
+     "deleted": false,
+     "icon": null,
+     "id": "01M9XRJQPQH2CN09NK5ZD1KH8S",
+     "position": null,
+     "seq": 24,
+     "title": "Ice cream",
+     "updated_at": "2026-12-15T21:08:50.007Z"
+    }
+   },
+   "key": "hubbub.01JUPGRADE0000000000000000.rewards",
+   "minor_version": 1,
+   "version": 1
+  },
+  "hubbub.01JUPGRADE0000000000000000.shopping_items": {
+   "data": {
+    "01M9XRJQNW2MAWSA3P9RVM9JDA": {
+     "added_by": null,
+     "category": null,
+     "checked": null,
+     "created_at": "2026-12-15T21:08:49.980Z",
+     "deleted": false,
+     "id": "01M9XRJQNW2MAWSA3P9RVM9JDA",
+     "list_id": "01M9XRJQNWHMD7TBBJJQAPSWVC",
+     "name": "Milk",
+     "note": null,
+     "position": null,
+     "quantity": 2,
+     "seq": 7,
+     "unit": "l",
+     "updated_at": "2026-12-15T21:08:49.980Z"
+    },
+    "01M9XRJQNW9XDD1QWEDP0CQG8E": {
+     "added_by": null,
+     "category": null,
+     "checked": true,
+     "created_at": "2026-12-15T21:08:49.980Z",
+     "deleted": false,
+     "id": "01M9XRJQNW9XDD1QWEDP0CQG8E",
+     "list_id": "01M9XRJQNWHMD7TBBJJQAPSWVC",
+     "name": "Bread",
+     "note": null,
+     "position": null,
+     "quantity": null,
+     "seq": 9,
+     "unit": null,
+     "updated_at": "2026-12-15T21:08:49.980Z"
+    },
+    "01M9XRJQNWA4K576FS1N3VKNPP": {
+     "created_at": "2026-12-15T21:08:49.980Z",
+     "deleted": true,
+     "id": "01M9XRJQNWA4K576FS1N3VKNPP",
+     "seq": 12,
+     "updated_at": "2026-12-15T21:08:49.983Z"
+    },
+    "01M9XRJQNWW1FT2FEXYD6R6CBW": {
+     "added_by": null,
+     "category": null,
+     "checked": null,
+     "created_at": "2026-12-15T21:08:49.980Z",
+     "deleted": false,
+     "id": "01M9XRJQNWW1FT2FEXYD6R6CBW",
+     "list_id": "01M9XRJQNWHMD7TBBJJQAPSWVC",
+     "name": "Äpfel & Eier",
+     "note": null,
+     "position": 2,
+     "quantity": null,
+     "seq": 8,
+     "unit": null,
+     "updated_at": "2026-12-15T21:08:49.980Z"
+    }
+   },
+   "key": "hubbub.01JUPGRADE0000000000000000.shopping_items",
+   "minor_version": 1,
+   "version": 1
+  },
+  "hubbub.01JUPGRADE0000000000000000.shopping_lists": {
+   "data": {
+    "01M9XRJQNWHMD7TBBJJQAPSWVC": {
+     "created_at": "2026-12-15T21:08:49.980Z",
+     "deleted": false,
+     "icon": null,
+     "id": "01M9XRJQNWHMD7TBBJJQAPSWVC",
+     "name": "Groceries",
+     "position": 1,
+     "seq": 5,
+     "updated_at": "2026-12-15T21:08:49.980Z"
+    },
+    "01M9XRJQNWX0W9EB9G2HA58PWM": {
+     "created_at": "2026-12-15T21:08:49.980Z",
+     "deleted": false,
+     "icon": null,
+     "id": "01M9XRJQNWX0W9EB9G2HA58PWM",
+     "name": "Drugstore",
+     "position": 2,
+     "seq": 6,
+     "updated_at": "2026-12-15T21:08:49.980Z"
+    }
+   },
+   "key": "hubbub.01JUPGRADE0000000000000000.shopping_lists",
+   "minor_version": 1,
+   "version": 1
+  },
+  "hubbub.01JUPGRADE0000000000000000.tasks": {
+   "data": {
+    "01M9XRJQPNB5VJKPZ98471Q472": {
+     "assignees": [
+      "01M9XRJQNJ97HYX0MR16SGDVBE",
+      "01M9XRJQNJ47GGTKDTCGQWH3MZ"
+     ],
+     "assignment": "rotating",
+     "created_at": "2026-12-15T21:08:50.005Z",
+     "created_by": null,
+     "current_assignee": "01M9XRJQNJ47GGTKDTCGQWH3MZ",
+     "deleted": false,
+     "done": null,
+     "due": "2026-12-22",
+     "icon": null,
+     "id": "01M9XRJQPNB5VJKPZ98471Q472",
+     "needs_approval": null,
+     "notes": null,
+     "points": 5,
+     "position": null,
+     "repeat": "FREQ=WEEKLY;BYDAY=TU",
+     "seq": 19,
+     "title": "Take out the trash",
+     "updated_at": "2026-12-15T21:08:50.006Z"
+    },
+    "01M9XRJQPNJ678G36RGCEV8DF6": {
+     "assignees": [
+      "01M9XRJQNJ47GGTKDTCGQWH3MZ"
+     ],
+     "assignment": null,
+     "created_at": "2026-12-15T21:08:50.005Z",
+     "created_by": null,
+     "current_assignee": null,
+     "deleted": false,
+     "done": true,
+     "due": "2026-12-15",
+     "icon": null,
+     "id": "01M9XRJQPNJ678G36RGCEV8DF6",
+     "needs_approval": true,
+     "notes": null,
+     "points": 10,
+     "position": null,
+     "repeat": null,
+     "seq": 22,
+     "title": "Tidy your room",
+     "updated_at": "2026-12-15T21:08:50.007Z"
+    },
+    "01M9XRJQPNYVG6QM6PAWME7AQH": {
+     "assignees": [
+      "01M9XRJQHWBBS0KS7BW157SB4M"
+     ],
+     "assignment": "fixed",
+     "created_at": "2026-12-15T21:08:50.005Z",
+     "created_by": null,
+     "current_assignee": null,
+     "deleted": false,
+     "done": null,
+     "due": null,
+     "icon": null,
+     "id": "01M9XRJQPNYVG6QM6PAWME7AQH",
+     "needs_approval": null,
+     "notes": null,
+     "points": null,
+     "position": null,
+     "repeat": null,
+     "seq": 17,
+     "title": "Call the plumber",
+     "updated_at": "2026-12-15T21:08:50.005Z"
+    }
+   },
+   "key": "hubbub.01JUPGRADE0000000000000000.tasks",
+   "minor_version": 1,
+   "version": 1
+  },
+  "hubbub.01JUPGRADE0000000000000000.weather": {
+   "data": {},
+   "key": "hubbub.01JUPGRADE0000000000000000.weather",
+   "minor_version": 1,
+   "version": 1
+  }
+ },
+ "test_only_device_key": "-----BEGIN PRIVATE KEY-----\nMIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgdDFlSvoQZ6VrhhM6\nyhXwjgLu2+I3kVgl6NH5A/QRm+ahRANCAARU8C9pkbsK8obHUjZ6eAAVRAAwNO+0\n8UYChncHq2smidTbSET53BaKywNZWr3hv4lwGzaSOc58Qe4Mee/c8fp3\n-----END PRIVATE KEY-----\n"
+}

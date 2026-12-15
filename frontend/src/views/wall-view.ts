@@ -223,10 +223,12 @@ export class HubbubWallView extends LitElement {
         </section>
         <div class="side">
           ${this.renderShopping()}
-          <section class="card notes">
+          ${this.replica.supports("pinboard")
+            ? html`<section class="card notes">
             <hubbub-pinboard large .replica=${this.replica} .localize=${this.localize}
               .revision=${this.revision}></hubbub-pinboard>
-          </section>
+          </section>`
+            : nothing}
         </div>
       </div>
     `;

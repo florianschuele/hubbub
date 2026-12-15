@@ -99,6 +99,9 @@
     },
     "unknown_shopping_lists": {
       "message": "Keine Einkaufsliste namens „{value}“."
+    },
+    "newer_data": {
+      "message": "Dieser Haushalt wurde von einer neueren Hubbub-Version gespeichert (Datenformat {found}). Aktualisiere Hubbub wieder; es wurde nichts verändert."
     }
   },
   "services": {

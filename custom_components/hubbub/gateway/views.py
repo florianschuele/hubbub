@@ -205,7 +205,9 @@ class Gateway:
             payload = json.loads(body)
         except ValueError:
             return self._json(request, {"error": "invalid_json"}, status=400)
-        if not isinstance(payload, dict) or set(payload) - {"cursor", "ops", "pull"}:
+        # Fields a newer app may send are ignored, so apps and servers can be
+        # updated independently (the central app serves every version).
+        if not isinstance(payload, dict):
             return self._json(request, {"error": "invalid_request"}, status=400)
         ops = payload.get("ops", [])
         if not isinstance(ops, list) or payload.get("pull", True) not in (True, False):

@@ -203,7 +203,7 @@ export class HubbubTodayView extends LitElement {
             : nothing}
         </section>
         ${this.renderMeals(summary.day)}
-        ${this.compact
+        ${this.compact || !this.replica.supports("pinboard")
           ? nothing
           : html`<section class="card notes">
               <hubbub-pinboard .replica=${this.replica} .localize=${this.localize}

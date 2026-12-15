@@ -28,6 +28,7 @@ from .domain import (
     is_adult,
 )
 from .domain.pin import hash_pin, valid_pin, verify_pin
+from .domain.schema import FEATURES
 from .gateway.signature import b64url_encode
 from .gateway.state import CENTRAL_APP_ORIGIN
 
@@ -37,7 +38,7 @@ if TYPE_CHECKING:
     from . import HubbubConfigEntry
 
 API_VERSION = 1
-CAPABILITIES = ["members", "shopping", "tasks", "points", "calendar"]
+CAPABILITIES = list(FEATURES)
 
 
 @callback

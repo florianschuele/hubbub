@@ -7,7 +7,7 @@ so a leaked backup cannot be used to impersonate a device.
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, fields
 from datetime import UTC, datetime, timedelta
 import logging
 from typing import Any
@@ -160,6 +160,12 @@ class AuditEntry:
     detail: str | None = None
 
 
+def _known[T](cls: type[T], values: Mapping[str, Any]) -> T:
+    """Build a dataclass from saved values, skipping fields a newer version added."""
+    names = {f.name for f in fields(cls)}  # type: ignore[arg-type]
+    return cls(**{k: v for k, v in values.items() if k in names})
+
+
 @dataclass
 class GatewayState:
     """Everything the gateway persists."""
@@ -179,9 +185,9 @@ class GatewayState:
         """Restore from persisted data."""
         data = data or {}
         state = cls(
-            settings=Settings(**data.get("settings", {})),
-            devices={d["id"]: Device(**d) for d in data.get("devices", [])},
-            audit=[AuditEntry(**a) for a in data.get("audit", [])],
+            settings=_known(Settings, data.get("settings", {})),
+            devices={d["id"]: _known(Device, d) for d in data.get("devices", [])},
+            audit=[_known(AuditEntry, a) for a in data.get("audit", [])],
             vapid_key=data.get("vapid_key"),
         )
         if now is not None:

@@ -297,11 +297,14 @@ async def test_bad_payloads_from_a_valid_device(hass, enabled, client, setup_hub
         [],
         {"cursor": "x"},
         {"cursor": 0, "ops": "x"},
-        {"cursor": 0, "evil": 1},
         {"cursor": 0, "ops": [{}] * 501},
     ):
         resp = await signed(client, device, "POST", f"{P}/sync", payload)
         assert resp.status == 400, payload
+    # a field from a newer app is ignored, so apps and servers can be updated apart
+    resp = await signed(client, device, "POST", f"{P}/sync", {"cursor": 0, "later": 1})
+    assert resp.status == 200
+    assert {"meals", "pinboard", "push"} <= set((await resp.json())["capabilities"])
 
 
 async def test_lockout_after_repeated_failures(hass, enabled, client, setup_hubbub) -> None:

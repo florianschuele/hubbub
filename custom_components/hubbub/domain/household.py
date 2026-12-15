@@ -24,12 +24,12 @@ from typing import Any
 
 from .agenda import stable_ulid
 from .ids import is_ulid, new_ulid
+from .migrations import DATA_VERSION, migrate
 from .rules import RULES
 from .schema import COLLECTIONS, Collection, Kind, Rejected, Role, ValidationError
 
 _LOGGER = logging.getLogger(__name__)
 
-DATA_VERSION = 1
 MAX_OPS_PER_REQUEST = 500
 TOMBSTONE_RETENTION = timedelta(days=90)
 
@@ -99,7 +99,7 @@ class Household:
         now: Callable[[], datetime] = _utcnow,
         tz: tzinfo = UTC,
     ) -> None:
-        """Create a household, optionally from persisted data.
+        """Create a household, optionally from persisted data of any version.
 
         ``tz`` is the household's time zone; it decides what "today" is for
         due dates.
@@ -107,7 +107,7 @@ class Household:
         self._now = now
         self.tz = tz
         self._listeners: list[Listener] = []
-        data = data or {}
+        data = migrate(data or {})  # raises NewerDataError for data of a newer version
         meta = data.get("meta", {})
         self.seq: int = meta.get("seq", 0)
         self.purged_seq: int = meta.get("purged_seq", 0)

@@ -470,7 +470,7 @@ export class HubbubApp extends LitElement {
         : nothing}
       <main class="content">${this.renderTab()}</main>
       <nav class="tabs">
-        ${TABS.map(
+        ${TABS.filter((tab) => tab !== "meals" || this.replica?.supports("meals")).map(
           (tab) => html`<button class=${this.tab === tab ? "active" : ""}
               aria-current=${this.tab === tab ? "page" : "false"} @click=${() => this.selectTab(tab)}>
               <span class="icon" aria-hidden="true">${TAB_ICONS[tab]}</span>
@@ -489,7 +489,9 @@ export class HubbubApp extends LitElement {
   private renderTab() {
     if (!this.replica) return nothing;
     const me = this.identity?.memberId ?? null;
-    switch (this.tab) {
+    // a server before 0.8 has no meal plan
+    const tab = this.tab === "meals" && !this.replica.supports("meals") ? "today" : this.tab;
+    switch (tab) {
       case "today":
         return html`<hubbub-today-view .replica=${this.replica} .localize=${this.localize}
           .revision=${this.revision} .me=${me}></hubbub-today-view>`;

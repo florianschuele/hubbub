@@ -4,6 +4,23 @@ All notable changes are listed here. The project follows semantic versioning.
 
 ## [Unreleased]
 
+### Changed (toward 1.0: upgrades)
+
+- Saved data carries a format version, and loading brings data of every
+  earlier version up to date (`domain/migrations.py`). Members saved by 0.1
+  and 0.2 get `has_pin`.
+- Upgrades are tested with the store files 0.1 to 0.8 wrote themselves: every
+  record, tombstones included, points, PINs, and a phone paired with the old
+  version that still syncs afterwards (`tests/fixtures/upgrade/`)
+- A household saved by a newer Hubbub is not loaded, and so never
+  overwritten, after going back to an older version
+- App and server can be updated apart (the central app serves every
+  version): the app ignores collections it does not know and hides the Meals
+  tab and the pinboard when the household's Hubbub does not have them yet;
+  the gateway ignores request fields it does not know, and settings or
+  device fields a newer version saved
+- `capabilities` in sync responses now include `meals` and `pinboard`
+
 ### Added (0.8: meals and pinboard)
 
 - Meal plan: a week at a time in the app and the panel, breakfast to snack,
