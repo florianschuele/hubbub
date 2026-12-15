@@ -108,8 +108,8 @@ Assistant, so a bug in it is a bug in Home Assistant.
   (it has no PIN entry), so a child's chore that needs approval stays pending,
   and it cannot write tasks, events, members or rewards. At most 30 taps a
   minute per device are applied.
-- `sensor.hubbub_today` holds today's overview (events, members with points,
-  open tasks, shopping lists). Like every entity it is visible to all Home
+- `sensor.hubbub_today` holds today's overview (events, meals, pinboard
+  notes, members with points, open tasks, shopping lists). Like every entity it is visible to all Home
   Assistant users and devices; it is kept out of the recorder's history.
 
 ## The phone

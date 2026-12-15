@@ -29,6 +29,7 @@ import { type RejectedOp, Replica } from "../data/replica";
 import { SyncEngine } from "../data/sync-engine";
 import { localizer } from "../localize";
 import "../views/calendar-view";
+import "../views/meals-view";
 import "../views/rewards-view";
 import "../views/today-view";
 import "../views/shopping-view";
@@ -38,13 +39,14 @@ import { normalizeGatewayUrl, type PairingInvite, parsePairingFragment } from ".
 const SUSPECT_RETRY_MS = 15 * 60 * 1000;
 
 type Screen = "loading" | "welcome" | "invite" | "checking" | "ready" | "revoked";
-type Tab = "today" | "calendar" | "tasks" | "shopping" | "more";
-const TABS: Tab[] = ["today", "calendar", "tasks", "shopping", "more"];
+type Tab = "today" | "calendar" | "tasks" | "meals" | "shopping" | "more";
+const TABS: Tab[] = ["today", "calendar", "tasks", "meals", "shopping", "more"];
 
 const TAB_ICONS: Record<Tab, string> = {
   today: "☀️",
   calendar: "📅",
   tasks: "✓",
+  meals: "🍽️",
   shopping: "🛒",
   more: "☰",
 };
@@ -497,6 +499,9 @@ export class HubbubApp extends LitElement {
       case "calendar":
         return html`<hubbub-calendar-view .replica=${this.replica} .localize=${this.localize}
           .revision=${this.revision} .me=${me}></hubbub-calendar-view>`;
+      case "meals":
+        return html`<hubbub-meals-view .replica=${this.replica} .localize=${this.localize}
+          .revision=${this.revision}></hubbub-meals-view>`;
       case "shopping":
         return html`<hubbub-shopping-view .replica=${this.replica} .localize=${this.localize}
           .revision=${this.revision}></hubbub-shopping-view>`;
@@ -658,6 +663,11 @@ export class HubbubApp extends LitElement {
       }
       .tabs button {
         flex: 1;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        padding: 4px 2px;
         display: flex;
         flex-direction: column;
         align-items: center;

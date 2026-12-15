@@ -6,11 +6,13 @@ import { avatar } from "../components/avatar";
 import { avatarStyles, sharedStyles } from "../components/styles";
 import { dayStart, type Occurrence } from "../data/agenda";
 import { candidates, defaultDoer, pendingCompletions } from "../data/chores";
+import { mealsOn, slotOf } from "../data/meals";
 import type { HaAdmin } from "../data/ha-transport";
 import type { Replica } from "../data/replica";
 import { partOfDay, todaySummary, weatherIcon, weatherOf } from "../data/today";
 import type { Task, Weather } from "../data/types";
 import type { Key, Localize } from "../localize";
+import "./pinboard";
 
 /** A weather entity in Home Assistant an admin can pick (panel only). */
 export interface HaWeatherEntity {
@@ -200,6 +202,13 @@ export class HubbubTodayView extends LitElement {
             ? html`<p class="waiting">${t("today.approvals", { n: String(waiting) })}</p>`
             : nothing}
         </section>
+        ${this.renderMeals(summary.day)}
+        ${this.compact
+          ? nothing
+          : html`<section class="card notes">
+              <hubbub-pinboard .replica=${this.replica} .localize=${this.localize}
+                .revision=${this.revision}></hubbub-pinboard>
+            </section>`}
         ${summary.birthdays.length
           ? html`<section class="card">
               <h2>${t("today.birthdays")}</h2>
@@ -215,6 +224,22 @@ export class HubbubTodayView extends LitElement {
       </div>
       ${this.isAdmin && this.admin && !this.compact ? this.renderWeatherPicker() : nothing}
     `;
+  }
+
+  private renderMeals(day: string) {
+    const t = this.localize;
+    const meals = mealsOn(this.replica, day);
+    if (!meals.length) return nothing;
+    return html`<section class="card meals">
+      <h2>${t("today.meals")}</h2>
+      <ul>${meals.map(
+        (meal) => html`<li>
+          <span class="when">${t(`meals.slot.${slotOf(meal)}` as Key)}</span>
+          <span class="title">${meal.title}</span>
+          <span class="who">${meal.cook ? avatar(this.replica.get("members", meal.cook)) : nothing}</span>
+        </li>`,
+      )}</ul>
+    </section>`;
   }
 
   private isAdult(): boolean {
@@ -314,6 +339,13 @@ export class HubbubTodayView extends LitElement {
       }
       .grid .card {
         margin: 0;
+      }
+      .notes {
+        grid-column: 1 / -1;
+      }
+      .meals .when {
+        width: auto;
+        min-width: 5.5em;
       }
       :host([compact]) .grid {
         grid-template-columns: 1fr;

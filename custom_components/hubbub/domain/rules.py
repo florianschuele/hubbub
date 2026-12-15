@@ -89,7 +89,7 @@ def _merged(existing: Mapping[str, Any] | None, values: Mapping[str, Any], key: 
 
 
 class MemberRules(Rules):
-    """Removing a member takes them out of every task and event."""
+    """Removing a member takes them out of every task, event and meal."""
 
     def after_delete(
         self, household: Household, previous: Mapping[str, Any], changes: list[Change]
@@ -107,6 +107,9 @@ class MemberRules(Rules):
         for calendar in household.records("external_calendars"):
             if calendar["member_id"] == member_id:
                 household.update("external_calendars", calendar["id"], {"member_id": None}, changes)
+        for meal in household.records("meals"):
+            if meal["cook"] == member_id:
+                household.update("meals", meal["id"], {"cook": None}, changes)
         _cancel_requests(household, "member_id", member_id, changes)
 
 

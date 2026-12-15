@@ -39,6 +39,9 @@
       },
       "today": {
         "name": "Today"
+      },
+      "meal_today": {
+        "name": "Meal today"
       }
     },
     "binary_sensor": {
@@ -87,6 +90,15 @@
     },
     "birthday": {
       "message": "Birthdays come from the members' details; change them there."
+    },
+    "unknown_meal": {
+      "message": "No meal is planned for that day."
+    },
+    "no_list": {
+      "message": "There is no shopping list yet."
+    },
+    "unknown_shopping_lists": {
+      "message": "No shopping list called \"{value}\"."
     }
   },
   "services": {
@@ -179,6 +191,62 @@
           "description": "Who gets it, by name or ID. Defaults to all adults."
         }
       }
+    },
+    "plan_meal": {
+      "name": "Plan meal",
+      "description": "Puts a meal on the meal plan. Planning the same day and slot again replaces it.",
+      "fields": {
+        "date": {
+          "name": "Date",
+          "description": "The day of the meal."
+        },
+        "title": {
+          "name": "Title",
+          "description": "What there is to eat."
+        },
+        "slot": {
+          "name": "Slot",
+          "description": "Breakfast, lunch, dinner or snack. Defaults to dinner."
+        },
+        "ingredients": {
+          "name": "Ingredients",
+          "description": "One per line, e.g. \"500 g pasta\"."
+        },
+        "cook": {
+          "name": "Cook",
+          "description": "Who cooks, by name or ID."
+        },
+        "notes": {
+          "name": "Notes",
+          "description": "Anything else about the meal."
+        },
+        "url": {
+          "name": "Recipe link",
+          "description": "A web address for the recipe."
+        }
+      }
+    },
+    "add_ingredients_to_list": {
+      "name": "Add ingredients to list",
+      "description": "Puts a meal's ingredients on a shopping list, skipping what is already on it.",
+      "fields": {
+        "meal": {
+          "name": "Meal",
+          "description": "ID of the meal. Without it, the meal of the given day and slot."
+        },
+        "date": {
+          "name": "Date",
+          "description": "Day of the meal. Defaults to today."
+        },
+        "slot": {
+          "name": "Slot",
+          "description": "Defaults to dinner, or else the day's first meal."
+        },
+        "list": {
+          "name": "List",
+          "description": "Shopping list by name or ID. Defaults to the first list."
+        }
+      }
     }
   },
   "selector": {
@@ -187,8 +255,17 @@
         "today": "Today",
         "calendar": "Calendar",
         "tasks": "Tasks",
+        "meals": "Meals",
         "shopping": "Shopping",
         "more": "More"
+      }
+    },
+    "slot": {
+      "options": {
+        "breakfast": "Breakfast",
+        "lunch": "Lunch",
+        "dinner": "Dinner",
+        "snack": "Snack"
       }
     }
   }

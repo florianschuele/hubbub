@@ -30,6 +30,12 @@ const CARDS: [type: string, name: string, description: string, schema: object[]]
   ],
   ["hubbub-points-card", "Hubbub: Points", "Everyone's points.", [TITLE]],
   [
+    "hubbub-meals-card",
+    "Hubbub: Meals",
+    "What there is to eat in the next days.",
+    [TITLE, { name: "days", selector: { number: { min: 1, max: 14, mode: "box" } } }],
+  ],
+  [
     "hubbub-shopping-card",
     "Hubbub: Shopping list",
     "A shopping list to check off and add to.",

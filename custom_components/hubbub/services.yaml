@@ -79,6 +79,7 @@ notify:
             - today
             - calendar
             - tasks
+            - meals
             - shopping
             - more
           translation_key: view
@@ -90,3 +91,64 @@ send_digest:
       selector:
         text:
           multiple: true
+
+plan_meal:
+  fields:
+    date:
+      required: true
+      selector:
+        date:
+    title:
+      required: true
+      example: "Spaghetti bolognese"
+      selector:
+        text:
+    slot:
+      selector:
+        select:
+          options:
+            - breakfast
+            - lunch
+            - dinner
+            - snack
+          translation_key: slot
+    ingredients:
+      example: "500 g spaghetti\n400 g minced meat\n1 onion"
+      selector:
+        text:
+          multiline: true
+    cook:
+      example: "Tom"
+      selector:
+        text:
+    notes:
+      selector:
+        text:
+          multiline: true
+    url:
+      example: "https://example.com/recipe"
+      selector:
+        text:
+          type: url
+
+add_ingredients_to_list:
+  fields:
+    meal:
+      selector:
+        text:
+    date:
+      selector:
+        date:
+    slot:
+      selector:
+        select:
+          options:
+            - breakfast
+            - lunch
+            - dinner
+            - snack
+          translation_key: slot
+    list:
+      example: "Groceries"
+      selector:
+        text:

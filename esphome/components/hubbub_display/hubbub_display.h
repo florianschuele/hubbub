@@ -29,6 +29,16 @@ struct Event {
   bool has_color{false};
 };
 
+struct Meal {
+  std::string slot, title;
+  int cook{-1};  // member index
+};
+
+struct Note {
+  std::string text;
+  uint32_t color{0};
+};
+
 struct Task {
   std::string id, title, due;
   int points{0};
@@ -130,6 +140,8 @@ class HubbubDisplay : public Component {
   std::vector<Event> events_;
   int more_events_{0};
   std::vector<std::string> birthdays_;
+  std::vector<Meal> meals_;
+  std::vector<Note> notes_;
   std::vector<Task> tasks_;
   std::vector<ShoppingList> lists_;
 

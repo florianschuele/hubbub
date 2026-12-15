@@ -1,4 +1,4 @@
-"""Sensors: paired phones, points and open tasks per member, and today's overview."""
+"""Sensors: paired phones, points and open tasks per member, today's overview and meal."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from homeassistant.helpers.event import async_track_time_change
 from homeassistant.util import dt as dt_util
 
 from . import HubbubConfigEntry
-from .domain import Change, Household, open_tasks
+from .domain import Change, Household, meals, open_tasks
 from .domain import display as display_format
 from .entity import device_info
 
@@ -31,7 +31,8 @@ async def async_setup_entry(
     """Add sensors; member sensors follow the member list."""
     household = entry.runtime_data.household
     today = TodaySensor(entry, household)
-    async_add_entities([PairedDevicesSensor(entry), today])
+    meal = MealSensor(entry, household)
+    async_add_entities([PairedDevicesSensor(entry), today, meal])
     entities: dict[str, list[MemberSensor]] = {}
 
     @callback
@@ -59,6 +60,8 @@ async def async_setup_entry(
                     sensor.refresh()
         if not changes or any(c.collection not in _NOT_SHOWN for c in changes):
             today.refresh()
+        if not changes or any(c.collection in ("meals", "members") for c in changes):
+            meal.refresh()
 
     reconcile([])
     entry.async_on_unload(household.subscribe(reconcile))
@@ -179,7 +182,7 @@ class TodaySensor(SensorEntity):
     _attr_device_class = SensorDeviceClass.DATE
     # The overview changes with every checked-off item; keep it out of the history.
     _unrecorded_attributes = frozenset(
-        {"display", "day", "events", "birthdays", "open_tasks", "shopping_items"}
+        {"display", "day", "events", "birthdays", "meals", "notes", "open_tasks", "shopping_items"}
     )
 
     def __init__(self, entry: HubbubConfigEntry, household: Household) -> None:
@@ -218,7 +221,65 @@ class TodaySensor(SensorEntity):
             "day": overview["day"],
             "events": [{"time": e["t"], "title": e["s"]} for e in overview["e"]],
             "birthdays": overview["b"],
+            "meals": [{"slot": m["s"], "title": m["t"]} for m in overview["ml"]],
+            "notes": [n["t"] for n in overview["n"]],
             "open_tasks": len(overview["t"]),
             "shopping_items": sum(len(s["i"]) for s in overview["sl"]),
             "display": display_format.encode(overview),
+        }
+
+
+class MealSensor(SensorEntity):
+    """Today's main meal: dinner, else lunch, else the day's first.
+
+    For automations ("what's for dinner?") and dashboards. The attributes
+    carry the cook and the ingredients.
+    """
+
+    _attr_has_entity_name = True
+    _attr_should_poll = False
+    _attr_translation_key = "meal_today"
+    _unrecorded_attributes = frozenset({"ingredients", "notes", "url"})
+
+    def __init__(self, entry: HubbubConfigEntry, household: Household) -> None:
+        """Bind to the household."""
+        self._household = household
+        self._attr_unique_id = f"{entry.entry_id}_meal_today"
+        self._attr_device_info = device_info(entry)
+        self._meal: dict[str, Any] | None = None
+
+    async def async_added_to_hass(self) -> None:
+        """Find today's meal."""
+        self._meal = self._compute()
+
+    @callback
+    def refresh(self) -> None:
+        """Look again and write the state if the entity is live."""
+        if self.hass is not None and self.entity_id:
+            self._meal = self._compute()
+            self.async_write_ha_state()
+
+    def _compute(self) -> dict[str, Any] | None:
+        day = dt_util.now().astimezone(self._household.tz).date()
+        meal = meals.main_meal(meals.on_day(self._household, day))
+        return dict(meal) if meal is not None else None
+
+    @property
+    def native_value(self) -> str | None:
+        """The meal's title, or nothing planned."""
+        return self._meal["title"][:255] if self._meal else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Slot, cook and ingredients."""
+        meal = self._meal
+        if meal is None:
+            return {}
+        cook = self._household.get("members", meal["cook"]) if meal["cook"] else None
+        return {
+            "slot": meals.slot(meal),
+            "cook": cook["name"] if cook else None,
+            "ingredients": [i.name for i in meals.ingredients(meal)],
+            "notes": meal["notes"],
+            "url": meal["url"],
         }

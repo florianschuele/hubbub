@@ -12,7 +12,9 @@ export type CollectionName =
   | "events"
   | "external_calendars"
   | "external_events"
-  | "weather";
+  | "weather"
+  | "meals"
+  | "notes";
 
 export interface BaseRecord {
   id: string;
@@ -160,6 +162,30 @@ export interface Weather extends BaseRecord {
   forecast: ForecastDay[] | null;
 }
 
+export type MealSlot = "breakfast" | "lunch" | "dinner" | "snack";
+
+export interface Meal extends BaseRecord {
+  date: string;
+  /** empty means dinner */
+  slot: MealSlot | null;
+  title: string;
+  /** one per line, e.g. "500 g pasta" */
+  ingredients: string | null;
+  notes: string | null;
+  url: string | null;
+  cook: string | null;
+  created_by: string | null;
+}
+
+export interface Note extends BaseRecord {
+  text: string;
+  color: string | null;
+  /** shown up to and including this day */
+  until: string | null;
+  position: number | null;
+  created_by: string | null;
+}
+
 export interface RecordTypes {
   members: Member;
   shopping_lists: ShoppingList;
@@ -173,6 +199,8 @@ export interface RecordTypes {
   external_calendars: ExternalCalendar;
   external_events: ExternalEvent;
   weather: Weather;
+  meals: Meal;
+  notes: Note;
 }
 
 export type AnyRecord = RecordTypes[CollectionName];

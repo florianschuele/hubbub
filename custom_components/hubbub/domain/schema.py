@@ -416,6 +416,48 @@ WEATHER = Collection(
     },
 )
 
+
+def _check_url(value: str) -> str:
+    """A web link: http(s), no spaces, no credentials."""
+    if not re.match(r"^https?://[^\s/@]+(/\S*)?$", value):
+        raise ValueError("invalid url")
+    return value
+
+
+MEALS = Collection(
+    name="meals",
+    write_roles=PLANNER_ROLES,
+    author_field="created_by",
+    fields={
+        "date": Field(Kind.DATE, required=True),
+        # empty means dinner
+        "slot": Field(Kind.ENUM, choices=("breakfast", "lunch", "dinner", "snack")),
+        "title": Field(Kind.STR, required=True, max_len=120),
+        # one per line, e.g. "500 g pasta"
+        "ingredients": Field(Kind.TEXT, max_len=2000),
+        "notes": Field(Kind.TEXT, max_len=1000),
+        "url": Field(Kind.STR, max_len=500, check=_check_url),
+        # who cooks
+        "cook": Field(Kind.REF, ref="members"),
+        "created_by": Field(Kind.REF, ref="members", server_only=True),
+    },
+)
+
+NOTES = Collection(
+    name="notes",
+    # like the shopping list, the wall tablet may pin a note too
+    write_roles=ALL_ROLES,
+    author_field="created_by",
+    fields={
+        "text": Field(Kind.TEXT, required=True, max_len=500),
+        "color": Field(Kind.COLOR),
+        # shown up to and including this day; empty: until someone removes it
+        "until": Field(Kind.DATE),
+        "position": Field(Kind.NUM),
+        "created_by": Field(Kind.REF, ref="members", server_only=True),
+    },
+)
+
 COLLECTIONS: dict[str, Collection] = {
     c.name: c
     for c in (
@@ -431,5 +473,7 @@ COLLECTIONS: dict[str, Collection] = {
         EXTERNAL_CALENDARS,
         EXTERNAL_EVENTS,
         WEATHER,
+        MEALS,
+        NOTES,
     )
 }

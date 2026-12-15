@@ -39,6 +39,9 @@
       },
       "today": {
         "name": "Heute"
+      },
+      "meal_today": {
+        "name": "Essen heute"
       }
     },
     "binary_sensor": {
@@ -87,6 +90,15 @@
     },
     "birthday": {
       "message": "Geburtstage stammen aus den Angaben der Mitglieder; ändere sie dort."
+    },
+    "unknown_meal": {
+      "message": "Für diesen Tag ist kein Essen geplant."
+    },
+    "no_list": {
+      "message": "Es gibt noch keine Einkaufsliste."
+    },
+    "unknown_shopping_lists": {
+      "message": "Keine Einkaufsliste namens „{value}“."
     }
   },
   "services": {
@@ -179,6 +191,62 @@
           "description": "Wer ihn bekommt, nach Name oder ID. Standard sind alle Erwachsenen."
         }
       }
+    },
+    "plan_meal": {
+      "name": "Essen planen",
+      "description": "Trägt ein Essen in den Essensplan ein. Derselbe Tag und dieselbe Mahlzeit ersetzen den bisherigen Eintrag.",
+      "fields": {
+        "date": {
+          "name": "Datum",
+          "description": "Der Tag des Essens."
+        },
+        "title": {
+          "name": "Titel",
+          "description": "Was es zu essen gibt."
+        },
+        "slot": {
+          "name": "Mahlzeit",
+          "description": "Frühstück, Mittagessen, Abendessen oder Snack. Standard ist Abendessen."
+        },
+        "ingredients": {
+          "name": "Zutaten",
+          "description": "Eine pro Zeile, z. B. „500 g Nudeln“."
+        },
+        "cook": {
+          "name": "Koch/Köchin",
+          "description": "Wer kocht, per Name oder ID."
+        },
+        "notes": {
+          "name": "Notizen",
+          "description": "Was es sonst zum Essen zu sagen gibt."
+        },
+        "url": {
+          "name": "Rezept-Link",
+          "description": "Eine Webadresse zum Rezept."
+        }
+      }
+    },
+    "add_ingredients_to_list": {
+      "name": "Zutaten auf die Liste",
+      "description": "Setzt die Zutaten eines Essens auf eine Einkaufsliste; was schon draufsteht, wird übersprungen.",
+      "fields": {
+        "meal": {
+          "name": "Essen",
+          "description": "ID des Essens. Ohne sie das Essen am angegebenen Tag und zur angegebenen Mahlzeit."
+        },
+        "date": {
+          "name": "Datum",
+          "description": "Tag des Essens. Standard ist heute."
+        },
+        "slot": {
+          "name": "Mahlzeit",
+          "description": "Standard ist Abendessen, sonst das erste Essen des Tages."
+        },
+        "list": {
+          "name": "Liste",
+          "description": "Einkaufsliste per Name oder ID. Standard ist die erste Liste."
+        }
+      }
     }
   },
   "selector": {
@@ -187,8 +255,17 @@
         "today": "Heute",
         "calendar": "Kalender",
         "tasks": "Aufgaben",
+        "meals": "Essen",
         "shopping": "Einkaufen",
         "more": "Mehr"
+      }
+    },
+    "slot": {
+      "options": {
+        "breakfast": "Frühstück",
+        "lunch": "Mittagessen",
+        "dinner": "Abendessen",
+        "snack": "Snack"
       }
     }
   }

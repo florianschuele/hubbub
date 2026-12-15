@@ -19,7 +19,7 @@ from datetime import date, datetime, time, timedelta
 import json
 from typing import Any
 
-from . import agenda
+from . import agenda, meals
 from .household import Household
 from .notifications import external_today
 from .rules import responsible
@@ -28,6 +28,7 @@ FORMAT = 1
 MAX_EVENTS = 8
 MAX_TASKS = 40
 MAX_ITEMS = 40
+MAX_NOTES = 4
 # The same colors the app gives new members.
 PALETTE = ("#3f88c5", "#e94f37", "#44af69", "#f6ae2d", "#8e5ea2", "#2ec4b6", "#ff6f91")
 
@@ -48,6 +49,10 @@ LABELS: dict[str, dict[str, str]] = {
         "sent_for_approval": "Sent for approval",
         "more": "+{n} more",
         "todo": "{n} to do",
+        "breakfast": "Breakfast",
+        "lunch": "Lunch",
+        "dinner": "Dinner",
+        "snack": "Snack",
     },
     "de": {
         "today": "Heute",
@@ -65,6 +70,10 @@ LABELS: dict[str, dict[str, str]] = {
         "sent_for_approval": "Wartet auf OK",
         "more": "+{n} weitere",
         "todo": "{n} offen",
+        "breakfast": "Frühstück",
+        "lunch": "Mittag",
+        "dinner": "Abend",
+        "snack": "Snack",
     },
 }
 _WEEKDAYS = {
@@ -147,7 +156,7 @@ def _quantity(item: Mapping[str, Any]) -> str:
 
 
 def overview(household: Household, now: datetime, language: str = "en") -> dict[str, Any]:
-    """Today for a display: events, members with points, open tasks, shopping."""
+    """Today for a display: events, meals, notes, members with points, tasks, shopping."""
     lang = _lang(language)
     tz = household.tz
     day = now.astimezone(tz).date()
@@ -254,6 +263,14 @@ def overview(household: Household, now: datetime, language: str = "en") -> dict[
         "e": events[:MAX_EVENTS],
         "more": max(0, len(events) - MAX_EVENTS),
         "b": birthdays,
+        "ml": [
+            {"s": meals.slot(m), "t": m["title"], "c": index.get(m["cook"] or "", -1)}
+            for m in meals.on_day(household, day)
+        ],
+        "n": [
+            {"t": n["text"][:200], "c": n["color"] or ""}
+            for n in meals.notes_on(household, day)[:MAX_NOTES]
+        ],
         "t": tasks[:MAX_TASKS],
         "sl": lists,
     }

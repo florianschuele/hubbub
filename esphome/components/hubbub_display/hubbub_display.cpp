@@ -44,6 +44,8 @@ static int tab_of(int kind) {
   }
 }
 
+static const uint32_t NOTE_YELLOW = 0xfff3b0;  // the app's default note color
+
 static uint32_t parse_color(const char *text, uint32_t fallback) {
   if (text == nullptr || text[0] != '#' || strlen(text) != 7)
     return fallback;
@@ -174,6 +176,12 @@ void HubbubDisplay::parse_(const std::string &text) {
   this->birthdays_.clear();
   for (JsonVariant b : doc["b"].as<JsonArray>())
     this->birthdays_.push_back(b.as<std::string>());
+  this->meals_.clear();
+  for (JsonObject m : doc["ml"].as<JsonArray>())
+    this->meals_.push_back(Meal{m["s"] | "", m["t"] | "", m["c"] | -1});
+  this->notes_.clear();
+  for (JsonObject n : doc["n"].as<JsonArray>())
+    this->notes_.push_back(Note{n["t"] | "", parse_color(n["c"] | "", NOTE_YELLOW)});
   // Rows tapped a moment ago that Home Assistant already removed stay as "done" for a bit.
   uint32_t now = millis();
   std::vector<std::pair<size_t, Task>> task_ghosts;
@@ -623,7 +631,7 @@ void HubbubDisplay::render_today_() {
   lv_obj_set_style_min_width(events, 280, 0);
   for (const auto &birthday : this->birthdays_)
     this->label_(events, birthday, body, this->accent_);
-  if (this->events_.empty() && this->birthdays_.empty())
+  if (this->events_.empty() && this->birthdays_.empty() && this->meals_.empty() && this->notes_.empty())
     this->label_(events, this->label_text_("no_events"), body, muted);
   for (const auto &event : this->events_) {
     lv_obj_t *row = lv_obj_create(events);
@@ -644,6 +652,38 @@ void HubbubDisplay::render_today_() {
   }
   if (this->more_events_ > 0)
     this->label_(events, this->label_text_("more", this->more_events_), small, muted);
+  for (const auto &meal : this->meals_) {
+    lv_obj_t *row = lv_obj_create(events);
+    plain(row);
+    lv_obj_set_scrollable(row, false);
+    lv_obj_set_size(row, LV_PCT(100), LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(row, 10, 0);
+    bool has_cook = meal.cook >= 0 && static_cast<size_t>(meal.cook) < this->members_.size();
+    lv_obj_t *bar = this->dot_(row, 6, has_cook ? this->members_[meal.cook].color : muted);
+    lv_obj_set_height(bar, 28);
+    lv_obj_set_style_radius(bar, 3, 0);
+    lv_obj_t *when = this->label_(row, this->label_text_(meal.slot.c_str()), small, muted);
+    lv_obj_set_width(when, 96);
+    lv_obj_t *title = this->label_(row, meal.title, body, text);
+    lv_obj_set_flex_grow(title, 1);
+    lv_label_set_long_mode(title, LV_LABEL_LONG_DOT);
+  }
+  for (const auto &note : this->notes_) {
+    // paper colors are light in both themes, so the text stays dark
+    lv_obj_t *paper = lv_obj_create(events);
+    plain(paper);
+    lv_obj_set_scrollable(paper, false);
+    lv_obj_set_size(paper, LV_PCT(100), LV_SIZE_CONTENT);
+    lv_obj_set_style_bg_opa(paper, LV_OPA_COVER, 0);
+    lv_obj_set_style_bg_color(paper, lv_color_hex(note.color), 0);
+    lv_obj_set_style_radius(paper, 6, 0);
+    lv_obj_set_style_pad_all(paper, 10, 0);
+    lv_obj_t *label = this->label_(paper, note.text, body, 0x2b2b2b);
+    lv_obj_set_width(label, LV_PCT(100));
+    lv_label_set_long_mode(label, LV_LABEL_LONG_WRAP);
+  }
 
   lv_obj_t *members = this->card_(this->today_tab_);
   lv_obj_set_flex_grow(members, 2);

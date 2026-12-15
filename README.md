@@ -6,16 +6,17 @@ Assistant. Phones get an installable web app that works offline and syncs from
 anywhere, without being part of your home network and without access to Home
 Assistant itself.
 
-> **Status: early development (0.7).** Members, the family calendar, shopping
-> lists, chores with points and rewards, the Today view, the wall tablet,
-> dashboard cards, the phone app, notifications and ESP32 displays work. Meal
-> planning is next. Don't rely on it for your family's data yet.
+> **Status: early development (0.8).** Members, the family calendar, shopping
+> lists, chores with points and rewards, the meal plan, the pinboard, the
+> Today view, the wall tablet, dashboard cards, the phone app, notifications
+> and ESP32 displays work. Next is 1.0: a security review, stable migrations
+> and the HACS default listing. Don't rely on it for your family's data yet.
 
 ## What works today
 
 - Set up a household in the Home Assistant UI
-- **Hubbub panel** in the sidebar: today, tasks, calendar, shopping lists, rewards and
-  household members, live across every open browser
+- **Hubbub panel** in the sidebar: today, tasks, calendar, meals, shopping lists,
+  rewards and household members, live across every open browser
 - **Family calendar** with list, day, week and month views and a filter per
   person: all-day and multi-day events, repeating events (RFC 5545 rules, with
   single occurrences skipped or moved), participants, location, notes and
@@ -34,39 +35,46 @@ Assistant itself.
 - **Tasks and chores**: one-off or repeating (daily, weekly on chosen days,
   monthly), for one person, everyone, taking turns or whoever is first; overdue
   chores move on to the next date when done instead of piling up
+- **Meal plan**: a week at a time, breakfast to snack, with who cooks, the
+  ingredients and the recipe link. One tap puts the ingredients on a shopping
+  list ("500 g spaghetti" arrives as spaghetti, 500 g; what is already on the
+  list is skipped). See [docs/meals.md](docs/meals.md).
+- **Pinboard**: notes for everyone, optionally until a date, on the Today view,
+  the wall and the ESP32 display
 - **Points and rewards**: chores can earn points, optionally confirmed by a
   parent first; children ask for rewards, parents approve. Points are only ever
   credited by Home Assistant, from a ledger that keeps every change
-- **Today**: weather, what's left of today's schedule, tomorrow, what's due and
-  upcoming birthdays, on the phone (the first tab) and in the panel. The
+- **Today**: weather, what's left of today's schedule, tomorrow, what's due,
+  today's meals, the pinboard and upcoming birthdays, on the phone (the first tab) and in the panel. The
   weather comes from any `weather` entity an admin picks.
 - **Wall mode** (`/hubbub/wall`) for a shared tablet, full screen: clock and
-  weather, the coming week, everyone with their chores and points, and the
-  shopping list. Tap your name (and PIN) to check off chores, see your day and
+  weather, the coming week with its meals, everyone with their chores and
+  points, the shopping list and the pinboard. Tap your name (and PIN) to check off chores, see your day and
   ask for rewards; parents approve with their PIN. Dims to a slowly moving
   clock at night and keeps running for weeks on its own (reconnects after
   restarts, optional nightly refresh). See
   [docs/wall-tablet.md](docs/wall-tablet.md).
 - **Dashboard cards** for any Home Assistant dashboard: `hubbub-today-card`,
-  `hubbub-agenda-card`, `hubbub-tasks-card`, `hubbub-points-card` and
-  `hubbub-shopping-card`, with a visual editor. For example:
+  `hubbub-agenda-card`, `hubbub-tasks-card`, `hubbub-points-card`,
+  `hubbub-meals-card` and `hubbub-shopping-card`, with a visual editor. For example:
 
   ```yaml
   type: custom:hubbub-tasks-card
   member: me        # or a name; leave out for everyone
   upcoming: true    # also the next seven days
   ```
-- **ESP32 touch display** with ESPHome: today, everyone's tasks to check off
-  and the shopping list, on a Waveshare 7" or Guition 4" board, or in a window
+- **ESP32 touch display** with ESPHome: today with its meals and notes,
+  everyone's tasks to check off and the shopping list, on a Waveshare 7" or Guition 4" board, or in a window
   on your computer. It needs no permission to perform Home Assistant actions
   and cannot approve anything; see [docs/esp32-display.md](docs/esp32-display.md).
-- `sensor.hubbub_today` (today at a glance),
+- `sensor.hubbub_today` (today at a glance), `sensor.hubbub_meal_today`,
   `sensor.hubbub_<member>_points` and `sensor.hubbub_<member>_open_tasks`,
   events (`hubbub_task_completed`, `hubbub_task_overdue`,
   `hubbub_points_changed`, `hubbub_reward_requested`, `hubbub_reward_approved`,
   `hubbub_event_reminder`) and actions (`hubbub.add_task`,
-  `hubbub.complete_task`, `hubbub.adjust_points`, `hubbub.notify`,
-  `hubbub.send_digest`) for automations; a to-do list per member with their
+  `hubbub.complete_task`, `hubbub.adjust_points`, `hubbub.plan_meal`,
+  `hubbub.add_ingredients_to_list`, `hubbub.notify`, `hubbub.send_digest`) for
+  automations; a to-do list per member with their
   tasks (`todo.hubbub_tasks_<member>`)
 - Data is stored in Home Assistant's `.storage` and is part of every backup
 - **Phone app**: an installable web app (from `https://hubbub.schuele-embedded.de`

@@ -9,9 +9,10 @@ import { avatarStyles, sharedStyles } from "../components/styles";
 import { addDays, covers, dayStart, localDay } from "../data/agenda";
 import { balance, candidates, defaultDoer, reserved, responsible } from "../data/chores";
 import type { HaConnection } from "../data/ha-transport";
+import { mealsOn, slotOf } from "../data/meals";
 import type { Task } from "../data/types";
 import { concerns, dueTasks, occurrencesBetween } from "../data/today";
-import { type Localize, localizer } from "../localize";
+import { type Key, type Localize, localizer } from "../localize";
 import { parseItem } from "../views/shopping-view";
 import "../views/today-view";
 import { occurrenceColor, occurrenceTitle, time } from "../views/today-view";
@@ -326,8 +327,40 @@ class ShoppingCard extends HubbubCard {
   ];
 }
 
+class MealsCard extends HubbubCard {
+  protected defaultTitle() {
+    return this.localize("tab.meals");
+  }
+
+  protected body(store: Store) {
+    const t = this.localize;
+    const days = Math.min(Math.max(Number(this.config.days) || 3, 1), 14);
+    const first = localDay(new Date());
+    const rows = Array.from({ length: days }, (_, i) => addDays(first, i))
+      .map((day) => ({ day, meals: mealsOn(store.replica, day) }))
+      .filter((row) => row.meals.length);
+    if (!rows.length) return html`<p class="empty">${t("meals.nothing_planned")}</p>`;
+    return html`${rows.map(
+      ({ day, meals }) => html`<div class="day">
+          ${day === first
+            ? t("tasks.today")
+            : dayStart(day).toLocaleDateString(undefined, { weekday: "long" })}
+        </div>
+        <ul>${meals.map((meal) => {
+          const cook = meal.cook ? store.replica.get("members", meal.cook) : undefined;
+          return html`<li>
+            <span class="when">${t(`meals.slot.${slotOf(meal)}` as Key)}</span>
+            <span class="title">${meal.title}</span>
+            ${cook ? avatar(cook) : nothing}
+          </li>`;
+        })}</ul>`,
+    )}`;
+  }
+}
+
 define("hubbub-today-card-impl", TodayCard);
 define("hubbub-agenda-card-impl", AgendaCard);
 define("hubbub-tasks-card-impl", TasksCard);
 define("hubbub-points-card-impl", PointsCard);
 define("hubbub-shopping-card-impl", ShoppingCard);
+define("hubbub-meals-card-impl", MealsCard);

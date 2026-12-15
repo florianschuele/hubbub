@@ -6,15 +6,17 @@ title, so automations stay readable.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any
 
 from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse, callback
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import config_validation as cv
+from homeassistant.util import dt as dt_util
 import voluptuous as vol
 
 from .const import DOMAIN
-from .domain import SYSTEM, Household, Rejected, new_ulid
+from .domain import SYSTEM, Household, Rejected, meals, new_ulid
 from .notifier import Notifier, notifier_of
 
 SERVICE_ADD_TASK = "add_task"
@@ -22,7 +24,9 @@ SERVICE_COMPLETE_TASK = "complete_task"
 SERVICE_ADJUST_POINTS = "adjust_points"
 SERVICE_NOTIFY = "notify"
 SERVICE_SEND_DIGEST = "send_digest"
-VIEWS = ("today", "calendar", "tasks", "shopping", "more")
+SERVICE_PLAN_MEAL = "plan_meal"
+SERVICE_ADD_INGREDIENTS = "add_ingredients_to_list"
+VIEWS = ("today", "calendar", "tasks", "meals", "shopping", "more")
 
 ADD_TASK_SCHEMA = vol.Schema(
     {
@@ -52,6 +56,28 @@ NOTIFY_SCHEMA = vol.Schema(
     }
 )
 SEND_DIGEST_SCHEMA = vol.Schema({vol.Optional("members"): vol.All(cv.ensure_list, [cv.string])})
+PLAN_MEAL_SCHEMA = vol.Schema(
+    {
+        vol.Required("date"): cv.date,
+        vol.Required("title"): vol.All(cv.string, vol.Length(min=1, max=120)),
+        vol.Optional("slot"): vol.In(meals.SLOTS),
+        vol.Optional("ingredients"): vol.Any(
+            vol.All(cv.string, vol.Length(max=2000)),
+            vol.All(cv.ensure_list, [cv.string], vol.Length(max=meals.MAX_INGREDIENTS)),
+        ),
+        vol.Optional("cook"): cv.string,
+        vol.Optional("notes"): vol.All(cv.string, vol.Length(max=1000)),
+        vol.Optional("url"): vol.All(cv.string, vol.Length(max=500)),
+    }
+)
+ADD_INGREDIENTS_SCHEMA = vol.Schema(
+    {
+        vol.Optional("meal"): cv.string,
+        vol.Optional("date"): cv.date,
+        vol.Optional("slot"): vol.In(meals.SLOTS),
+        vol.Optional("list"): cv.string,
+    }
+)
 
 
 def _household(hass: HomeAssistant) -> Household:
@@ -85,14 +111,41 @@ def _find(household: Household, collection: str, key: str, value: str) -> dict[s
     return record
 
 
-def _apply(household: Household, op: dict[str, Any]) -> None:
-    [result] = household.apply([op], SYSTEM)
-    if result.status != "applied":
-        raise ServiceValidationError(
-            translation_domain=DOMAIN,
-            translation_key="rejected",
-            translation_placeholders={"error": result.error or result.status},
-        )
+def _apply(household: Household, *ops: dict[str, Any]) -> None:
+    for result in household.apply(list(ops), SYSTEM):
+        if result.status != "applied":
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="rejected",
+                translation_placeholders={"error": result.error or result.status},
+            )
+
+
+def _meal(household: Household, data: dict[str, Any]) -> dict[str, Any]:
+    """The meal an action means: by ID, else by day and slot (default: today's main meal)."""
+    meal: Mapping[str, Any] | None
+    if "meal" in data:
+        meal = household.get("meals", data["meal"])
+    else:
+        day = data.get("date") or dt_util.now().astimezone(household.tz).date()
+        on_day = meals.on_day(household, day)
+        if "slot" in data:
+            on_day = [m for m in on_day if meals.slot(m) == data["slot"]]
+        meal = meals.main_meal(on_day)
+    if meal is None:
+        raise ServiceValidationError(translation_domain=DOMAIN, translation_key="unknown_meal")
+    return dict(meal)
+
+
+def _shopping_list(household: Household, value: str | None) -> dict[str, Any]:
+    if value is not None:
+        return _find(household, "shopping_lists", "name", value)
+    lists = sorted(
+        household.records("shopping_lists"), key=lambda r: (r["position"] or 0, r["created_at"])
+    )
+    if not lists:
+        raise ServiceValidationError(translation_domain=DOMAIN, translation_key="no_list")
+    return lists[0]
 
 
 @callback
@@ -178,8 +231,59 @@ def async_setup_services(hass: HomeAssistant) -> None:
             members = [_find(household, "members", "name", m)["id"] for m in call.data["members"]]
         return {"sent": await _notifier(hass).async_send_digest(members)}
 
+    async def plan_meal(call: ServiceCall) -> dict[str, Any]:
+        household = _household(hass)
+        day = call.data["date"]
+        slot = call.data.get("slot", "dinner")
+        fields: dict[str, Any] = {
+            "date": day.isoformat(),
+            "slot": slot,
+            "title": call.data["title"],
+        }
+        if "ingredients" in call.data:
+            value = call.data["ingredients"]
+            fields["ingredients"] = value if isinstance(value, str) else "\n".join(value)
+        for key in ("notes", "url"):
+            if key in call.data:
+                fields[key] = call.data[key] or None
+        if "cook" in call.data:
+            fields["cook"] = _find(household, "members", "name", call.data["cook"])["id"]
+        # Planning the same slot again replaces the meal, so automations can rerun.
+        same = [m for m in meals.on_day(household, day) if meals.slot(m) == slot]
+        meal_id = same[0]["id"] if len(same) == 1 else new_ulid()
+        _apply(
+            household,
+            {
+                "id": new_ulid(),
+                "type": "put",
+                "collection": "meals",
+                "record_id": meal_id,
+                "fields": fields,
+            },
+        )
+        return {"meal_id": meal_id}
+
+    async def add_ingredients(call: ServiceCall) -> dict[str, Any]:
+        household = _household(hass)
+        meal = _meal(household, dict(call.data))
+        shopping_list = _shopping_list(household, call.data.get("list"))
+        ops, skipped = meals.shopping_ops(household, meal, shopping_list["id"])
+        if ops:
+            _apply(household, *ops)
+        return {"added": len(ops), "already_on_list": skipped, "list": shopping_list["name"]}
+
     hass.services.async_register(
         DOMAIN, SERVICE_ADD_TASK, add_task, ADD_TASK_SCHEMA, SupportsResponse.OPTIONAL
+    )
+    hass.services.async_register(
+        DOMAIN, SERVICE_PLAN_MEAL, plan_meal, PLAN_MEAL_SCHEMA, SupportsResponse.OPTIONAL
+    )
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_ADD_INGREDIENTS,
+        add_ingredients,
+        ADD_INGREDIENTS_SCHEMA,
+        SupportsResponse.OPTIONAL,
     )
     hass.services.async_register(
         DOMAIN, SERVICE_NOTIFY, notify, NOTIFY_SCHEMA, SupportsResponse.OPTIONAL

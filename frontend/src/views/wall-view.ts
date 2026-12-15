@@ -7,6 +7,7 @@ import { avatarStyles, sharedStyles } from "../components/styles";
 import { addDays, covers, dayStart, localDay } from "../data/agenda";
 import { balance, bucket, byDue, memberName, reserved, responsible } from "../data/chores";
 import type { HaError, HaWall, WallSession } from "../data/ha-transport";
+import { mainMeal, mealsOn } from "../data/meals";
 import { localToday } from "../data/recurrence";
 import type { Replica } from "../data/replica";
 import type { SyncStatus } from "../data/sync-engine";
@@ -22,6 +23,7 @@ import {
   type WallSettings,
 } from "../data/wall-settings";
 import type { Localize } from "../localize";
+import "./pinboard";
 import { occurrenceColor, occurrenceTitle, time, weatherBlock, weatherStyles } from "./today-view";
 
 const IDLE_MS = 60_000;
@@ -219,7 +221,13 @@ export class HubbubWallView extends LitElement {
             })}
           </div>
         </section>
-        ${this.renderShopping()}
+        <div class="side">
+          ${this.renderShopping()}
+          <section class="card notes">
+            <hubbub-pinboard large .replica=${this.replica} .localize=${this.localize}
+              .revision=${this.revision}></hubbub-pinboard>
+          </section>
+        </div>
       </div>
     `;
   }
@@ -234,12 +242,13 @@ export class HubbubWallView extends LitElement {
       ${days.map((day) => {
         const items = all.filter((o) => covers(o, day));
         const shown = day === first ? items.filter((o) => o.allDay || o.end > this.now) : items;
-        if (!shown.length && day !== first) return nothing;
+        const meal = mainMeal(mealsOn(this.replica, day));
+        if (!shown.length && !meal && day !== first) return nothing;
         return html`<div class="week-day ${day === first ? "today" : ""}">
           <div class="label">${day === first
             ? t("tasks.today")
             : dayStart(day).toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "numeric" })}</div>
-          ${shown.length === 0 ? html`<div class="empty">${t("today.nothing_left")}</div>` : nothing}
+          ${shown.length === 0 && !meal ? html`<div class="empty">${t("today.nothing_left")}</div>` : nothing}
           ${shown.slice(0, WEEK_ITEMS_PER_DAY).map(
             (o) => html`<div class="entry">
               <span class="dot" style=${styleMap({ background: occurrenceColor(o, this.replica) })}></span>
@@ -249,6 +258,13 @@ export class HubbubWallView extends LitElement {
           )}
           ${shown.length > WEEK_ITEMS_PER_DAY
             ? html`<div class="empty">${t("calendar.more", { n: String(shown.length - WEEK_ITEMS_PER_DAY) })}</div>`
+            : nothing}
+          ${meal
+            ? html`<div class="entry meal">
+                <span class="dot" aria-hidden="true"></span>
+                <span class="when" aria-label=${t("meals.title")}>🍽</span>
+                <span class="what">${meal.title}</span>
+              </div>`
             : nothing}
         </div>`;
       })}
@@ -575,6 +591,17 @@ export class HubbubWallView extends LitElement {
       }
       .overview > .card {
         margin: 0;
+      }
+      .side {
+        display: flex;
+        flex-direction: column;
+        gap: 20px;
+      }
+      .side > .card {
+        margin: 0;
+      }
+      .entry.meal .dot {
+        background: transparent;
       }
       .people .hint {
         margin-top: 0;

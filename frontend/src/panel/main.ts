@@ -21,6 +21,7 @@ import { sharedStyles } from "../components/styles";
 import "../views/calendar-view";
 import type { HaCalendar } from "../views/calendar-view";
 import "../views/devices-view";
+import "../views/meals-view";
 import "../views/members-view";
 import "../views/rewards-view";
 import "../views/shopping-view";
@@ -37,7 +38,15 @@ interface Hass {
   entities?: Record<string, { platform?: string }>;
 }
 
-type Tab = "today" | "tasks" | "calendar" | "shopping" | "rewards" | "members" | "devices";
+type Tab =
+  | "today"
+  | "tasks"
+  | "calendar"
+  | "meals"
+  | "shopping"
+  | "rewards"
+  | "members"
+  | "devices";
 
 interface Route {
   prefix: string;
@@ -181,7 +190,7 @@ export class HubbubPanel extends LitElement {
   }
 
   private tabs(): Tab[] {
-    const tabs: Tab[] = ["today", "tasks", "calendar", "shopping", "rewards", "members"];
+    const tabs: Tab[] = ["today", "tasks", "calendar", "meals", "shopping", "rewards", "members"];
     return this.info?.is_admin ? [...tabs, "devices"] : tabs;
   }
 
@@ -221,6 +230,9 @@ export class HubbubPanel extends LitElement {
         return html`<hubbub-rewards-view .replica=${this.replica} .localize=${this.localize}
           .revision=${this.revision} .me=${this.info!.member_id} .isAdult=${this.info!.is_adult}
           .isAdmin=${this.info!.is_admin} .admin=${this.admin}></hubbub-rewards-view>`;
+      case "meals":
+        return html`<hubbub-meals-view .replica=${this.replica} .localize=${this.localize}
+          .revision=${this.revision}></hubbub-meals-view>`;
       case "shopping":
         return html`<hubbub-shopping-view .replica=${this.replica} .localize=${this.localize}
           .revision=${this.revision}></hubbub-shopping-view>`;

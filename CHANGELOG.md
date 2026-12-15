@@ -4,6 +4,23 @@ All notable changes are listed here. The project follows semantic versioning.
 
 ## [Unreleased]
 
+### Added (0.8: meals and pinboard)
+
+- Meal plan: a week at a time in the app and the panel, breakfast to snack,
+  with who cooks, ingredients, notes and a recipe link
+- Ingredients to a shopping list with one tap; amounts and units are read
+  from each line ("500 g spaghetti", "1½ cups flour", "2 Zehen Knoblauch"),
+  and what is already on the list is skipped
+- Pinboard: notes for everyone, in five colors, optionally until a date; on
+  the Today view, the wall and the ESP32 display
+- Today's meals on the Today view, the wall's week, the ESP32 display and the
+  Today card; a new `hubbub-meals-card`
+- `sensor.hubbub_meal_today`; `meals` and `notes` attributes on
+  `sensor.hubbub_today`
+- `hubbub.plan_meal` and `hubbub.add_ingredients_to_list` actions;
+  docs/meals.md
+- The phone app's tab bar has six tabs (Meals is new) and fits 360 px screens
+
 ### Added (0.7: ESP32 display)
 
 - An ESPHome package and display component: today's events and everyone's
