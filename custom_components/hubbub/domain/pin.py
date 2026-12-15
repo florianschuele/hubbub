@@ -24,7 +24,7 @@ MAX_LOCK_SECONDS = 3600.0
 
 def valid_pin(pin: object) -> bool:
     """Whether ``pin`` is 4 to 8 digits."""
-    return isinstance(pin, str) and _PIN_RE.match(pin) is not None
+    return isinstance(pin, str) and _PIN_RE.fullmatch(pin) is not None
 
 
 def hash_pin(pin: str) -> str:

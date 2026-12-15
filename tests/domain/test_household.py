@@ -288,3 +288,29 @@ def test_persistence_round_trip(hh: Household, clock: Clock) -> None:
     assert restored.changes_since(0) == hh.changes_since(0)
     # remembered operation ids survive a restart
     assert restored.apply([op], SYSTEM)[0].status == "duplicate"
+
+
+def test_hostile_values_are_rejected_not_raised(hh: Household) -> None:
+    """Anything a client sends ends as a result; a batch is never left half done."""
+    list_id = make_list(hh)
+    item = new_ulid()
+    ops = [
+        put("shopping_items", item, list_id=list_id, name="Milk"),
+        put("shopping_items", new_ulid(), list_id=list_id, name="Huge", position=10**400),
+        put("shopping_items", new_ulid(), list_id=list_id, name="Huge", quantity=-(10**30)),
+        put("shopping_items", new_ulid() + "\n", list_id=list_id, name="Newline"),
+        {**put("shopping_items", new_ulid(), list_id=list_id, name="Id"), "id": new_ulid() + "\n"},
+        put("events", new_ulid(), summary="Party", start="2026-12-24\n", end="2026-12-25"),
+        put("members", new_ulid(), name="Eve", kind="adult", color="#123456\n"),
+    ]
+    results = hh.apply(ops, ADMIN)
+    assert [r.status for r in results] == ["applied"] + ["rejected"] * 6
+    assert [r.error for r in results[1:]] == [
+        "invalid:position",
+        "invalid:quantity",
+        "invalid_record_id",
+        "invalid_op",
+        "invalid:start",
+        "invalid:color",
+    ]
+    assert hh.get("shopping_items", item) is not None

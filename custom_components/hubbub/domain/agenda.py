@@ -42,9 +42,9 @@ _ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
 
 def parse_when(value: str) -> date | datetime:
     """Parse a stored time: a date, or a naive wall-clock datetime."""
-    if _DATE_RE.match(value):
+    if _DATE_RE.fullmatch(value):
         return date.fromisoformat(value)
-    if _DATETIME_RE.match(value):
+    if _DATETIME_RE.fullmatch(value):
         return datetime.fromisoformat(value)
     raise ValueError("invalid time")
 
@@ -63,12 +63,12 @@ def normalize_when(value: str) -> str:
 
 def is_all_day(value: str) -> bool:
     """Whether a stored time is a plain date."""
-    return _DATE_RE.match(value) is not None
+    return _DATE_RE.fullmatch(value) is not None
 
 
 def validate_tz(value: str) -> str:
     """Validate an IANA time zone name."""
-    if not _TZ_RE.match(value):
+    if not _TZ_RE.fullmatch(value):
         raise ValueError("invalid time zone")
     try:
         ZoneInfo(value)
@@ -112,9 +112,9 @@ def to_rfc_id(wall: str) -> str:
 
 def from_rfc_id(value: str) -> str:
     """Accept a RECURRENCE-ID in basic (iCalendar) or extended (stored) form."""
-    if re.match(r"^\d{8}$", value):
+    if re.fullmatch(r"\d{8}", value):
         return f"{value[:4]}-{value[4:6]}-{value[6:]}"
-    if re.match(r"^\d{8}T\d{6}Z?$", value):
+    if re.fullmatch(r"\d{8}T\d{6}Z?", value):
         return datetime.strptime(value[:15], "%Y%m%dT%H%M%S").isoformat()
     return normalize_when(value)
 

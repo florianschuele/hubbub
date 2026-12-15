@@ -262,6 +262,32 @@ def test_tasks_are_not_edited_on_the_wall(family: Family) -> None:
     assert family.refused(op, family.mom_phone) == "invalid_ref:assignees"
 
 
+def test_children_cannot_give_themselves_points(family: Family) -> None:
+    """A child with their own Home Assistant login plans tasks without points."""
+    ann = Principal(Role.MEMBER, family.ann)
+    unlinked = Principal(Role.MEMBER)  # an HA user who is no member, e.g. the kitchen tablet
+    for principal in (ann, unlinked):
+        op = put("tasks", new_ulid(), title="Free points", assignees=[family.ann], points=10_000)
+        assert family.refused(op, principal) == "adults_only"
+    # a chore a parent set up stays as it is
+    chore = family.task(title="Tidy up", assignees=[family.ann], points=10, needs_approval=True)
+    for change in ({"needs_approval": False}, {"points": 500}, {"title": "Done"}):
+        assert family.refused(put("tasks", chore, **change), ann) == "adults_only"
+    assert family.refused(delete("tasks", chore), ann) == "adults_only"
+    # checking it off still waits for a parent
+    family.complete(chore, family.ann, ann)
+    assert family.hh.balance(family.ann) == 0
+    # their own to-do without points is theirs to plan
+    own = new_ulid()
+    family.ok(put("tasks", own, title="Read a book", assignees=[family.ann]), ann)
+    family.ok(put("tasks", own, title="Read two books"), ann)
+    assert family.refused(put("tasks", own, points=1), ann) == "adults_only"
+    family.ok(delete("tasks", own), ann)
+    # someone else's to-do is not
+    other = family.task(title="Bake", assignees=[family.ben])
+    assert family.refused(put("tasks", other, title="Burn"), ann) == "adults_only"
+
+
 def test_rotation_follows_edits_and_member_removal(family: Family) -> None:
     task = family.task(
         title="Dishes",

@@ -160,8 +160,23 @@ class EventRules(Rules):
         return values
 
 
+def _own_plain_task(task: Mapping[str, Any], principal: Principal) -> bool:
+    """A task without points or approval that this principal created."""
+    return (
+        principal.member_id is not None
+        and task.get("created_by") == principal.member_id
+        and not task.get("points")
+        and not task.get("needs_approval")
+    )
+
+
 class TaskRules(Rules):
-    """Repeat rules need a due date; rotating tasks always know whose turn it is."""
+    """Repeat rules need a due date; rotating tasks always know whose turn it is.
+
+    Chores with points are set up by adults. Anyone else (a child with a Home
+    Assistant login, an HA user who is no member) may plan only their own
+    tasks without points, so nobody can award themselves points.
+    """
 
     def check_put(
         self,
@@ -170,9 +185,21 @@ class TaskRules(Rules):
         values: dict[str, Any],
         principal: Principal,
     ) -> dict[str, Any]:
+        if not is_adult(household, principal):
+            if existing is not None and not _own_plain_task(existing, principal):
+                raise Rejected("adults_only")
+            if values.get("points") or values.get("needs_approval"):
+                raise Rejected("adults_only")
         if _merged(existing, values, "repeat") and not _merged(existing, values, "due"):
             raise Rejected("required:due")
         return values
+
+    def check_delete(
+        self, household: Household, record: Mapping[str, Any], principal: Principal
+    ) -> None:
+        # deleting also removes the completions, the history adults decide on
+        if not is_adult(household, principal) and not _own_plain_task(record, principal):
+            raise Rejected("adults_only")
 
     def after_put(
         self,

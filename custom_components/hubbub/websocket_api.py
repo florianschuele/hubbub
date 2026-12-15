@@ -17,10 +17,10 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 import voluptuous as vol
 
+from .callers import principal_for_user
 from .const import CONF_HOUSEHOLD_NAME, DOMAIN, SIGNAL_CHANGED
 from .domain import (
     MAX_OPS_PER_REQUEST,
-    Household,
     Principal,
     Rejected,
     RequestError,
@@ -59,15 +59,6 @@ def async_setup(hass: HomeAssistant) -> None:
 def _entry(hass: HomeAssistant) -> HubbubConfigEntry | None:
     entries = hass.config_entries.async_loaded_entries(DOMAIN)
     return entries[0] if entries else None
-
-
-def principal_for_user(household: Household, user: User) -> Principal:
-    """Map an HA user to a planner principal."""
-    member_id = next(
-        (m["id"] for m in household.records("members") if m.get("ha_user_id") == user.id),
-        None,
-    )
-    return Principal(Role.ADMIN if user.is_admin else Role.MEMBER, member_id)
 
 
 def _not_loaded(connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
@@ -410,8 +401,9 @@ async def ws_wall_unlock(
         if pin is None:
             connection.send_error(msg["id"], "pin_required", "pin_required")
             return
+        # Counted before the (slow) check, so guesses sent at once all count.
+        wall.guard.failed(member_id)
         if not await hass.async_add_executor_job(verify_pin, pin, pin_hash):
-            wall.guard.failed(member_id)
             connection.send_error(msg["id"], "wrong_pin", "wrong_pin")
             return
         wall.guard.succeeded(member_id)

@@ -20,16 +20,16 @@ Assistant, so a bug in it is a bug in Home Assistant.
 | Layer | What is implemented |
 |---|---|
 | Edge | Path allowlist at the tunnel/proxy ([remote-access.md](remote-access.md)); exposure self-check with repair issue and `binary_sensor.hubbub_exposure_problem` |
-| Invisibility | Anything not a valid signed request (or a pairing request during an open window) gets the same bare `404: Not Found` as an unknown path. Also while remote access is off. |
-| Authentication | ECDSA P-256 signatures with non-extractable WebCrypto keys; signed over the configured public host, method, path, timestamp, nonce and body hash; ±5 min timestamp window; nonce cache against replay; unknown device IDs cost the same verification work |
-| Pairing | `/pair` exists only while an admin has a window open (10 min, one device); 128-bit secret in the QR link fragment; 8-character code for manual entry with 5 attempts per window; four check digits derived from credential and public key, compared on phone and in HA before an admin confirms |
+| Invisibility | Anything not a valid signed request (or a pairing request during an open window) gets the same bare `404: Not Found` as an unknown path, whatever the method (no `405`). Also while remote access is off. |
+| Authentication | ECDSA P-256 signatures with non-extractable WebCrypto keys; signed over the configured public host, method, path, timestamp, nonce and body hash; ±5 min timestamp window; nonce cache against replay, and requests signed before the gateway (re)started are refused, since the cache is in memory; unknown device IDs cost the same verification work |
+| Pairing | `/pair` exists only while an admin has a window open (10 min, one device); 128-bit secret in the QR link fragment; 8-character code for manual entry with 5 attempts per window; one registration per window even for requests that arrive at the same moment; four check digits derived from credential and public key, compared on phone and in HA before an admin confirms |
 | Authorization | A device acts as exactly one adult member, with the `member` role: no member administration, no access to devices, settings or audit log |
 | Isolation | The gateway package imports nothing from Home Assistant and never sees `hass`; it gets a narrow facade over the household. `tests/test_architecture.py` enforces this; `tests/integration/test_gateway.py` checks that device credentials open no HA API |
 | Input | Body limit 256 KB, at most 500 operations, schema validation of every field, unknown fields rejected |
-| Rate limits | Global, per address and per device; pairing 5/min per address; 20 failed authentications in 10 min lock the address out for 15 min. A *revoked* phone that still signs correctly does not count, so a forgotten phone cannot lock out a household behind one NAT address |
+| Rate limits | Per address (IPv6 by /64), global and per device, in that order, so one address cannot use up everyone's share; the request body is read only after these checks; pairing 5/min per address; 20 failed authentications in 10 min lock a public address out for 15 min. Loopback and private addresses are never locked out: there they stand for a proxy that does not pass on client addresses, or for everyone at home. A *revoked* phone that still signs correctly does not count either, so a forgotten phone cannot lock out a household behind one NAT address |
 | CORS | Only the central app origin, if enabled; never a wildcard; no credentials. Hygiene, not authentication |
 | Storage | Public keys only; a leaked backup cannot impersonate a device |
-| Visibility | Audit log (pairing, confirmation, revocation, failed authentication, replay, lockout, on/off) in the Devices tab; `hubbub_device_paired` and `hubbub_auth_lockout` events |
+| Visibility | Audit log (pairing, confirmation, revocation, failed authentication, replay, lockout, on/off) in the Devices tab, 500 entries; failed attempts are dropped first, so a flood of them cannot push out who paired or revoked a phone; `hubbub_device_paired` and `hubbub_auth_lockout` events |
 | Hygiene | Devices unused for 180 days are revoked automatically; one-click revoke; deleting a member revokes their devices |
 | Kill switch | `switch.hubbub_remote_access` |
 
@@ -81,6 +81,10 @@ Assistant, so a bug in it is a bug in Home Assistant.
 - Points are written only by the server, as a consequence of an approved
   completion or reward, or by an admin. Clients cannot write the ledger, the
   completion status on creation, or the points a completion is worth.
+- Chores with points or approval are set up by adults. Anyone else (a child
+  with their own Home Assistant login, an HA user who is no member) may add
+  and change only their own tasks without points, and cannot change or
+  delete anyone else's, so nobody can give themselves points.
 - "Adult" means: an HA admin, a paired phone (phones belong to adult members),
   an HA user linked to an adult member, or the wall tablet while an adult with
   a PIN is selected. Only adults approve.
@@ -89,9 +93,28 @@ Assistant, so a bug in it is a bug in Home Assistant.
   is bound to that HA user and expires after two minutes without activity.
 - Member PINs are 4–8 digits, stored as PBKDF2-SHA256 hashes and never sent
   to clients (`has_pin` is). Five wrong PINs lock the member for a minute,
-  doubling with every further failure up to an hour. A 4-digit PIN keeps a
+  doubling with every further failure up to an hour. An attempt counts before
+  it is checked, so guesses sent all at once are limited the same way. The
+  lock is per member: someone with Home Assistant access can keep a parent's
+  PIN locked by guessing wrong on purpose (the parent can still approve on
+  their phone or in the panel). A 4-digit PIN keeps a
   child from approving their own rewards; it does not protect against an
   attacker with Home Assistant access.
+
+## Home Assistant actions and entities
+
+- Actions (`hubbub.*`) and the to-do lists act as the Home Assistant user who
+  called them, with the same rights as in the panel: an admin as an admin,
+  anyone else as the member they are linked to. A child's chore ticked off
+  in Home Assistant's to-do panel waits for a parent, as it does on the wall.
+- Automations and scripts that no user started act as Home Assistant itself
+  and may do anything an admin may. A script a user starts from a dashboard
+  acts as that user.
+- `hubbub.adjust_points` is for admins (and automations) only.
+- Calendar changes from Home Assistant's calendar panel carry no user; they
+  act as Home Assistant itself. Events have no adult-only parts, so this
+  grants nothing a member could not do anyway. Moving an item in a shopping
+  list in the to-do panel is the same: it only changes the order.
 
 ## ESP32 displays
 
@@ -114,6 +137,9 @@ Assistant, so a bug in it is a bug in Home Assistant.
 
 ## The phone
 
+- The app served by Home Assistant itself (`/hubbub-app/`) carries its
+  content security policy in the page, since Home Assistant sets no such
+  headers for it; the central app gets it as a header as well.
 - The private key is created non-extractable and stored in IndexedDB; scripts
   can sign with it but cannot export it.
 - The pairing secret travels in the URL fragment, which browsers do not send to
@@ -132,6 +158,17 @@ See [central-app.md](central-app.md).
 - A CORS preflight from the central app origin is answered while remote access
   is on, which tells a scanner that sends exactly that `Origin` that something
   answers. It reveals nothing else.
-- Users of the central app trust its maintainers and hosting.
+- Users of the central app trust its maintainers and hosting. A
+  compromised central app could act as every phone that uses it: read and
+  change the planner as that phone's member, and approve. It could not reach
+  Home Assistant beyond the gateway. Households that do not want this switch
+  the central app off and use `/hubbub-app/` (Devices tab).
+- A pairing link can name any gateway. Someone who sends a family member a
+  link to their own Home Assistant could pair that phone there; it would show
+  the other household, not give access to the family's own. The app names
+  the host before pairing.
+- Behind a proxy that does not pass on client addresses, all phones share
+  one address, and a flood from one attacker uses up their common rate
+  limit ([remote-access.md](remote-access.md) shows how to set it up).
 - Phone clocks more than 5 minutes off cannot sync (requests are refused like
   any other invalid request).

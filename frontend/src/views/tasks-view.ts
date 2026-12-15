@@ -150,7 +150,7 @@ export class HubbubTasksView extends LitElement {
       <li>
         <button class="check" aria-label=${t("tasks.check")} title=${t("tasks.check")}
           @click=${() => this.check(task)}>✓</button>
-        <div class="body" @click=${() => this.edit(task.id)}>
+        <div class="body" @click=${() => this.mayEdit(task) && this.edit(task.id)}>
           <span class="title">${task.title}</span>
           <span class="meta">${meta.join(" · ")}</span>
         </div>
@@ -256,6 +256,11 @@ export class HubbubTasksView extends LitElement {
 
   // ------------------------------------------------------------- editor
 
+  /** Adults change any task; others only their own, without points (as the server checks). */
+  private mayEdit(task: Task): boolean {
+    return this.isAdult || (task.created_by === this.me && !task.points && !task.needs_approval);
+  }
+
   private edit(id: string) {
     this.editing = id;
     const task = id === "new" ? undefined : this.replica.get("tasks", id);
@@ -293,9 +298,12 @@ export class HubbubTasksView extends LitElement {
         <label>${t("tasks.due")}
           <input type="date" name="due" .value=${task?.due ?? ""} />
         </label>
-        <label>${t("tasks.points")}
-          <input type="number" name="points" min="0" max="10000" .value=${String(task?.points ?? 0)} />
-        </label>
+        ${this.isAdult
+          ? html`<label>${t("tasks.points")}
+              <input type="number" name="points" min="0" max="10000"
+                .value=${String(task?.points ?? 0)} />
+            </label>`
+          : nothing}
       </div>
       <div class="row">
         <label>${t("tasks.repeat")}
@@ -327,10 +335,12 @@ export class HubbubTasksView extends LitElement {
             )}
           </fieldset>`
         : nothing}
-      <label class="toggle">
-        <input type="checkbox" name="needs_approval" ?checked=${!!task?.needs_approval} />
-        ${t("tasks.needs_approval")}
-      </label>
+      ${this.isAdult
+        ? html`<label class="toggle">
+            <input type="checkbox" name="needs_approval" ?checked=${!!task?.needs_approval} />
+            ${t("tasks.needs_approval")}
+          </label>`
+        : nothing}
       <textarea name="notes" maxlength="1000" placeholder=${t("tasks.notes")}
         .value=${task?.notes ?? ""}></textarea>
       <div class="actions">
@@ -360,9 +370,14 @@ export class HubbubTasksView extends LitElement {
       repeat:
         buildRepeat(freq, Number(data.get("interval") ?? 1), data.getAll("byday").map(String), due) ||
         null,
-      points: Math.max(0, Math.floor(Number(data.get("points") ?? 0))) || 0,
-      needs_approval: data.get("needs_approval") === "on",
       notes: String(data.get("notes") ?? "") || null,
+      // points and approval are for adults to set
+      ...(this.isAdult
+        ? {
+            points: Math.max(0, Math.floor(Number(data.get("points") ?? 0))) || 0,
+            needs_approval: data.get("needs_approval") === "on",
+          }
+        : {}),
     };
     if (!fields.title) return;
     if (task) this.replica.put("tasks", task.id, fields);

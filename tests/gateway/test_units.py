@@ -15,11 +15,13 @@ from custom_components.hubbub.gateway.signature import (
     verify,
 )
 from custom_components.hubbub.gateway.state import (
+    AUDIT_LIMIT,
     DEVICE_ACTIVE,
     DEVICE_REVOKED,
     GatewayState,
     normalize_public_url,
 )
+from custom_components.hubbub.gateway.views import client_key, shared_address
 from tests.device_signer import TestDevice, b64
 
 
@@ -151,3 +153,33 @@ def test_state_round_trip_and_hygiene() -> None:
         "confirmed",
         "deactivated",
     ]
+
+
+@pytest.mark.parametrize(
+    ("remote", "key", "shared"),
+    [
+        ("93.184.215.14", "93.184.215.14", False),
+        ("::ffff:93.184.215.14", "93.184.215.14", False),
+        ("2a00:1450:4001:82a:3:4:5:6", "2a00:1450:4001:82a::/64", False),
+        ("2a00:1450:4001:82a:aaaa::1", "2a00:1450:4001:82a::/64", False),
+        ("127.0.0.1", "127.0.0.1", True),
+        ("::1", "::1", True),
+        ("192.168.1.20", "192.168.1.20", True),
+        ("172.30.32.1", "172.30.32.1", True),
+        ("fd00::5", "fd00::/64", True),
+        (None, "unknown", True),
+    ],
+)
+def test_client_addresses(remote: str | None, key: str, shared: bool) -> None:
+    assert client_key(remote) == key
+    assert shared_address(remote) is shared
+
+
+def test_failed_attempts_cannot_flush_the_audit_log() -> None:
+    state = GatewayState.from_data(None, now=lambda: datetime(2026, 12, 15, tzinfo=UTC))
+    state.log("paired", device_id="D1")
+    state.log("revoked", device_id="D1")
+    for _ in range(AUDIT_LIMIT * 2):
+        state.log("auth_failed", source_ip="198.51.100.1")
+    assert len(state.audit) == AUDIT_LIMIT
+    assert [e.kind for e in state.audit[:2]] == ["paired", "revoked"]

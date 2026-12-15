@@ -120,6 +120,9 @@ class Field:
             case Kind.NUM:
                 if isinstance(value, bool) or not isinstance(value, int | float):
                     raise ValidationError("invalid", name)
+                # a JSON number may have 400 digits; as a float it is infinite
+                if isinstance(value, int) and abs(value) > 2**53:
+                    raise ValidationError("invalid", name)
                 if not math.isfinite(value):
                     raise ValidationError("invalid", name)
                 self._check_range(name, value)
@@ -143,7 +146,7 @@ class Field:
                     raise ValidationError("invalid", name)
                 return value
             case Kind.COLOR:
-                if not isinstance(value, str) or not _COLOR_RE.match(value):
+                if not isinstance(value, str) or not _COLOR_RE.fullmatch(value):
                     raise ValidationError("invalid", name)
                 return value.lower()
             case Kind.REF:
@@ -419,7 +422,7 @@ WEATHER = Collection(
 
 def _check_url(value: str) -> str:
     """A web link: http(s), no spaces, no credentials."""
-    if not re.match(r"^https?://[^\s/@]+(/\S*)?$", value):
+    if not re.fullmatch(r"https?://[^\s/@]+(/\S*)?", value):
         raise ValueError("invalid url")
     return value
 

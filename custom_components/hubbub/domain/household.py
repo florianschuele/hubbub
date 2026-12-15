@@ -416,6 +416,10 @@ class Household:
             result = OpResult(op_id, "rejected", err.code)
         except ValidationError as err:
             result = OpResult(op_id, "rejected", str(err))
+        except Exception:
+            # A bug must not end the batch half applied, unsaved and unannounced.
+            _LOGGER.exception("Hubbub could not apply %s", op_id)
+            result = OpResult(op_id, "rejected", "internal")
         self._seen_ops[op_id] = _iso(self._now())
         return result
 

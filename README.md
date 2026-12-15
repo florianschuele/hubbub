@@ -75,7 +75,8 @@ Assistant itself.
   `hubbub.complete_task`, `hubbub.adjust_points`, `hubbub.plan_meal`,
   `hubbub.add_ingredients_to_list`, `hubbub.notify`, `hubbub.send_digest`) for
   automations; a to-do list per member with their
-  tasks (`todo.hubbub_tasks_<member>`)
+  tasks (`todo.hubbub_tasks_<member>`). Actions and to-do lists act with the
+  rights of the user who uses them; automations may do anything an admin may.
 - Data is stored in Home Assistant's `.storage` and is part of every backup
 - **Phone app**: an installable web app (from `https://hubbub.schuele-embedded.de`
   or served by your own Home Assistant at `/hubbub-app/`) that works offline and

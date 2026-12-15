@@ -12,11 +12,13 @@ from typing import Any
 from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse, callback
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers.service import async_register_admin_service
 from homeassistant.util import dt as dt_util
 import voluptuous as vol
 
+from .callers import principal_for_context
 from .const import DOMAIN
-from .domain import SYSTEM, Household, Rejected, meals, new_ulid
+from .domain import Household, Principal, Rejected, meals, new_ulid
 from .notifier import Notifier, notifier_of
 
 SERVICE_ADD_TASK = "add_task"
@@ -111,8 +113,8 @@ def _find(household: Household, collection: str, key: str, value: str) -> dict[s
     return record
 
 
-def _apply(household: Household, *ops: dict[str, Any]) -> None:
-    for result in household.apply(list(ops), SYSTEM):
+def _apply(household: Household, principal: Principal, *ops: dict[str, Any]) -> None:
+    for result in household.apply(list(ops), principal):
         if result.status != "applied":
             raise ServiceValidationError(
                 translation_domain=DOMAIN,
@@ -154,6 +156,7 @@ def async_setup_services(hass: HomeAssistant) -> None:
 
     async def add_task(call: ServiceCall) -> dict[str, Any]:
         household = _household(hass)
+        caller = await principal_for_context(hass, household, call.context)
         fields: dict[str, Any] = {"title": call.data["title"]}
         if "assignees" in call.data:
             fields["assignees"] = [
@@ -167,6 +170,7 @@ def async_setup_services(hass: HomeAssistant) -> None:
         task_id = new_ulid()
         _apply(
             household,
+            caller,
             {
                 "id": new_ulid(),
                 "type": "put",
@@ -179,6 +183,7 @@ def async_setup_services(hass: HomeAssistant) -> None:
 
     async def complete_task(call: ServiceCall) -> None:
         household = _household(hass)
+        caller = await principal_for_context(hass, household, call.context)
         task = _find(household, "tasks", "title", call.data["task"])
         if "member" in call.data:
             member_id = _find(household, "members", "name", call.data["member"])["id"]
@@ -190,6 +195,7 @@ def async_setup_services(hass: HomeAssistant) -> None:
             raise ServiceValidationError(translation_domain=DOMAIN, translation_key="member_needed")
         _apply(
             household,
+            caller,
             {
                 "id": new_ulid(),
                 "type": "put",
@@ -233,6 +239,7 @@ def async_setup_services(hass: HomeAssistant) -> None:
 
     async def plan_meal(call: ServiceCall) -> dict[str, Any]:
         household = _household(hass)
+        caller = await principal_for_context(hass, household, call.context)
         day = call.data["date"]
         slot = call.data.get("slot", "dinner")
         fields: dict[str, Any] = {
@@ -253,6 +260,7 @@ def async_setup_services(hass: HomeAssistant) -> None:
         meal_id = same[0]["id"] if len(same) == 1 else new_ulid()
         _apply(
             household,
+            caller,
             {
                 "id": new_ulid(),
                 "type": "put",
@@ -265,11 +273,12 @@ def async_setup_services(hass: HomeAssistant) -> None:
 
     async def add_ingredients(call: ServiceCall) -> dict[str, Any]:
         household = _household(hass)
+        caller = await principal_for_context(hass, household, call.context)
         meal = _meal(household, dict(call.data))
         shopping_list = _shopping_list(household, call.data.get("list"))
         ops, skipped = meals.shopping_ops(household, meal, shopping_list["id"])
         if ops:
-            _apply(household, *ops)
+            _apply(household, caller, *ops)
         return {"added": len(ops), "already_on_list": skipped, "list": shopping_list["name"]}
 
     hass.services.async_register(
@@ -292,4 +301,7 @@ def async_setup_services(hass: HomeAssistant) -> None:
         DOMAIN, SERVICE_SEND_DIGEST, send_digest, SEND_DIGEST_SCHEMA, SupportsResponse.OPTIONAL
     )
     hass.services.async_register(DOMAIN, SERVICE_COMPLETE_TASK, complete_task, COMPLETE_TASK_SCHEMA)
-    hass.services.async_register(DOMAIN, SERVICE_ADJUST_POINTS, adjust_points, ADJUST_POINTS_SCHEMA)
+    # Points by hand are an admin's (as in the panel); automations may too.
+    async_register_admin_service(
+        hass, DOMAIN, SERVICE_ADJUST_POINTS, adjust_points, ADJUST_POINTS_SCHEMA
+    )

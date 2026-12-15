@@ -78,3 +78,15 @@ async def test_remove_deletes_storage(hass: HomeAssistant, setup_hubbub, hass_st
     assert await hass.config_entries.async_remove(entry_id)
     await hass.async_block_till_done()
     assert not [k for k in hass_storage if k.startswith(f"hubbub.{entry_id}")]
+
+
+async def test_home_assistant_shows_hubbubs_icon(hass, setup_hubbub, hass_client) -> None:
+    """The icon comes with the integration (brand/), not from a CDN."""
+    from homeassistant.setup import async_setup_component
+
+    assert await async_setup_component(hass, "brands", {})
+    client = await hass_client()
+    for image in ("icon.png", "icon@2x.png", "logo.png"):
+        resp = await client.get(f"/api/brands/integration/hubbub/{image}")
+        assert resp.status == 200, image
+        assert (await resp.read()).startswith(b"\x89PNG")

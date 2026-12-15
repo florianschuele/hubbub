@@ -18,6 +18,7 @@ from ..domain.ids import new_ulid
 _LOGGER = logging.getLogger(__name__)
 
 CENTRAL_APP_ORIGIN = "https://hubbub.schuele-embedded.de"
+_NOISE = frozenset({"auth_failed", "replay", "pairing_failed"})
 AUDIT_LIMIT = 500
 INACTIVE_AFTER = timedelta(days=180)
 
@@ -382,5 +383,9 @@ class GatewayState:
         """Append to the audit log (bounded)."""
         entry = AuditEntry(new_ulid(), iso(self.now()), kind, device_id, source_ip, detail)
         self.audit.append(entry)
-        del self.audit[:-AUDIT_LIMIT]
+        if len(self.audit) > AUDIT_LIMIT:
+            # Failed attempts go first, so a flood of them cannot push out who
+            # paired, confirmed or revoked a phone.
+            index = next((n for n, e in enumerate(self.audit) if e.kind in _NOISE), 0)
+            del self.audit[index]
         return entry

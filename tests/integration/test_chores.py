@@ -272,3 +272,83 @@ async def test_phone_checks_off_and_approves(
         },
     )
     assert [r["error"] for r in (await resp.json())["results"]] == ["forbidden", "forbidden"]
+
+
+async def test_actions_and_to_do_lists_act_as_the_caller(
+    hass: HomeAssistant, setup_hubbub, ws
+) -> None:
+    """A child's HA login gets the child's rights everywhere, not Home Assistant's."""
+    from homeassistant.core import Context
+    from homeassistant.exceptions import Unauthorized
+
+    household = setup_hubbub.runtime_data.household
+    ben = await add_member(ws, "Ben", "child")
+    user = await hass.auth.async_create_user("Ben", group_ids=["system-users"])
+    assert not user.is_admin
+    await apply(ws, put("members", ben, ha_user_id=user.id))
+    child = Context(user_id=user.id)
+    with pytest.raises(Unauthorized):
+        await hass.services.async_call(
+            DOMAIN, "adjust_points", {"member": "Ben", "points": 100}, blocking=True, context=child
+        )
+    with pytest.raises(ServiceValidationError):
+        await hass.services.async_call(
+            DOMAIN,
+            "add_task",
+            {"title": "Free points", "assignees": ["Ben"], "points": 100},
+            blocking=True,
+            context=child,
+        )
+    # an automation (no user) sets up the chore
+    for title in ("Dishes", "Trash", "Laundry"):
+        await hass.services.async_call(
+            DOMAIN,
+            "add_task",
+            {"title": title, "assignees": ["Ben"], "points": 10, "needs_approval": True},
+            blocking=True,
+        )
+    await hass.async_block_till_done()
+    tasks = {t["title"]: t for t in household.records("tasks")}
+    # ticked off by Ben himself, in the to-do panel or with an action: waits for a parent
+    await hass.services.async_call(
+        "todo",
+        "update_item",
+        {"item": "Dishes", "status": "completed"},
+        target={"entity_id": "todo.hubbub_tasks_ben"},
+        blocking=True,
+        context=child,
+    )
+    await hass.services.async_call(
+        DOMAIN, "complete_task", {"task": "Trash"}, blocking=True, context=child
+    )
+    statuses = {
+        c["task_id"]: c["status"] for c in household.records("completions") if c["member_id"] == ben
+    }
+    assert statuses == {tasks["Dishes"]["id"]: "pending", tasks["Trash"]["id"]: "pending"}
+    assert household.balance(ben) == 0
+    # nor can he rename a parent's chore
+    with pytest.raises(ValueError, match="adults_only"):
+        await hass.services.async_call(
+            "todo",
+            "update_item",
+            {"item": "Laundry", "rename": "Nap"},
+            target={"entity_id": "todo.hubbub_tasks_ben"},
+            blocking=True,
+            context=child,
+        )
+    # an automation checking off is Home Assistant itself
+    await hass.services.async_call(DOMAIN, "complete_task", {"task": "Laundry"}, blocking=True)
+    assert household.balance(ben) == 10
+
+
+async def test_parallel_pin_guesses_are_counted(hass: HomeAssistant, setup_hubbub, ws) -> None:
+    """Guesses sent all at once must not slip past the lock while PINs are checked."""
+    member = anna(setup_hubbub)
+    await ws.call("hubbub/member/set_pin", member_id=member, pin="1357")
+    for n in range(40):
+        await ws.ws.send_json_auto_id(
+            {"type": "hubbub/wall/unlock", "member_id": member, "pin": f"{n:04d}"}
+        )
+    errors = [(await ws.ws.receive_json())["error"]["code"] for _ in range(40)]
+    assert errors.count("wrong_pin") == MAX_FAILURES
+    assert errors.count("locked") == 40 - MAX_FAILURES

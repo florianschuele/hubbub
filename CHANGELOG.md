@@ -4,6 +4,32 @@ All notable changes are listed here. The project follows semantic versioning.
 
 ## [Unreleased]
 
+### Security (toward 1.0: review of our own)
+
+- A child with their own Home Assistant login could give themselves points:
+  by creating a task with points and checking it off, by editing a chore's
+  points or approval, or by ticking a chore in Home Assistant's to-do panel
+  or with an action (which acted as Home Assistant itself). Now chores with
+  points are set up by adults only, actions and to-do lists act as the user
+  who calls them, and `hubbub.adjust_points` is for admins and automations.
+  The task editor hides points and approval from children.
+- Wall tablet PIN guesses sent all at once were not limited; every attempt
+  now counts before it is checked
+- Gateway: per-address limits apply before the global one, and the body is
+  read only after them; IPv6 addresses are limited by /64; loopback and
+  private addresses (a proxy that hides clients, or home) are not locked out,
+  so nobody can lock out a whole family; wrong methods get the uniform 404
+  instead of 405; a pairing window admits one phone even for requests at the
+  same moment; requests signed before a restart are refused (the replay
+  cache is in memory); failed attempts can no longer push important entries
+  out of the audit log; stricter host check for push endpoints
+- A number with hundreds of digits left a sync batch half applied; IDs,
+  dates and colors with a trailing line break were accepted
+- The app served by Home Assistant itself has a content security policy
+- The integration brings its own icon for Home Assistant (`brand/`)
+- Tests check that every translation has every text and the same
+  placeholders
+
 ### Changed (toward 1.0: upgrades)
 
 - Saved data carries a format version, and loading brings data of every

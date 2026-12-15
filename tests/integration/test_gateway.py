@@ -9,6 +9,7 @@ import time
 from homeassistant.helpers import issue_registry as ir
 
 from custom_components.hubbub.domain import new_ulid
+from custom_components.hubbub.gateway import views
 from custom_components.hubbub.gateway.signature import check_digits
 from custom_components.hubbub.gateway.state import CENTRAL_APP_ORIGIN
 from tests.device_signer import TestDevice
@@ -307,7 +308,11 @@ async def test_bad_payloads_from_a_valid_device(hass, enabled, client, setup_hub
     assert {"meals", "pinboard", "push"} <= set((await resp.json())["capabilities"])
 
 
-async def test_lockout_after_repeated_failures(hass, enabled, client, setup_hubbub) -> None:
+async def test_lockout_after_repeated_failures(
+    hass, enabled, client, setup_hubbub, monkeypatch
+) -> None:
+    # the test client connects from 127.0.0.1; pretend it is somewhere on the internet
+    monkeypatch.setattr(views, "shared_address", lambda remote: False)
     device = TestDevice(HOST)
     await pair(enabled, client, setup_hubbub, device)
     events = []
@@ -319,6 +324,33 @@ async def test_lockout_after_repeated_failures(hass, enabled, client, setup_hubb
     # even a valid request from the locked-out address is refused now
     assert (await signed(client, device, "POST", f"{P}/sync", {"cursor": 0})).status == 404
     assert "lockout" in {a["kind"] for a in await enabled.call("hubbub/audit")}
+
+
+async def test_no_lockout_of_a_shared_address(hass, enabled, client, setup_hubbub) -> None:
+    """Behind a proxy that hides clients, everyone has its address: noise must not lock out."""
+    device = TestDevice(HOST)
+    await pair(enabled, client, setup_hubbub, device)
+    for _ in range(40):
+        await client.post(f"{P}/sync", data=b"{}", headers={"X-Hubbub-Device": "x"})
+    assert (await signed(client, device, "POST", f"{P}/sync", {"cursor": 0})).status == 200
+    kinds = [a["kind"] for a in await enabled.call("hubbub/audit")]
+    assert "lockout" not in kinds and "auth_failed" in kinds
+
+
+async def test_wrong_methods_look_like_nothing_is_there(hass, enabled, client) -> None:
+    for method, path in (
+        ("GET", "sync"),
+        ("HEAD", "sync"),
+        ("PUT", "pair"),
+        ("POST", "stream"),
+        ("PATCH", "device"),
+        ("POST", "nothing"),
+    ):
+        resp = await client.request(method, f"{P}/{path}")
+        assert resp.status == 404, (method, path)
+        assert "Allow" not in resp.headers
+    resp = await client.request("POST", "/hubbub-app/index.html")
+    assert resp.status == 404
 
 
 async def test_stream_nudges(hass, enabled, client, setup_hubbub) -> None:
@@ -405,3 +437,41 @@ async def test_revoked_phone_retrying_does_not_lock_out_household(
         assert (await signed(client, stale, "POST", f"{P}/sync", {"cursor": 0})).status == 404
     await pair(enabled, client, setup_hubbub, fresh)
     assert (await signed(client, fresh, "POST", f"{P}/sync", {"cursor": 0})).status == 200
+
+
+async def test_one_pairing_window_admits_one_phone(hass, enabled, client, setup_hubbub) -> None:
+    """Two phones with the same link: one still sending while the other pairs."""
+    await enabled.call("hubbub/pairing/open", member_id=adult_id(setup_hubbub))
+    secret = setup_hubbub.runtime_data.remote.gateway.pairing.window.secret
+    slow, fast = TestDevice(HOST), TestDevice(HOST)
+    body = json.dumps({"secret": secret, "public_key": slow.public_key, "name": "Slow"}).encode()
+    rest = asyncio.Event()
+
+    async def trickle():
+        yield body[:10]
+        await rest.wait()
+        yield body[10:]
+
+    pending = asyncio.ensure_future(client.post(f"{P}/pair", data=trickle()))
+    await asyncio.sleep(0.05)  # the slow phone is past the door, sending its body
+    resp = await client.post(
+        f"{P}/pair", json={"secret": secret, "public_key": fast.public_key, "name": "Fast"}
+    )
+    assert resp.status == 201
+    rest.set()
+    assert (await pending).status == 404
+    devices = (await enabled.call("hubbub/gateway/get"))["devices"]
+    assert [d["name"] for d in devices] == ["Fast"]
+
+
+async def test_requests_signed_before_a_restart_are_refused(
+    hass, enabled, client, setup_hubbub
+) -> None:
+    """The nonces seen before a restart are gone, so older requests could be replays."""
+    device = TestDevice(HOST)
+    await pair(enabled, client, setup_hubbub, device)
+    started = setup_hubbub.runtime_data.remote.gateway._started_ms
+    resp = await signed(client, device, "POST", f"{P}/sync", {"cursor": 0}, timestamp=started - 1)
+    assert resp.status == 404
+    resp = await signed(client, device, "POST", f"{P}/sync", {"cursor": 0})
+    assert resp.status == 200

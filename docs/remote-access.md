@@ -30,7 +30,9 @@ red warning. You can switch remote access off instantly with
 ## Before you start
 
 In Home Assistant, Hubbub must see the real client address of each phone,
-otherwise rate limiting treats all phones as one. If a proxy or tunnel runs
+otherwise rate limiting treats all phones as one: someone flooding the
+gateway would then slow down the whole family (Hubbub does not lock out
+such a shared address, so they cannot lock you out). If a proxy or tunnel runs
 on another machine or in another container, add it to `configuration.yaml`:
 
 ```yaml

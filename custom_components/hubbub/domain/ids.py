@@ -29,4 +29,4 @@ def new_ulid(timestamp_ms: int | None = None) -> str:
 
 def is_ulid(value: object) -> bool:
     """Return True if value is a syntactically valid ULID."""
-    return isinstance(value, str) and _ULID_RE.match(value) is not None
+    return isinstance(value, str) and _ULID_RE.fullmatch(value) is not None

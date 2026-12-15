@@ -21,6 +21,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import HubbubConfigEntry
+from .callers import principal_for_context
 from .domain import SYSTEM, Change, Household, new_ulid
 from .domain.rules import responsible
 from .entity import device_info
@@ -144,8 +145,15 @@ class ShoppingListTodo(TodoListEntity):
         if self.hass is not None:
             self.async_write_ha_state()
 
-    def _apply(self, *ops: dict[str, Any]) -> None:
-        results = self._household.apply([{"id": new_ulid(), **op} for op in ops], SYSTEM)
+    async def _apply(self, *ops: dict[str, Any], caller: bool = True) -> None:
+        # Actions tell who called (self._context); HA's "move" command does not,
+        # and only reorders.
+        principal = (
+            await principal_for_context(self.hass, self._household, self._context)
+            if caller
+            else SYSTEM
+        )
+        results = self._household.apply([{"id": new_ulid(), **op} for op in ops], principal)
         for result in results:
             if result.status == "rejected":
                 raise ValueError(f"Hubbub rejected the change: {result.error}")
@@ -162,7 +170,7 @@ class ShoppingListTodo(TodoListEntity):
         }
         if item.description:
             fields["note"] = item.description
-        self._apply(
+        await self._apply(
             {
                 "type": "put",
                 "collection": "shopping_items",
@@ -181,13 +189,13 @@ class ShoppingListTodo(TodoListEntity):
         if item.status is not None:
             fields["checked"] = item.status == TodoItemStatus.COMPLETED
         fields["note"] = item.description
-        self._apply(
+        await self._apply(
             {"type": "put", "collection": "shopping_items", "record_id": item.uid, "fields": fields}
         )
 
     async def async_delete_todo_items(self, uids: list[str]) -> None:
         """Delete items."""
-        self._apply(
+        await self._apply(
             *({"type": "delete", "collection": "shopping_items", "record_id": uid} for uid in uids)
         )
 
@@ -201,13 +209,14 @@ class ShoppingListTodo(TodoListEntity):
             index = next((n + 1 for n, i in enumerate(items) if i["id"] == previous_uid), 0)
         before = positions[index - 1] if index > 0 else (positions[0] - 2 if positions else 0)
         after = positions[index] if index < len(positions) else before + 2
-        self._apply(
+        await self._apply(
             {
                 "type": "put",
                 "collection": "shopping_items",
                 "record_id": uid,
                 "fields": {"position": (before + after) / 2},
-            }
+            },
+            caller=False,
         )
 
 
@@ -261,8 +270,10 @@ class MemberTasksTodo(TodoListEntity):
         if self.hass is not None:
             self.async_write_ha_state()
 
-    def _apply(self, op: dict[str, Any]) -> None:
-        [result] = self._household.apply([{"id": new_ulid(), **op}], SYSTEM)
+    async def _apply(self, op: dict[str, Any]) -> None:
+        # Act as whoever ticked it off: a child's chore still waits for a parent.
+        principal = await principal_for_context(self.hass, self._household, self._context)
+        [result] = self._household.apply([{"id": new_ulid(), **op}], principal)
         if result.status == "rejected":
             raise ValueError(f"Hubbub rejected the change: {result.error}")
 
@@ -279,7 +290,7 @@ class MemberTasksTodo(TodoListEntity):
             fields["due"] = item.due.isoformat()
         if item.description:
             fields["notes"] = item.description
-        self._apply(
+        await self._apply(
             {"type": "put", "collection": "tasks", "record_id": new_ulid(), "fields": fields}
         )
 
@@ -293,11 +304,11 @@ class MemberTasksTodo(TodoListEntity):
         if item.summary and item.summary != task["title"]:
             fields["title"] = item.summary
         if fields:
-            self._apply(
+            await self._apply(
                 {"type": "put", "collection": "tasks", "record_id": task["id"], "fields": fields}
             )
         if item.status == TodoItemStatus.COMPLETED:
-            self._apply(
+            await self._apply(
                 {
                     "type": "put",
                     "collection": "completions",

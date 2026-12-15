@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
+import ipaddress
 import json
 import logging
 import re
@@ -77,6 +78,7 @@ class Gateway:
         self.state = state
         self.pairing = Pairing(lambda: datetime.fromtimestamp(wall_clock(), UTC))
         self._wall_clock = wall_clock
+        self._started_ms = int(wall_clock() * 1000)
         self._nonces: dict[str, dict[str, float]] = {}
         self._streams: dict[str, int] = {}
         self._stream_tasks: set[asyncio.Event] = set()
@@ -146,12 +148,14 @@ class Gateway:
         self._check_enabled()
         origin = self._check_origin(request)
         ip = self._check_ip(request)
+        if self.pairing.current() is None or not self._pair_per_ip.allow(ip):
+            raise NotFound
+        payload = _json_object(await _read_body(request))
+        # Taken after the body arrived and used without waiting again, so two
+        # requests cannot both use one window or one attempt.
         window = self.pairing.current()
         if window is None:
             raise NotFound
-        if not self._pair_per_ip.allow(ip):
-            raise NotFound
-        payload = _json_object(await _read_body(request))
         secret, code = payload.get("secret"), payload.get("code")
         public_key, name = payload.get("public_key"), payload.get("name")
         if not isinstance(secret, str | None) or not isinstance(code, str | None):
@@ -188,7 +192,7 @@ class Gateway:
         return self._json(request, {"device_id": device.id, "status": device.status}, status=201)
 
     async def _handle_pair_status(self, request: web.Request) -> web.StreamResponse:
-        device = await self._authenticate(request, b"", {DEVICE_PENDING, DEVICE_ACTIVE})
+        device, _ = await self._authenticate(request, {DEVICE_PENDING, DEVICE_ACTIVE})
         body: dict[str, Any] = {"status": device.status}
         if device.status == DEVICE_ACTIVE:
             body |= {
@@ -199,8 +203,7 @@ class Gateway:
         return self._json(request, body)
 
     async def _handle_sync(self, request: web.Request) -> web.StreamResponse:
-        body = await _read_body(request)
-        device = await self._authenticate(request, body, {DEVICE_ACTIVE})
+        device, body = await self._authenticate(request, {DEVICE_ACTIVE})
         try:
             payload = json.loads(body)
         except ValueError:
@@ -223,7 +226,7 @@ class Gateway:
         return self._json(request, response)
 
     async def _handle_stream(self, request: web.Request) -> web.StreamResponse:
-        device = await self._authenticate(request, b"", {DEVICE_ACTIVE})
+        device, _ = await self._authenticate(request, {DEVICE_ACTIVE})
         if self._streams.get(device.id, 0) >= MAX_STREAMS_PER_DEVICE:
             return self._json(request, {"error": "too_many_streams"}, status=429)
         self._streams[device.id] = self._streams.get(device.id, 0) + 1
@@ -259,17 +262,16 @@ class Gateway:
         return response
 
     async def _handle_sign_out(self, request: web.Request) -> web.StreamResponse:
-        device = await self._authenticate(request, b"", {DEVICE_PENDING, DEVICE_ACTIVE})
+        device, _ = await self._authenticate(request, {DEVICE_PENDING, DEVICE_ACTIVE})
         self.state.revoke_device(device.id, reason="signed_out")
         return web.Response(status=204, headers={**_BASE_HEADERS, **self._cors(request)})
 
     async def _handle_push_get(self, request: web.Request) -> web.StreamResponse:
-        device = await self._authenticate(request, b"", {DEVICE_ACTIVE})
+        device, _ = await self._authenticate(request, {DEVICE_ACTIVE})
         return self._json(request, self._push_state(device))
 
     async def _handle_push_set(self, request: web.Request) -> web.StreamResponse:
-        body = await _read_body(request)
-        device = await self._authenticate(request, body, {DEVICE_ACTIVE})
+        device, body = await self._authenticate(request, {DEVICE_ACTIVE})
         payload = _json_object(body)
         topics = payload.get("topics", {})
         if (
@@ -323,10 +325,11 @@ class Gateway:
             raise NotFound
 
     def _check_ip(self, request: web.Request) -> str:
-        ip = request.remote or "unknown"
+        ip = client_key(request.remote)
         if self._lockout.locked(ip):
             raise NotFound
-        if not self._global.allow("all") or not self._per_ip.allow(ip):
+        # per address first, so one flooding address cannot use up everyone's share
+        if not self._per_ip.allow(ip) or not self._global.allow("all"):
             raise NotFound
         return ip
 
@@ -360,11 +363,12 @@ class Gateway:
             self.state.settings.enabled and current is not None and current.status == DEVICE_ACTIVE
         )
 
-    async def _authenticate(self, request: web.Request, body: bytes, statuses: set[str]) -> Device:
-        """Verify the request signature; return the device or raise NotFound."""
+    async def _authenticate(self, request: web.Request, statuses: set[str]) -> tuple[Device, bytes]:
+        """Verify the request signature; return the device and body, or raise NotFound."""
         self._check_enabled()
         self._check_origin(request)
         ip = self._check_ip(request)
+        body = await _read_body(request)  # only after the address passed its limits
         host = self.state.settings.public_host
         assert host is not None
         headers = request.headers
@@ -373,10 +377,11 @@ class Gateway:
         nonce = headers.get(H_NONCE, "")
         signature = headers.get(H_SIGNATURE, "")
         if not (
-            _ID_RE.match(device_id)
+            _ID_RE.fullmatch(device_id)
+            and timestamp.isascii()
             and timestamp.isdigit()
             and len(timestamp) <= 15
-            and _NONCE_RE.match(nonce)
+            and _NONCE_RE.fullmatch(nonce)
             and 0 < len(signature) <= 100
         ):
             self._failure(request, ip, None, "auth_failed")
@@ -399,6 +404,10 @@ class Gateway:
         if abs(now_ms - int(timestamp)) > CLOCK_SKEW_MS:
             self._failure(request, ip, device.id, "auth_failed")
             raise NotFound
+        if int(timestamp) < self._started_ms:
+            # Signed before this start: the nonces it might repeat are forgotten.
+            # The phone's next request is newer.
+            raise NotFound
         seen = self._nonces.setdefault(device.id, {})
         for old, expiry in list(seen.items()):
             if expiry < now_ms:
@@ -413,9 +422,17 @@ class Gateway:
         if not self._per_device.allow(device.id):
             raise NotFound
         self.state.seen(device, ip)
-        return device
+        return device, body
 
     def _failure(self, request: web.Request, ip: str, device_id: str | None, kind: str) -> None:
+        # Behind a proxy that does not pass on the client's address, every phone
+        # shares one address: locking it out would lock out the family. Guessing
+        # gains nothing there anyway (signatures, five codes per pairing window).
+        if shared_address(request.remote):
+            if self._failure_logged.allow(ip):
+                self.state.log(kind, device_id=device_id, source_ip=ip, detail=request.path)
+                self.state.changed()
+            return
         if self._lockout.fail(ip):
             self.state.log("lockout", device_id=device_id, source_ip=ip)
             self.state.changed()
@@ -423,6 +440,39 @@ class Gateway:
         elif self._failure_logged.allow(ip):
             self.state.log(kind, device_id=device_id, source_ip=ip, detail=request.path)
             self.state.changed()
+
+
+def shared_address(remote: str | None) -> bool:
+    """Whether an address may stand for many clients.
+
+    A proxy that does not pass on who is asking (Home Assistant's
+    trusted_proxies not set up) connects from loopback or a private address;
+    so does everyone at home.
+    """
+    try:
+        address = ipaddress.ip_address(remote or "")
+    except ValueError:
+        return True
+    if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped is not None:
+        address = address.ipv4_mapped
+    return address.is_private or address.is_loopback
+
+
+def client_key(remote: str | None) -> str:
+    """The address limits apply to; IPv6 by /64, which one household usually has."""
+    if not remote:
+        return "unknown"
+    try:
+        address = ipaddress.ip_address(remote)
+    except ValueError:
+        return remote
+    if isinstance(address, ipaddress.IPv6Address):
+        if address.ipv4_mapped is not None:
+            return str(address.ipv4_mapped)
+        if address.is_loopback:
+            return "::1"
+        return str(ipaddress.ip_network(f"{address}/64", strict=False))
+    return str(address)
 
 
 async def _read_body(request: web.Request) -> bytes:

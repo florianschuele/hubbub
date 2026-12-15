@@ -79,7 +79,7 @@ const en = {
   "app.code": "Pairing code",
   "app.device_name": "Name of this phone",
   "app.pair": "Connect",
-  "app.pair_with": "Connect this phone to {url}?",
+  "app.pair_with": "Connect this phone to {url}? Only do this if the link comes from your family's Home Assistant.",
   "app.pair_failed":
     "That did not work. The code may have expired or been typed wrongly – open a new pairing in Home Assistant.",
   "app.unreachable": "Home Assistant is not reachable at this address.",
@@ -461,7 +461,7 @@ const de: Record<Key, string> = {
   "app.code": "Kopplungscode",
   "app.device_name": "Name dieses Handys",
   "app.pair": "Verbinden",
-  "app.pair_with": "Dieses Handy mit {url} verbinden?",
+  "app.pair_with": "Dieses Handy mit {url} verbinden? Nur wenn der Link vom Home Assistant deiner Familie stammt.",
   "app.pair_failed":
     "Das hat nicht geklappt. Der Code ist vielleicht abgelaufen oder falsch eingegeben – starte in Home Assistant eine neue Kopplung.",
   "app.unreachable": "Home Assistant ist unter dieser Adresse nicht erreichbar.",
@@ -763,6 +763,9 @@ const de: Record<Key, string> = {
   "devices.notifications_hint":
     "Jedes Handy wählt unter Mehr → Benachrichtigungen, was es bekommen möchte. Solange der Fernzugriff aus ist, wird nichts gesendet.",
 };
+
+/** For tests: every table. */
+export const TABLES: Record<string, Record<Key, string>> = { en, de };
 
 export type Localize = (key: Key, vars?: Record<string, string>) => string;
 

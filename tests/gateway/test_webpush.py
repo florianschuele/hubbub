@@ -118,6 +118,10 @@ def test_push_services_are_accepted(url: str) -> None:
         "https://fcm.googleapis.com:8443/x",
         "https://fcm.googleapis.com/" + "a" * 1100,
         "javascript:alert(1)",
+        "https://evil.example\\.push.apple.com/x",
+        "https://evil.example%2f.push.apple.com/x",
+        "https://evil_host.push.apple.com/x",
+        "https://.push.apple.com/x",
     ],
 )
 def test_other_endpoints_are_refused(url: str) -> None:

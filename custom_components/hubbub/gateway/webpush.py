@@ -117,6 +117,9 @@ class Subscription:
         return cls(endpoint, b64url(unb64url(p256dh)), b64url(secret))
 
 
+_HOST_RE = re.compile(r"[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+")
+
+
 def check_endpoint(url: str) -> str:
     """Accept only HTTPS URLs of the known push services."""
     if len(url) > 1024:
@@ -124,7 +127,8 @@ def check_endpoint(url: str) -> str:
     parts = urlsplit(url)
     host = (parts.hostname or "").lower()
     if (
-        parts.scheme != "https"
+        not _HOST_RE.fullmatch(host)
+        or parts.scheme != "https"
         or parts.username
         or parts.password
         or parts.port not in (None, 443)

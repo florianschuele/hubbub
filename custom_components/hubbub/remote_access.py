@@ -78,25 +78,43 @@ def _holder(hass: HomeAssistant) -> _Holder:
 def _register_routes(hass: HomeAssistant, holder: _Holder) -> None:
     """Add gateway routes once per HA run; they answer 404 while unloaded."""
     router = hass.http.app.router
+    # Every method goes to one handler per path: a method without an endpoint
+    # gets the same 404 as a path without one (aiohttp would answer 405, which
+    # tells a scanner that something is there).
+    by_path: dict[str, dict[str, str]] = {}
     for method, path, name in Gateway.routes():
+        by_path.setdefault(path, {})[method] = name
 
-        async def handler(request: web.Request, name: str = name) -> web.StreamResponse:
+    for path, names in by_path.items():
+
+        async def handler(
+            request: web.Request, names: dict[str, str] = names
+        ) -> web.StreamResponse:
             remote = holder.remote
-            if remote is None:
-                return web.Response(status=404, text="404: Not Found")
+            name = names.get(request.method)
+            if remote is None or name is None:
+                return _not_found()
             return await remote.gateway.dispatch(name, request)
 
-        router.add_route(method, path, handler)
+        router.add_route("*", path, handler)
 
     async def app_handler(request: web.Request) -> web.StreamResponse:
         remote = holder.remote
         settings = remote.state.settings if remote else None
-        if settings is None or not (settings.enabled and settings.serve_local_app):
-            return web.Response(status=404, text="404: Not Found")
-        return await _serve_app_file(hass, request.match_info.get("path", ""))
+        if request.method != "GET" or settings is None:
+            return _not_found()
+        if not (settings.enabled and settings.serve_local_app):
+            return _not_found()
+        if "path" not in request.match_info:
+            return await _redirect_to_app(request)
+        return await _serve_app_file(hass, request.match_info["path"])
 
-    router.add_route("GET", APP_URL, _redirect_to_app)
-    router.add_route("GET", APP_URL + "/{path:.*}", app_handler)
+    router.add_route("*", APP_URL, app_handler)
+    router.add_route("*", APP_URL + "/{path:.*}", app_handler)
+
+
+def _not_found() -> web.Response:
+    return web.Response(status=404, text="404: Not Found")
 
 
 async def _redirect_to_app(request: web.Request) -> web.StreamResponse:
