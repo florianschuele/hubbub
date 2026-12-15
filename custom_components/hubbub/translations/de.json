@@ -50,6 +50,11 @@
       "member": {
         "name": "{member}"
       }
+    },
+    "todo": {
+      "tasks": {
+        "name": "Aufgaben {member}"
+      }
     }
   },
   "issues": {
@@ -138,6 +143,49 @@
           "name": "Notiz",
           "description": "Warum sich die Punkte ändern."
         }
+      }
+    },
+    "notify": {
+      "name": "Benachrichtigen",
+      "description": "Schickt eine Benachrichtigung an die gekoppelten Handys der Familie.",
+      "fields": {
+        "message": {
+          "name": "Nachricht",
+          "description": "Der Text der Benachrichtigung."
+        },
+        "title": {
+          "name": "Titel",
+          "description": "Steht über der Nachricht. Standard ist Hubbub."
+        },
+        "members": {
+          "name": "Mitglieder",
+          "description": "Wer sie bekommt, nach Name oder ID. Standard sind alle Erwachsenen."
+        },
+        "view": {
+          "name": "Öffnen",
+          "description": "Was die App beim Antippen zeigt."
+        }
+      }
+    },
+    "send_digest": {
+      "name": "Tagesüberblick senden",
+      "description": "Schickt den Überblick über den Tag jetzt (er kommt außerdem jeden Morgen zur eingestellten Zeit).",
+      "fields": {
+        "members": {
+          "name": "Mitglieder",
+          "description": "Wer ihn bekommt, nach Name oder ID. Standard sind alle Erwachsenen."
+        }
+      }
+    }
+  },
+  "selector": {
+    "view": {
+      "options": {
+        "today": "Heute",
+        "calendar": "Kalender",
+        "tasks": "Aufgaben",
+        "shopping": "Einkaufen",
+        "more": "Mehr"
       }
     }
   }

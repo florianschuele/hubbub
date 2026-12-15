@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+from datetime import timedelta
+
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
+from homeassistant.util import dt as dt_util
 
 from custom_components.hubbub.domain import SYSTEM, new_ulid
 
@@ -121,3 +124,77 @@ async def test_deleting_list_removes_entity(hass: HomeAssistant, setup_hubbub) -
     await hass.async_block_till_done()
     assert hass.states.get(entity_id) is None
     assert er.async_get(hass).async_get(entity_id) is None
+
+
+async def test_member_tasks_as_todo_list(hass: HomeAssistant, setup_hubbub) -> None:
+    household = setup_hubbub.runtime_data.household
+    today = dt_util.now().date()
+
+    def day(offset: int) -> str:
+        return (today + timedelta(days=offset)).isoformat()
+
+    anna = household.records("members")[0]["id"]
+    tom, rotating, once = new_ulid(), new_ulid(), new_ulid()
+    household.apply(
+        [
+            put("members", tom, name="Tom", kind="adult"),
+            put("tasks", once, title="Tax return", assignees=[anna], due=day(5), points=3),
+            put(
+                "tasks",
+                rotating,
+                title="Bins",
+                assignees=[tom, anna],
+                assignment="rotating",
+                repeat="FREQ=WEEKLY",
+                due=day(1),
+            ),
+        ],
+        SYSTEM,
+    )
+    await hass.async_block_till_done()
+    registry = er.async_get(hass)
+    anna_list = registry.async_get_entity_id(
+        "todo", "hubbub", f"{setup_hubbub.entry_id}_tasks_{anna}"
+    )
+    tom_list = registry.async_get_entity_id(
+        "todo", "hubbub", f"{setup_hubbub.entry_id}_tasks_{tom}"
+    )
+    assert anna_list == "todo.hubbub_tasks_anna" and tom_list == "todo.hubbub_tasks_tom"
+    assert [i["summary"] for i in await get_items(hass, anna_list)] == ["Tax return"]
+    assert [i["summary"] for i in await get_items(hass, tom_list)] == ["Bins"]
+    assert hass.states.get(tom_list).state == "1"
+
+    # checking off on Tom's list completes the chore as Tom; then it is Anna's turn
+    await hass.services.async_call(
+        "todo",
+        "update_item",
+        {"entity_id": tom_list, "item": "Bins", "status": "completed"},
+        blocking=True,
+    )
+    await hass.async_block_till_done()
+    [completion] = household.records("completions")
+    assert completion["member_id"] == tom and completion["task_id"] == rotating
+    assert await get_items(hass, tom_list) == []
+    items = await get_items(hass, anna_list)
+    assert [(i["summary"], i.get("due")) for i in items] == [
+        ("Tax return", day(5)),
+        ("Bins", day(8)),
+    ]
+
+    # a new item is a task for that member
+    await hass.services.async_call(
+        "todo",
+        "add_item",
+        {"entity_id": tom_list, "item": "Call grandma", "due_date": day(3)},
+        blocking=True,
+    )
+    await hass.async_block_till_done()
+    [new] = [t for t in household.records("tasks") if t["title"] == "Call grandma"]
+    assert new["assignees"] == [tom] and new["due"] == day(3)
+
+    # members that go take their list with them
+    household.apply(
+        [{"id": new_ulid(), "type": "delete", "collection": "members", "record_id": tom}], SYSTEM
+    )
+    await hass.async_block_till_done()
+    assert registry.async_get(tom_list) is None

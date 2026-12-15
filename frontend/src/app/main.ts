@@ -23,6 +23,7 @@ import {
   loadIdentity,
   saveIdentity,
 } from "../data/identity";
+import { ensurePush } from "./push-settings";
 import { idbPersistence } from "../data/idb-persistence";
 import { type RejectedOp, Replica } from "../data/replica";
 import { SyncEngine } from "../data/sync-engine";
@@ -92,7 +93,10 @@ export class HubbubApp extends LitElement {
     super();
     this.screen = "loading";
     const saved = localStorage.getItem("hubbub.app.tab") as Tab | null;
-    this.tab = saved && TABS.includes(saved) ? saved : "today";
+    // a tapped notification opens the app at what it was about
+    const asked = new URLSearchParams(location.search).get("view") as Tab | null;
+    this.tab = asked && TABS.includes(asked) ? asked : saved && TABS.includes(saved) ? saved : "today";
+    if (asked) history.replaceState(null, "", location.pathname + location.hash);
     this.busy = false;
     this.revision = 0;
     this.scanning = false;
@@ -102,11 +106,13 @@ export class HubbubApp extends LitElement {
     super.connectedCallback();
     void this.boot();
     window.addEventListener("hashchange", this.onHashChange);
+    navigator.serviceWorker?.addEventListener("message", this.onWorkerMessage);
   }
 
   override disconnectedCallback() {
     super.disconnectedCallback();
     window.removeEventListener("hashchange", this.onHashChange);
+    navigator.serviceWorker?.removeEventListener("message", this.onWorkerMessage);
     this.engine?.stop();
     clearTimeout(this.pollTimer);
     this.stopScan();
@@ -118,6 +124,15 @@ export class HubbubApp extends LitElement {
       this.invite = invite;
       this.screen = "invite";
     }
+  };
+
+  /** From the service worker: a notification was tapped, or acted on. */
+  private readonly onWorkerMessage = (event: MessageEvent) => {
+    const message = event.data as { type?: string; view?: Tab };
+    if (message?.type === "open" && message.view && TABS.includes(message.view)) {
+      this.selectTab(message.view);
+    }
+    if (message?.type === "open" || message?.type === "sync") void this.engine?.syncNow();
   };
 
   private async boot() {
@@ -223,6 +238,7 @@ export class HubbubApp extends LitElement {
     this.engine = engine;
     this.screen = "ready";
     await engine.start();
+    void ensurePush(identity).catch(() => undefined);
   }
 
   /** A gateway that answers 404 to everything may mean this device was revoked. */
@@ -498,6 +514,10 @@ export class HubbubApp extends LitElement {
       <h2 class="more-title">${t("tab.rewards")}</h2>
       <hubbub-rewards-view .replica=${this.replica} .localize=${this.localize}
         .revision=${this.revision} .me=${this.identity?.memberId ?? null} .isAdult=${true}></hubbub-rewards-view>
+      ${this.identity
+        ? html`<hubbub-push-settings .identity=${this.identity}
+            .localize=${this.localize}></hubbub-push-settings>`
+        : nothing}
       <section class="card">
         <dl>
           <dt>${t("app.household")}</dt>

@@ -54,3 +54,39 @@ adjust_points:
       example: "Helped with the groceries"
       selector:
         text:
+
+notify:
+  fields:
+    message:
+      required: true
+      example: "Dinner is ready!"
+      selector:
+        text:
+          multiline: true
+    title:
+      example: "Kitchen"
+      selector:
+        text:
+    members:
+      example: "Anna"
+      selector:
+        text:
+          multiple: true
+    view:
+      selector:
+        select:
+          options:
+            - today
+            - calendar
+            - tasks
+            - shopping
+            - more
+          translation_key: view
+
+send_digest:
+  fields:
+    members:
+      example: "Anna"
+      selector:
+        text:
+          multiple: true

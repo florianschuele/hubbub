@@ -40,6 +40,7 @@ from .const import (
 from .domain import SYSTEM, Change, Household, new_ulid
 from .events import async_setup_events
 from .external import ExternalMirror
+from .notifier import Notifier
 from .remote_access import RemoteAccess, async_setup_remote_access, async_unload_remote_access
 from .selfcheck import async_run_selfcheck, update_repair_issue
 from .storage import HouseholdStorage
@@ -70,6 +71,7 @@ class HubbubData:
     wall: WallSessions
     mirror: ExternalMirror
     weather: WeatherMirror
+    notifier: Notifier
 
 
 type HubbubConfigEntry = ConfigEntry[HubbubData]
@@ -105,7 +107,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: HubbubConfigEntry) -> bo
     entry.async_on_unload(household.subscribe(announce))
     mirror = ExternalMirror(hass, household)
     weather = WeatherMirror(hass, entry, household)
-    entry.runtime_data = HubbubData(household, storage, remote, WallSessions(), mirror, weather)
+    notifier = Notifier(hass, entry, household, remote.state)
+    entry.runtime_data = HubbubData(
+        household, storage, remote, WallSessions(), mirror, weather, notifier
+    )
     entry.async_on_unload(async_setup_events(hass, household))
 
     if not entry.data.get(CONF_BOOTSTRAPPED):
@@ -146,6 +151,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: HubbubConfigEntry) -> bo
     entry.async_on_unload(mirror.async_stop)
     weather.async_start()
     entry.async_on_unload(weather.async_stop)
+    await notifier.async_start()
     # clients that stayed open across a reload catch up
     async_dispatcher_send(hass, SIGNAL_CHANGED, household.seq)
     return True
@@ -155,6 +161,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: HubbubConfigEntry) -> b
     """Stop serving the household and write pending changes."""
     unloaded = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if unloaded:
+        await entry.runtime_data.notifier.async_stop()
         await async_unload_remote_access(hass, entry.runtime_data.remote)
         await entry.runtime_data.storage.async_flush()
     return unloaded
@@ -163,7 +170,8 @@ async def async_unload_entry(hass: HomeAssistant, entry: HubbubConfigEntry) -> b
 async def async_remove_entry(hass: HomeAssistant, entry: HubbubConfigEntry) -> None:
     """Delete all household data when the integration is removed."""
     await HouseholdStorage(hass, entry.entry_id).async_remove()
-    await Store(hass, STORAGE_VERSION, f"{DOMAIN}.{entry.entry_id}.gateway").async_remove()
+    for name in ("gateway", "notifications"):
+        await Store(hass, STORAGE_VERSION, f"{DOMAIN}.{entry.entry_id}.{name}").async_remove()
     update_repair_issue(hass, None, None)
     if PANEL_URL_PATH in hass.data.get(frontend.DATA_PANELS, {}):
         frontend.async_remove_panel(hass, PANEL_URL_PATH)

@@ -50,6 +50,11 @@
       "member": {
         "name": "{member}"
       }
+    },
+    "todo": {
+      "tasks": {
+        "name": "Tasks {member}"
+      }
     }
   },
   "issues": {
@@ -138,6 +143,49 @@
           "name": "Note",
           "description": "Why the points changed."
         }
+      }
+    },
+    "notify": {
+      "name": "Notify",
+      "description": "Sends a notification to the family's paired phones.",
+      "fields": {
+        "message": {
+          "name": "Message",
+          "description": "The text of the notification."
+        },
+        "title": {
+          "name": "Title",
+          "description": "Shown above the message. Defaults to Hubbub."
+        },
+        "members": {
+          "name": "Members",
+          "description": "Who gets it, by name or ID. Defaults to all adults."
+        },
+        "view": {
+          "name": "Open",
+          "description": "What the app shows when the notification is tapped."
+        }
+      }
+    },
+    "send_digest": {
+      "name": "Send morning summary",
+      "description": "Sends the summary of the day now (it also goes out every morning at the set time).",
+      "fields": {
+        "members": {
+          "name": "Members",
+          "description": "Who gets it, by name or ID. Defaults to all adults."
+        }
+      }
+    }
+  },
+  "selector": {
+    "view": {
+      "options": {
+        "today": "Today",
+        "calendar": "Calendar",
+        "tasks": "Tasks",
+        "shopping": "Shopping",
+        "more": "More"
       }
     }
   }

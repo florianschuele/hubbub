@@ -19,10 +19,9 @@ export default defineConfig({
     rollupOptions: {
       input: {
         index: resolve(import.meta.dirname, "app/index.html"),
-        sw: resolve(import.meta.dirname, "src/app/sw.ts"),
       },
       output: {
-        entryFileNames: (chunk) => (chunk.name === "sw" ? "sw.js" : "assets/[name]-[hash].js"),
+        entryFileNames: "assets/[name]-[hash].js",
       },
     },
   },

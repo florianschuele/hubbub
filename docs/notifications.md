@@ -1,0 +1,122 @@
+# Notifications
+
+Hubbub sends notifications to paired phones with Web Push, the standard that
+every current browser supports. No app store app, no Firebase account and no
+Home Assistant companion app are needed.
+
+## What phones get
+
+| Topic | When | On the phone |
+|---|---|---|
+| Event reminders | as set on the event ("30 minutes before", "1 day before" …) | the event, when, where, who |
+| Morning summary | every day at 07:00 (adjustable) | the family's day, your open tasks, birthdays |
+| Open tasks | every day at 18:00 (adjustable) | what is still open for you, with a **Done** button |
+| Requests from children | when a child checks off a chore that needs approval or asks for a reward | with an **Approve** button |
+| Messages | whenever an automation calls `hubbub.notify` | the message |
+
+- Reminders of all-day events count from 09:00 on their day: "1 day before"
+  arrives at 09:00 the day before.
+- A reminder goes to the adults taking part in the event. If no adult takes
+  part (for example, a child's swimming lesson), it goes to every adult.
+- Only adults have paired phones, so only adults get notifications. Children
+  see their day on the wall tablet.
+- **Done** and **Approve** work right from the notification on Android and
+  desktop browsers. Safari on iPhone does not show buttons; tapping the
+  notification opens Hubbub where the task or request is.
+- The morning summary is skipped on days with nothing in it.
+
+## Turning it on
+
+1. Remote access has to be on (see [remote-access.md](remote-access.md)). The
+   kill switch silences phones in both directions: while it is off, nothing is
+   sent.
+2. On the phone, open **More → Notifications**, turn on *Notifications on this
+   phone* and allow them when the browser asks. Choose the topics you want.
+3. In the Hubbub panel, **Devices** shows *Notifications: On* for that phone.
+   **Send test** sends a test notification.
+
+The times for the morning summary and the open tasks are set in the panel under
+**Devices → Notifications**. Leave a time empty to switch that notification off
+for everyone.
+
+### iPhone and iPad
+
+Web Push works on iOS and iPadOS 16.4 and newer, and only for web apps on the
+home screen:
+
+1. Open the app in Safari, tap **Share → Add to Home Screen**.
+2. Open Hubbub from the home screen (pair there if you have not yet).
+3. **More → Notifications**, turn it on, and allow notifications.
+
+Notifications then also appear on the lock screen and in Focus settings like
+those of any other app.
+
+### Android
+
+Works in Chrome and Firefox (browsers built on them should work too).
+Installing the app to the home screen is recommended but not required. If notifications do not arrive,
+check that battery optimisation does not restrict the browser.
+
+## For automations
+
+The **`hubbub.notify`** action sends a message to the family's phones:
+
+```yaml
+action: hubbub.notify
+data:
+  title: Kitchen
+  message: Dinner is ready!
+  members: [Anna]   # optional, names or IDs; default: all adults
+  view: shopping    # optional: what the app shows when the message is tapped
+```
+
+It returns how many phones got the message (`sent`). **`hubbub.send_digest`**
+sends the morning summary right away.
+
+Hubbub also fires events that work without any phone, for example to announce
+a reminder on a speaker or to notify through the companion app:
+
+| Event | Data |
+|---|---|
+| `hubbub_event_reminder` | `event_id`, `summary`, `start`, `all_day`, `location`, `minutes_before`, `participants`, `participant_names` |
+| `hubbub_task_overdue` | `task_id`, `title`, `due`, `assignees`, `assignee_names` (fired at midnight for tasks that were due the day before) |
+
+```yaml
+triggers:
+  - trigger: event
+    event_type: hubbub_event_reminder
+actions:
+  - action: tts.speak
+    target:
+      entity_id: tts.home_assistant_cloud
+    data:
+      media_player_entity_id: media_player.kitchen
+      message: "{{ trigger.event.data.summary }} in {{ trigger.event.data.minutes_before }} minutes"
+```
+
+Each member also has a to-do list with their tasks (`todo.hubbub_tasks_anna`).
+Checking an item off completes the task for that member; new items become
+tasks for them.
+
+## How it works, and what others can see
+
+- The phone subscribes with its browser's push service (Google for Chrome,
+  Apple for Safari, Mozilla for Firefox, Microsoft for Edge) and sends the
+  subscription to Hubbub through the signed gateway.
+- Home Assistant encrypts every message for that phone (RFC 8291) and hands
+  it to the push service, which forwards it. The push service sees when and how
+  much, but not what. This is the only connection Hubbub makes to the internet
+  on its own.
+- Messages are small and structured ("reminder for event X at 19:00"); the
+  phone turns them into words in its own language.
+- Hubbub identifies itself to push services with its own key (VAPID, RFC 8292),
+  created on first use and kept in Home Assistant's storage. The contact it
+  gives them is the project's address, never yours.
+- Subscriptions are accepted only for the push services listed above, so a
+  phone cannot make Home Assistant send requests anywhere else.
+- When a push service says a subscription is gone, Hubbub forgets it; the
+  phone subscribes again the next time the app is opened. After ten failed
+  deliveries in a row a phone is skipped until it subscribes again.
+- **Done** and **Approve** are ordinary signed requests from the phone, checked
+  like everything else it sends.
+- A revoked phone loses its subscription immediately.

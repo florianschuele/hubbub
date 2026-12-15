@@ -24,7 +24,8 @@ from .facade import CAPABILITIES, GatewayFacade
 from .pairing import Pairing
 from .ratelimit import Lockout, RateLimiter
 from .signature import canonical, check_digits, load_public_key, verify
-from .state import DEVICE_ACTIVE, DEVICE_PENDING, Device, GatewayState
+from .state import DEVICE_ACTIVE, DEVICE_PENDING, PUSH_TOPICS, Device, GatewayState
+from .webpush import Subscription, generate_vapid_key, vapid_public_key
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -66,10 +67,12 @@ class Gateway:
         self,
         facade: GatewayFacade,
         state: GatewayState,
-        wall_clock: Callable[[], float] = time.time,
+        wall_clock: Callable[[], float] | None = None,
         monotonic: Callable[[], float] = time.monotonic,
     ) -> None:
         """Wire up the gateway."""
+        if wall_clock is None:
+            wall_clock = time.time  # looked up now, so a frozen test clock applies
         self.facade = facade
         self.state = state
         self.pairing = Pairing(lambda: datetime.fromtimestamp(wall_clock(), UTC))
@@ -95,11 +98,14 @@ class Gateway:
             ("POST", f"{PREFIX}/sync", "sync"),
             ("GET", f"{PREFIX}/stream", "stream"),
             ("DELETE", f"{PREFIX}/device", "sign_out"),
+            ("GET", f"{PREFIX}/push/subscribe", "push_get"),
+            ("POST", f"{PREFIX}/push/subscribe", "push_set"),
             ("OPTIONS", f"{PREFIX}/pair", "preflight"),
             ("OPTIONS", f"{PREFIX}/pair/status", "preflight"),
             ("OPTIONS", f"{PREFIX}/sync", "preflight"),
             ("OPTIONS", f"{PREFIX}/stream", "preflight"),
             ("OPTIONS", f"{PREFIX}/device", "preflight"),
+            ("OPTIONS", f"{PREFIX}/push/subscribe", "preflight"),
         ]
 
     async def dispatch(self, name: str, request: web.Request) -> web.StreamResponse:
@@ -199,13 +205,17 @@ class Gateway:
             payload = json.loads(body)
         except ValueError:
             return self._json(request, {"error": "invalid_json"}, status=400)
-        if not isinstance(payload, dict) or set(payload) - {"cursor", "ops"}:
+        if not isinstance(payload, dict) or set(payload) - {"cursor", "ops", "pull"}:
             return self._json(request, {"error": "invalid_request"}, status=400)
         ops = payload.get("ops", [])
-        if not isinstance(ops, list):
+        if not isinstance(ops, list) or payload.get("pull", True) not in (True, False):
             return self._json(request, {"error": "invalid_request"}, status=400)
         try:
-            response = self.facade.sync(device.member_id, payload.get("cursor"), ops)
+            if payload.get("pull", True) is False:
+                # only push operations (a notification action): no changes back
+                response = self.facade.apply(device.member_id, ops)
+            else:
+                response = self.facade.sync(device.member_id, payload.get("cursor"), ops)
         except RequestError as err:
             return self._json(request, {"error": str(err)}, status=400)
         return self._json(request, response)
@@ -250,6 +260,52 @@ class Gateway:
         device = await self._authenticate(request, b"", {DEVICE_PENDING, DEVICE_ACTIVE})
         self.state.revoke_device(device.id, reason="signed_out")
         return web.Response(status=204, headers={**_BASE_HEADERS, **self._cors(request)})
+
+    async def _handle_push_get(self, request: web.Request) -> web.StreamResponse:
+        device = await self._authenticate(request, b"", {DEVICE_ACTIVE})
+        return self._json(request, self._push_state(device))
+
+    async def _handle_push_set(self, request: web.Request) -> web.StreamResponse:
+        body = await _read_body(request)
+        device = await self._authenticate(request, body, {DEVICE_ACTIVE})
+        payload = _json_object(body)
+        topics = payload.get("topics", {})
+        if (
+            set(payload) - {"subscription", "topics"}
+            or not isinstance(topics, dict)
+            or set(topics) - set(PUSH_TOPICS)
+            or not all(isinstance(v, bool) for v in topics.values())
+        ):
+            return self._json(request, {"error": "invalid_request"}, status=400)
+        raw = payload.get("subscription")
+        if raw is None:
+            self.state.set_push(device.id, None, {})
+        else:
+            try:
+                subscription = Subscription.parse(raw)
+            except ValueError as err:
+                return self._json(request, {"error": str(err)}, status=400)
+            self.state.set_push(
+                device.id,
+                {
+                    "endpoint": subscription.endpoint,
+                    "p256dh": subscription.p256dh,
+                    "auth": subscription.auth,
+                },
+                topics,
+            )
+        return self._json(request, self._push_state(device))
+
+    def _push_state(self, device: Device) -> dict[str, Any]:
+        if self.state.vapid_key is None:
+            self.state.vapid_key = generate_vapid_key()
+            self.state.changed()
+        push = device.push
+        return {
+            "public_key": vapid_public_key(self.state.vapid_key),
+            "endpoint": push["endpoint"] if push else None,
+            "topics": push["topics"] if push else None,
+        }
 
     # ---------------------------------------------------------- for the panel
 

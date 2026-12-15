@@ -1,13 +1,13 @@
 {
   "name": "hubbub-frontend",
   "private": true,
-  "version": "0.5.0",
+  "version": "0.6.0",
   "license": "Apache-2.0",
   "type": "module",
   "scripts": {
-    "build": "vite build && vite build -c vite.app.config.ts && vite build -c vite.cards.config.ts",
+    "build": "vite build && npm run build:app && vite build -c vite.cards.config.ts",
     "build:panel": "vite build",
-    "build:app": "vite build -c vite.app.config.ts",
+    "build:app": "vite build -c vite.app.config.ts && vite build -c vite.sw.config.ts",
     "watch": "vite build --watch",
     "dev:app": "vite -c vite.app.config.ts",
     "typecheck": "tsc --noEmit",

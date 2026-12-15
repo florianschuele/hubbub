@@ -2,7 +2,13 @@ import { css, html, LitElement, nothing, svg } from "lit";
 import { define } from "../components/define";
 import { encode } from "uqr";
 
-import type { AuditEntry, DeviceInfo, GatewaySnapshot, HaAdmin } from "../data/ha-transport";
+import type {
+  AuditEntry,
+  DeviceInfo,
+  GatewaySnapshot,
+  HaAdmin,
+  NotificationTimes,
+} from "../data/ha-transport";
 import type { Replica } from "../data/replica";
 import type { Localize } from "../localize";
 import { sharedStyles } from "../components/styles";
@@ -19,6 +25,8 @@ export class HubbubDevicesView extends LitElement {
     error: { state: true },
     pairingMember: { state: true },
     busy: { state: true },
+    times: { state: true },
+    tested: { state: true },
   };
 
   declare admin: HaAdmin;
@@ -30,6 +38,8 @@ export class HubbubDevicesView extends LitElement {
   declare error: string | undefined;
   declare pairingMember: string | undefined;
   declare busy: boolean;
+  declare times: NotificationTimes | undefined;
+  declare tested: Record<string, string>;
 
   private unsubscribe?: () => Promise<void>;
   private ticker?: ReturnType<typeof setInterval>;
@@ -38,6 +48,7 @@ export class HubbubDevicesView extends LitElement {
     super();
     this.audit = [];
     this.busy = false;
+    this.tested = {};
   }
 
   override connectedCallback() {
@@ -56,6 +67,7 @@ export class HubbubDevicesView extends LitElement {
 
   private async load() {
     await this.refresh();
+    this.times = await this.admin.notificationTimes().catch(() => undefined);
     this.unsubscribe = await this.admin.subscribe(() => void this.refresh());
   }
 
@@ -89,7 +101,7 @@ export class HubbubDevicesView extends LitElement {
       ${this.renderSettings(snapshot)}
       ${pending.map((d) => this.renderPending(d))}
       ${snapshot.settings.enabled ? this.renderPairing(snapshot) : nothing}
-      ${this.renderDevices(snapshot)} ${this.renderAudit()}
+      ${this.renderDevices(snapshot)} ${this.renderTimes()} ${this.renderAudit()}
     `;
   }
 
@@ -249,6 +261,7 @@ export class HubbubDevicesView extends LitElement {
                       ${t("devices.last_seen")}: ${d.last_seen ? formatTime(d.last_seen) : t("devices.never")}
                       ${d.last_ip ? html`· ${d.last_ip}` : nothing}
                     </div>
+                    ${d.status === "active" ? this.renderPush(d) : nothing}
                   </div>
                   ${d.status === "active"
                     ? html`<button class="text danger" ?disabled=${this.busy}
@@ -262,6 +275,64 @@ export class HubbubDevicesView extends LitElement {
             </ul>`}
       </section>
     `;
+  }
+
+  private renderPush(d: DeviceInfo) {
+    const t = this.localize;
+    const push = d.push;
+    return html`<div class="muted small push">
+      ${t("devices.push")}:
+      ${push ? t("devices.push_on", { service: push.service }) : t("devices.push_off")}
+      ${push?.last_error ? html`· <span class="warn">${t("devices.push_error", { error: push.last_error })}</span>` : nothing}
+      ${push
+        ? html`<button class="text" ?disabled=${this.busy} @click=${() => this.testPush(d.id)}>
+            ${this.tested[d.id] ?? t("devices.push_test")}</button>`
+        : nothing}
+    </div>`;
+  }
+
+  private async testPush(deviceId: string) {
+    this.busy = true;
+    try {
+      const result = await this.admin.testPush(deviceId);
+      this.tested = {
+        ...this.tested,
+        [deviceId]: result.sent
+          ? this.localize("devices.push_test_ok")
+          : this.localize("devices.push_error", { error: result.error ?? "?" }),
+      };
+    } catch (err) {
+      this.error = errorMessage(err);
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  private renderTimes() {
+    const t = this.localize;
+    const times = this.times;
+    if (!times) return nothing;
+    const field = (key: keyof NotificationTimes, label: string) => html`<label>
+      ${label}
+      <input type="time" name=${key} .value=${times[key] ?? ""}
+        @change=${(e: Event) => void this.setTime(key, (e.target as HTMLInputElement).value)} />
+    </label>`;
+    return html`<section class="card">
+      <h2>${t("push.title")}</h2>
+      <div class="row">
+        ${field("digest_time", t("devices.digest_time"))}
+        ${field("tasks_time", t("devices.tasks_time"))}
+      </div>
+      <p class="muted small">${t("devices.notifications_hint")}</p>
+    </section>`;
+  }
+
+  private async setTime(key: keyof NotificationTimes, value: string) {
+    try {
+      this.times = await this.admin.setNotificationTimes({ [key]: value || null });
+    } catch (err) {
+      this.error = errorMessage(err);
+    }
   }
 
   private renderAudit() {
@@ -290,6 +361,13 @@ export class HubbubDevicesView extends LitElement {
       }
       .small {
         font-size: 0.85em;
+      }
+      .push button.text {
+        padding: 0 6px;
+        min-height: 0;
+      }
+      .warn {
+        color: var(--error-color, #db4437);
       }
       .row {
         display: flex;

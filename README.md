@@ -6,10 +6,10 @@ Assistant. Phones get an installable web app that works offline and syncs from
 anywhere, without being part of your home network and without access to Home
 Assistant itself.
 
-> **Status: early development (0.5).** Members, the family calendar, shopping
+> **Status: early development (0.6).** Members, the family calendar, shopping
 > lists, chores with points and rewards, the Today view, the wall tablet,
-> dashboard cards and the phone app work. Notifications are next. Don't rely on
-> it for your family's data yet.
+> dashboard cards, the phone app and notifications work. ESP32 displays are
+> next. Don't rely on it for your family's data yet.
 
 ## What works today
 
@@ -57,15 +57,22 @@ Assistant itself.
   upcoming: true    # also the next seven days
   ```
 - `sensor.hubbub_<member>_points` and `sensor.hubbub_<member>_open_tasks`,
-  events (`hubbub_task_completed`, `hubbub_points_changed`,
-  `hubbub_reward_requested`, `hubbub_reward_approved`) and actions
-  (`hubbub.add_task`, `hubbub.complete_task`, `hubbub.adjust_points`) for
-  automations
+  events (`hubbub_task_completed`, `hubbub_task_overdue`,
+  `hubbub_points_changed`, `hubbub_reward_requested`, `hubbub_reward_approved`,
+  `hubbub_event_reminder`) and actions (`hubbub.add_task`,
+  `hubbub.complete_task`, `hubbub.adjust_points`, `hubbub.notify`,
+  `hubbub.send_digest`) for automations; a to-do list per member with their
+  tasks (`todo.hubbub_tasks_<member>`)
 - Data is stored in Home Assistant's `.storage` and is part of every backup
 - **Phone app**: an installable web app (from `https://hubbub.schuele-embedded.de`
   or served by your own Home Assistant at `/hubbub-app/`) that works offline and
   syncs from anywhere through a small, signed gateway. Phones never get access
   to Home Assistant itself.
+- **Notifications** on paired phones, on Android and on iPhone (from the home
+  screen): event reminders, a morning summary, open tasks in the evening with a
+  *Done* button, children's requests with an *Approve* button, and messages
+  from automations. End-to-end encrypted with standard Web Push; see
+  [docs/notifications.md](docs/notifications.md).
 - **Pairing** with a QR code or a short code, confirmed in Home Assistant by
   comparing four check digits; revoke devices any time
 - **Remote access safety**: a kill switch (`switch.hubbub_remote_access`), an
@@ -83,6 +90,7 @@ Assistant itself.
    On iPhone, first add the app to the home screen and pair inside it.
 4. Compare the four digits on the phone with the ones in Home Assistant and
    confirm.
+5. For notifications, open **More → Notifications** on the phone.
 
 ## Installation
 

@@ -1,11 +1,28 @@
 /// <reference lib="webworker" />
 /**
- * Service worker: keeps the app shell available offline.
+ * Service worker: keeps the app shell available offline and shows push
+ * notifications.
  *
  * A new version installs in the background and takes over on the next app
  * start, never in the middle of a session (DESIGN.md 6.3). API calls go to
  * the user's own gateway and are never cached.
+ *
+ * Built on its own as one classic script (vite.sw.config.ts): Firefox and
+ * older Safari do not run module service workers.
  */
+
+import { localizer } from "../localize";
+import { loadIdentity } from "../data/identity";
+import {
+  actionOp,
+  loadPushPrefs,
+  notificationContent,
+  runAction,
+  sendSubscription,
+  fromB64url,
+  type PushMessage,
+  type View,
+} from "../data/push";
 
 declare const __BUILD_ID__: string;
 const sw = self as unknown as ServiceWorkerGlobalScope;
@@ -65,5 +82,99 @@ sw.addEventListener("fetch", (event) => {
   }
   event.respondWith(
     (async () => (await caches.match(request)) ?? fetch(request))(),
+  );
+});
+
+// --------------------------------------------------------- notifications
+
+const ICON = "./icon-192.png";
+
+sw.addEventListener("push", (event) => {
+  event.waitUntil(
+    (async () => {
+      let message: PushMessage;
+      try {
+        message = event.data!.json() as PushMessage;
+      } catch {
+        message = { k: "test" };
+      }
+      const locale = navigator.language;
+      const content = notificationContent(message, localizer(locale), new Date(), locale);
+      // Every push must show a notification; browsers stop delivering otherwise.
+      await sw.registration.showNotification(content.title, {
+        body: content.body,
+        tag: content.tag,
+        icon: ICON,
+        badge: ICON,
+        data: { message, view: content.view },
+        // not every browser knows actions (Safari does not)
+        ...({ actions: content.actions } as object),
+      });
+    })(),
+  );
+});
+
+sw.addEventListener("notificationclick", (event) => {
+  const notification = event.notification;
+  const { message, view } = (notification.data ?? {}) as { message?: PushMessage; view?: View };
+  notification.close();
+  event.waitUntil(
+    (async () => {
+      if (event.action && message) {
+        const identity = await loadIdentity();
+        const op = identity?.memberId ? actionOp(message, event.action, identity.memberId) : null;
+        if (identity && op) {
+          try {
+            if (await runAction(identity, op)) {
+              await tellClients({ type: "sync" });
+              return;
+            }
+          } catch {
+            // fall through: open the app instead
+          }
+          const locale = navigator.language;
+          await sw.registration.showNotification("Hubbub", {
+            body: localizer(locale)("push.action_failed"),
+            tag: notification.tag || undefined,
+            icon: ICON,
+            data: { view },
+          });
+          return;
+        }
+      }
+      await openApp(view ?? "today");
+    })(),
+  );
+});
+
+async function tellClients(message: unknown): Promise<void> {
+  for (const client of await sw.clients.matchAll({ type: "window" })) client.postMessage(message);
+}
+
+async function openApp(view: View): Promise<void> {
+  const clients = await sw.clients.matchAll({ type: "window", includeUncontrolled: true });
+  const scope = sw.registration.scope;
+  const client = clients.find((c) => c.url.startsWith(scope));
+  if (client) {
+    client.postMessage({ type: "open", view });
+    await client.focus();
+    return;
+  }
+  await sw.clients.openWindow(`${scope}?view=${view}`);
+}
+
+// The browser replaced the subscription (Firefox does this now and then).
+sw.addEventListener("pushsubscriptionchange", (event) => {
+  const change = event as Event & { waitUntil(p: Promise<unknown>): void };
+  change.waitUntil(
+    (async () => {
+      const [identity, prefs] = await Promise.all([loadIdentity(), loadPushPrefs()]);
+      if (!identity || identity.status !== "active" || !prefs.enabled || !prefs.publicKey) return;
+      const subscription = await sw.registration.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: fromB64url(prefs.publicKey),
+      });
+      await sendSubscription(identity, subscription.toJSON(), prefs.topics);
+    })(),
   );
 });

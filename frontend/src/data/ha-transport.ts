@@ -111,6 +111,19 @@ export interface DeviceInfo {
   last_seen: string | null;
   last_ip: string | null;
   confirmed_at: string | null;
+  push: {
+    service: string;
+    topics: Record<string, boolean>;
+    since: string | null;
+    last_ok: string | null;
+    failures: number;
+    last_error: string | null;
+  } | null;
+}
+
+export interface NotificationTimes {
+  digest_time: string | null;
+  tasks_time: string | null;
 }
 
 export interface GatewaySnapshot {
@@ -158,6 +171,13 @@ export class HaAdmin {
     this.call<null>("hubbub/member/set_pin", { member_id: memberId, pin });
   selectWeather = (entityId: string | null) =>
     this.call<{ entity_id: string | null }>("hubbub/weather/select", { entity_id: entityId });
+  notificationTimes = () => this.call<NotificationTimes>("hubbub/notifications/get");
+  setNotificationTimes = (times: Partial<NotificationTimes>) =>
+    this.call<NotificationTimes>("hubbub/notifications/update", times);
+  testPush = (deviceId: string) =>
+    this.call<{ sent: boolean; error: string | null }>("hubbub/notifications/test", {
+      device_id: deviceId,
+    });
   adjustPoints = (memberId: string, delta: number, note?: string) =>
     this.call<PointsEntry>("hubbub/points/adjust", { member_id: memberId, delta, note });
 

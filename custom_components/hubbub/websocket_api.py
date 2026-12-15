@@ -532,3 +532,50 @@ async def ws_weather_select(
         raise ValueError("unknown_entity")
     entry.runtime_data.weather.async_select(entity_id)
     return {"entity_id": entity_id}
+
+
+# ------------------------------------------------------------ notifications
+
+_TIME = vol.Any(None, "", vol.Match(r"^([01]\d|2[0-3]):[0-5]\d$"))
+
+
+@_admin({vol.Required("type"): "hubbub/notifications/get"})
+async def ws_notifications_get(
+    hass: HomeAssistant, entry: HubbubConfigEntry, msg: dict[str, Any]
+) -> Any:
+    """When the morning summary and the open tasks go out."""
+    notifier = entry.runtime_data.notifier
+    return {"digest_time": notifier.digest_time, "tasks_time": notifier.tasks_time}
+
+
+@_admin(
+    {
+        vol.Required("type"): "hubbub/notifications/update",
+        vol.Optional("digest_time"): _TIME,
+        vol.Optional("tasks_time"): _TIME,
+    }
+)
+async def ws_notifications_update(
+    hass: HomeAssistant, entry: HubbubConfigEntry, msg: dict[str, Any]
+) -> Any:
+    """Change the times (empty: off)."""
+    notifier = entry.runtime_data.notifier
+    values = {k: msg[k] or None for k in ("digest_time", "tasks_time") if k in msg}
+    notifier.async_update_settings(**values)
+    return {"digest_time": notifier.digest_time, "tasks_time": notifier.tasks_time}
+
+
+@_admin({vol.Required("type"): "hubbub/notifications/test", vol.Required("device_id"): str})
+async def ws_notifications_test(
+    hass: HomeAssistant, entry: HubbubConfigEntry, msg: dict[str, Any]
+) -> Any:
+    """Send a test notification to one phone."""
+    state = entry.runtime_data.remote.state
+    device = state.devices.get(msg["device_id"])
+    if device is None or device.push is None:
+        raise ValueError("no_subscription")
+    sent = await entry.runtime_data.notifier.async_send(
+        None, {"k": "test"}, topic=None, ttl=600, device_ids=[device.id]
+    )
+    push = state.devices[device.id].push
+    return {"sent": bool(sent), "error": push.get("last_error") if push else "push_expired"}

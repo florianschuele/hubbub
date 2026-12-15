@@ -55,6 +55,27 @@ Assistant, so a bug in it is a bug in Home Assistant.
 - The weather an admin picks is copied to every device of the household
   (condition, temperature, five-day forecast). Location is not part of it.
 
+## Notifications
+
+- Web Push (RFC 8030/8291/8292) is the only connection Hubbub opens to the
+  internet by itself, and only while remote access is on. Push services see
+  timing and size; payloads are encrypted for the phone and contain no more
+  than the notification shows.
+- Subscriptions come from authenticated phones but are still untrusted input:
+  only HTTPS endpoints of Google (`fcm.googleapis.com`), Apple
+  (`*.push.apple.com`), Mozilla (`*.push.services.mozilla.com`) and Microsoft
+  (`*.notify.windows.com`) are accepted, without credentials or other ports, so
+  a phone cannot point Home Assistant at the home network. Redirects are not
+  followed.
+- The VAPID private key lives in the gateway store (`.storage`). Someone with
+  a backup could send notifications to the phones whose subscriptions are in
+  the same backup, but could not read or change planner data through them.
+- The panel shows which push service a phone uses and whether delivery works;
+  endpoints and keys are not shown.
+- *Done* and *Approve* in a notification are normal signed operations of the
+  phone's member and pass the same rules as in the app. The service worker
+  only turns the two message kinds that offer a button into operations.
+
 ## Points, approvals and the wall tablet
 
 - Points are written only by the server, as a consequence of an approved

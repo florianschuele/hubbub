@@ -90,6 +90,10 @@ prediction with the server's records.
  "full": false, "cursor": 42, "capabilities": ["members", "shopping"]}
 ```
 
+A request may say `"pull": false`: the operations are applied and the
+response holds only `results`, no changes and no cursor. Phones use this for
+the buttons in notifications, where the service worker has no replica.
+
 ## Screens that stay open
 
 A wall tablet or a dashboard may stay open for weeks. Clients therefore
@@ -105,6 +109,17 @@ right away.
 delimited JSON over a streamed response) send `{"cursor": n}` whenever
 something changed; the client then runs a round trip. The stream ends after
 five minutes and the client reconnects with a fresh signature.
+
+## Push subscriptions
+
+`GET /api/hubbub/v1/push/subscribe` returns
+`{"public_key": "<VAPID key, base64url>", "endpoint": "<current or null>", "topics": {...}}`.
+`POST` to the same path with
+`{"subscription": <PushSubscription.toJSON()> | null, "topics": {"reminders": true, "digest": true, "tasks": true, "approvals": true}}`
+stores or removes the phone's subscription (both signed). Topics left out are
+on. Only endpoints of the known push services are accepted. Message formats
+are in `custom_components/hubbub/domain/notifications.py`; see also
+[notifications.md](notifications.md).
 
 ## Gateway authentication
 

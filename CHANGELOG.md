@@ -4,6 +4,27 @@ All notable changes are listed here. The project follows semantic versioning.
 
 ## [Unreleased]
 
+### Added (0.6: notifications)
+
+- Web Push to paired phones, end-to-end encrypted (RFC 8291) with Hubbub's
+  own VAPID key; no Firebase or companion app needed; works on Android and on
+  iPhone for the app on the home screen
+- Event reminders as set on the event; the morning summary (07:00); open
+  tasks in the evening (18:00) with a *Done* button; children's requests with
+  an *Approve* button; times adjustable in the panel
+- Phones choose topics under More → Notifications; the panel shows each
+  phone's notification state and can send a test
+- `hubbub.notify` and `hubbub.send_digest` actions; `hubbub_event_reminder`
+  and `hubbub_task_overdue` events
+- A to-do list per member with their tasks (`todo.hubbub_tasks_<member>`)
+- Gateway: `GET`/`POST /api/hubbub/v1/push/subscribe`; `"pull": false` in
+  sync requests
+- docs/notifications.md
+
+### Changed
+
+- The phone app's service worker is built as one classic script
+
 ### Added (0.5: wall)
 
 - Today view in the phone app (the first tab) and the panel: weather, what's

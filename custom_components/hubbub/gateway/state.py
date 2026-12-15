@@ -21,6 +21,10 @@ CENTRAL_APP_ORIGIN = "https://hubbub.schuele-embedded.de"
 AUDIT_LIMIT = 500
 INACTIVE_AFTER = timedelta(days=180)
 
+# what a phone can choose to be notified about; messages from hubbub.notify always come
+PUSH_TOPICS = ("reminders", "digest", "tasks", "approvals")
+PUSH_FAILURES_BEFORE_PAUSE = 10
+
 DEVICE_PENDING = "pending"
 DEVICE_ACTIVE = "active"
 DEVICE_REVOKED = "revoked"
@@ -102,12 +106,46 @@ class Device:
     last_seen: str | None = None
     last_ip: str | None = None
     confirmed_at: str | None = None
+    # the browser's push subscription: endpoint, p256dh, auth, topics,
+    # since, last_ok, failures, last_error (see set_push)
+    push: dict[str, Any] | None = None
 
     def public(self) -> dict[str, Any]:
-        """Representation for the admin panel."""
+        """Representation for the admin panel (no keys, no push endpoint)."""
         data = asdict(self)
         del data["public_key"]
+        data["push"] = (
+            {
+                key: self.push.get(key)
+                for key in ("topics", "since", "last_ok", "failures", "last_error")
+            }
+            | {"service": push_service(self.push["endpoint"])}
+            if self.push
+            else None
+        )
         return data
+
+    def wants(self, topic: str | None) -> bool:
+        """Whether this device should get a message of that topic."""
+        if self.status != DEVICE_ACTIVE or not self.push:
+            return False
+        if self.push.get("failures", 0) >= PUSH_FAILURES_BEFORE_PAUSE:
+            return False
+        return topic is None or bool(self.push.get("topics", {}).get(topic))
+
+
+def push_service(endpoint: str) -> str:
+    """Which company runs a push endpoint (shown to admins)."""
+    host = urlsplit(endpoint).hostname or ""
+    for suffix, name in (
+        ("googleapis.com", "Google"),
+        ("apple.com", "Apple"),
+        ("mozilla.com", "Mozilla"),
+        ("windows.com", "Microsoft"),
+    ):
+        if host.endswith(suffix):
+            return name
+    return host
 
 
 @dataclass
@@ -129,6 +167,8 @@ class GatewayState:
     settings: Settings = field(default_factory=Settings)
     devices: dict[str, Device] = field(default_factory=dict)
     audit: list[AuditEntry] = field(default_factory=list)
+    # the application server key for Web Push (private value, base64url)
+    vapid_key: str | None = None
     now: Callable[[], datetime] = field(default=lambda: datetime.now(UTC), repr=False)
     _listeners: list[Callable[[], None]] = field(default_factory=list, repr=False)
 
@@ -142,6 +182,7 @@ class GatewayState:
             settings=Settings(**data.get("settings", {})),
             devices={d["id"]: Device(**d) for d in data.get("devices", [])},
             audit=[AuditEntry(**a) for a in data.get("audit", [])],
+            vapid_key=data.get("vapid_key"),
         )
         if now is not None:
             state.now = now
@@ -153,6 +194,7 @@ class GatewayState:
             "settings": asdict(self.settings),
             "devices": [asdict(d) for d in self.devices.values()],
             "audit": [asdict(a) for a in self.audit],
+            "vapid_key": self.vapid_key,
         }
 
     def subscribe(self, listener: Callable[[], None]) -> Callable[[], None]:
@@ -226,6 +268,7 @@ class GatewayState:
             return
         device.status = DEVICE_REVOKED
         device.check = None
+        device.push = None
         self.log(reason, device_id=device_id)
         self.changed()
 
@@ -250,6 +293,54 @@ class GatewayState:
         device.last_ip = ip
         if previous is None or previous < iso(now - timedelta(minutes=1)):
             self.changed()
+
+    # ------------------------------------------------------------------- push
+
+    def set_push(
+        self, device_id: str, subscription: Mapping[str, str] | None, topics: Mapping[str, bool]
+    ) -> None:
+        """Store (or with None, drop) the push subscription of a device."""
+        device = self.devices[device_id]
+        if subscription is None:
+            if device.push is not None:
+                device.push = None
+                self.changed()
+            return
+        previous = device.push or {}
+        same = previous.get("endpoint") == subscription["endpoint"]
+        device.push = {
+            **subscription,
+            "topics": {topic: bool(topics.get(topic, True)) for topic in PUSH_TOPICS},
+            "since": previous.get("since") if same else iso(self.now()),
+            "last_ok": previous.get("last_ok") if same else None,
+            # the phone just said it is there: try again even after failures
+            "failures": 0,
+            "last_error": None,
+        }
+        self.changed()
+
+    def push_result(self, device_id: str, ok: bool, error: str | None = None) -> None:
+        """Record how delivering to a device went."""
+        device = self.devices.get(device_id)
+        if device is None or device.push is None:
+            return
+        if ok:
+            device.push["last_ok"] = iso(self.now())
+            device.push["failures"] = 0
+            device.push["last_error"] = None
+        else:
+            device.push["failures"] = device.push.get("failures", 0) + 1
+            device.push["last_error"] = error
+        self.changed()
+
+    def push_gone(self, device_id: str) -> None:
+        """The push service says the subscription no longer exists."""
+        device = self.devices.get(device_id)
+        if device is None or device.push is None:
+            return
+        device.push = None
+        self.log("push_expired", device_id=device_id)
+        self.changed()
 
     def active_count(self) -> int:
         """Number of active devices."""

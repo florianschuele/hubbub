@@ -15,10 +15,14 @@ import voluptuous as vol
 
 from .const import DOMAIN
 from .domain import SYSTEM, Household, Rejected, new_ulid
+from .notifier import Notifier, notifier_of
 
 SERVICE_ADD_TASK = "add_task"
 SERVICE_COMPLETE_TASK = "complete_task"
 SERVICE_ADJUST_POINTS = "adjust_points"
+SERVICE_NOTIFY = "notify"
+SERVICE_SEND_DIGEST = "send_digest"
+VIEWS = ("today", "calendar", "tasks", "shopping", "more")
 
 ADD_TASK_SCHEMA = vol.Schema(
     {
@@ -39,6 +43,15 @@ ADJUST_POINTS_SCHEMA = vol.Schema(
         vol.Optional("note"): vol.All(cv.string, vol.Length(max=200)),
     }
 )
+NOTIFY_SCHEMA = vol.Schema(
+    {
+        vol.Required("message"): vol.All(cv.string, vol.Length(min=1, max=500)),
+        vol.Optional("title"): vol.All(cv.string, vol.Length(max=100)),
+        vol.Optional("members"): vol.All(cv.ensure_list, [cv.string]),
+        vol.Optional("view"): vol.In(VIEWS),
+    }
+)
+SEND_DIGEST_SCHEMA = vol.Schema({vol.Optional("members"): vol.All(cv.ensure_list, [cv.string])})
 
 
 def _household(hass: HomeAssistant) -> Household:
@@ -47,6 +60,13 @@ def _household(hass: HomeAssistant) -> Household:
         raise ServiceValidationError(translation_domain=DOMAIN, translation_key="not_loaded")
     household: Household = entries[0].runtime_data.household
     return household
+
+
+def _notifier(hass: HomeAssistant) -> Notifier:
+    notifier = notifier_of(hass)
+    if notifier is None:
+        raise ServiceValidationError(translation_domain=DOMAIN, translation_key="not_loaded")
+    return notifier
 
 
 def _find(household: Household, collection: str, key: str, value: str) -> dict[str, Any]:
@@ -138,8 +158,34 @@ def async_setup_services(hass: HomeAssistant) -> None:
                 translation_placeholders={"error": err.code},
             ) from err
 
+    async def notify(call: ServiceCall) -> dict[str, Any]:
+        household = _household(hass)
+        members = None
+        if "members" in call.data:
+            members = [_find(household, "members", "name", m)["id"] for m in call.data["members"]]
+        message: dict[str, Any] = {"k": "message", "body": call.data["message"]}
+        if call.data.get("title"):
+            message["title"] = call.data["title"]
+        if call.data.get("view"):
+            message["view"] = call.data["view"]
+        sent = await _notifier(hass).async_send(members, message, topic=None)
+        return {"sent": sent}
+
+    async def send_digest(call: ServiceCall) -> dict[str, Any]:
+        household = _household(hass)
+        members = None
+        if "members" in call.data:
+            members = [_find(household, "members", "name", m)["id"] for m in call.data["members"]]
+        return {"sent": await _notifier(hass).async_send_digest(members)}
+
     hass.services.async_register(
         DOMAIN, SERVICE_ADD_TASK, add_task, ADD_TASK_SCHEMA, SupportsResponse.OPTIONAL
+    )
+    hass.services.async_register(
+        DOMAIN, SERVICE_NOTIFY, notify, NOTIFY_SCHEMA, SupportsResponse.OPTIONAL
+    )
+    hass.services.async_register(
+        DOMAIN, SERVICE_SEND_DIGEST, send_digest, SEND_DIGEST_SCHEMA, SupportsResponse.OPTIONAL
     )
     hass.services.async_register(DOMAIN, SERVICE_COMPLETE_TASK, complete_task, COMPLETE_TASK_SCHEMA)
     hass.services.async_register(DOMAIN, SERVICE_ADJUST_POINTS, adjust_points, ADJUST_POINTS_SCHEMA)

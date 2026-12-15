@@ -9,9 +9,9 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
-from ..domain import Change, Household, Principal, Role
+from ..domain import Change, Household, Principal, RequestError, Role
 
-CAPABILITIES = ["members", "shopping", "tasks", "points", "calendar"]
+CAPABILITIES = ["members", "shopping", "tasks", "points", "calendar", "push"]
 
 EventSink = Callable[[str, dict[str, Any]], None]
 
@@ -40,6 +40,13 @@ class GatewayFacade:
         response = self._household.sync(cursor, ops, Principal(Role.MEMBER, member_id))
         response["capabilities"] = CAPABILITIES
         return response
+
+    def apply(self, member_id: str, ops: list[Any]) -> dict[str, Any]:
+        """Only apply operations as this member, without pulling changes."""
+        if len(ops) > 10:
+            raise RequestError("too_many_ops")
+        results = self._household.apply(ops, Principal(Role.MEMBER, member_id))
+        return {"results": [r.as_dict() for r in results]}
 
     def subscribe(self, listener: Callable[[int], None]) -> Callable[[], None]:
         """Call listener with the new cursor after every change."""
