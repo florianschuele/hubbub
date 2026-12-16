@@ -25,4 +25,5 @@ Thanks for helping! A few ground rules:
    against what this one saved.
 5. Push a signed tag `v<version>`; the release workflow builds the frontend,
    checks the version against the tag and attaches `hubbub.zip` and
-   `SHA256SUMS`.
+   `SHA256SUMS`. Then it waits for approval to upload the phone app to the
+   central host ([docs/central-app.md](docs/central-app.md#deployment)).

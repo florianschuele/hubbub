@@ -1,19 +1,33 @@
 name: Release
 
+# A tag v<version> builds once, publishes the GitHub release (the HACS zip)
+# and uploads the same build of the phone app to the central host, after
+# approval in the central-app environment (docs/central-app.md). Started by
+# hand, it only uploads the app from the chosen branch; the environment
+# decides which branches and tags may be uploaded at all.
+
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
 
 permissions:
   contents: read
 
+env:
+  APP_ORIGIN: https://hubbub.schuele-embedded.de
+
 jobs:
-  release:
+  build:
     runs-on: ubuntu-latest
     permissions:
-      contents: write # attach the HACS zip to the release
+      contents: read
+      id-token: write # build provenance
+      attestations: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
@@ -25,18 +39,92 @@ jobs:
           npm ci
           npm run build
       - name: Check versions match the tag
+        if: startsWith(github.ref, 'refs/tags/v')
         run: |
           tag="${GITHUB_REF_NAME#v}"
           test "$(jq -r .version custom_components/hubbub/manifest.json)" = "$tag"
       - name: Package
         run: |
-          cd custom_components/hubbub
-          zip -r ../../hubbub.zip . -x '__pycache__/*'
-          cd ../..
-          sha256sum hubbub.zip custom_components/hubbub/frontend/* > SHA256SUMS
+          mkdir dist
+          (cd custom_components/hubbub && zip -qr ../../dist/hubbub.zip . -x '__pycache__/*')
+          cp -r custom_components/hubbub/frontend/app dist/central-app
+          cp hosting/.htaccess dist/central-app/
+          cd dist
+          { sha256sum hubbub.zip; find central-app -type f | LC_ALL=C sort | xargs sha256sum; } > SHA256SUMS
+          cat SHA256SUMS
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-checksums: dist/SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          path: dist/
+          include-hidden-files: true # .htaccess
+          if-no-files-found: error
+          retention-days: 30
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # attach the HACS zip to the release
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: dist
       - uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
         with:
           files: |
-            hubbub.zip
-            SHA256SUMS
+            dist/hubbub.zip
+            dist/SHA256SUMS
           generate_release_notes: true
+
+  central-app:
+    # after the release, so its SHA256SUMS are public before the files are served
+    needs: [build, release]
+    if: ${{ !cancelled() && needs.build.result == 'success' && needs.release.result != 'failure' }}
+    runs-on: ubuntu-latest
+    environment:
+      name: central-app # approval, allowed refs, and the SFTP settings live here
+      url: ${{ env.APP_ORIGIN }}
+    concurrency:
+      group: central-app
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: hosting
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: dist
+      - name: Install lftp
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends lftp
+      - name: Upload
+        env:
+          SFTP_HOST: ${{ vars.SFTP_HOST }}
+          SFTP_PORT: ${{ vars.SFTP_PORT }}
+          SFTP_USER: ${{ vars.SFTP_USER }}
+          SFTP_DIR: ${{ vars.SFTP_DIR }}
+          SFTP_KNOWN_HOSTS: ${{ vars.SFTP_KNOWN_HOSTS }}
+          SFTP_KEY: ${{ secrets.SFTP_KEY }}
+        run: |
+          for name in SFTP_HOST SFTP_USER SFTP_DIR SFTP_KNOWN_HOSTS SFTP_KEY; do
+            test -n "${!name}" || { echo "::error::$name is not set in the central-app environment"; exit 1; }
+          done
+          umask 077
+          export SFTP_KEY_FILE="$RUNNER_TEMP/deploy_key" SFTP_KNOWN_HOSTS_FILE="$RUNNER_TEMP/known_hosts"
+          printf '%s\n' "$SFTP_KEY" > "$SFTP_KEY_FILE"
+          printf '%s\n' "$SFTP_KNOWN_HOSTS" > "$SFTP_KNOWN_HOSTS_FILE"
+          unset SFTP_KEY
+          hosting/deploy-sftp.sh dist/central-app
+      - name: Check what is served
+        run: hosting/check-deploy.sh "$APP_ORIGIN" dist/SHA256SUMS
+      - name: Remove the key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/deploy_key"

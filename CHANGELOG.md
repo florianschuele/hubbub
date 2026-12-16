@@ -4,6 +4,20 @@ All notable changes are listed here. The project follows semantic versioning.
 
 ## [Unreleased]
 
+### Added (toward 1.0: the central app)
+
+- Releases upload the phone app to `hubbub.schuele-embedded.de` over SFTP
+  after a maintainer approves, and then check that every served file matches
+  the release and that the security headers are sent
+  (`hosting/deploy-sftp.sh`, `hosting/check-deploy.sh`). Anyone can run the
+  check against a release's `SHA256SUMS`.
+- Build provenance for the HACS zip and every app file
+
+### Fixed
+
+- The release workflow would have failed at its checksum step since 0.6
+  (the app folder was passed to `sha256sum`)
+
 ### Security (toward 1.0: review of our own)
 
 - A child with their own Home Assistant login could give themselves points:
