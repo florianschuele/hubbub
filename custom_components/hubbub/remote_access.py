@@ -176,6 +176,9 @@ async def async_setup_remote_access(
                 state.revoke_member_devices(change.record_id)
 
     remote._unsubscribers.append(state.subscribe(on_state_change))
+    remote._unsubscribers.append(
+        state.subscribe_saves(lambda: store.async_delay_save(state.to_data, SAVE_DELAY))
+    )
     remote._unsubscribers.append(household.subscribe(on_household_change))
     _holder(hass).remote = remote
     return remote

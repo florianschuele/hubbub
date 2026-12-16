@@ -108,6 +108,9 @@ class Device:
     last_seen: str | None = None
     last_ip: str | None = None
     confirmed_at: str | None = None
+    # newest timestamp (ms) of a request accepted from this phone; after a
+    # restart, when the nonces seen before are forgotten, nothing older counts
+    last_timestamp: int | None = None
     # the browser's push subscription: endpoint, p256dh, auth, topics,
     # since, last_ok, failures, last_error (see set_push)
     push: dict[str, Any] | None = None
@@ -116,6 +119,7 @@ class Device:
         """Representation for the admin panel (no keys, no push endpoint)."""
         data = asdict(self)
         del data["public_key"]
+        del data["last_timestamp"]
         data["push"] = (
             {
                 key: self.push.get(key)
@@ -179,6 +183,7 @@ class GatewayState:
     vapid_key: str | None = None
     now: Callable[[], datetime] = field(default=lambda: datetime.now(UTC), repr=False)
     _listeners: list[Callable[[], None]] = field(default_factory=list, repr=False)
+    _savers: list[Callable[[], None]] = field(default_factory=list, repr=False)
 
     @classmethod
     def from_data(
@@ -209,6 +214,18 @@ class GatewayState:
         """Call listener after every change."""
         self._listeners.append(listener)
         return lambda: self._listeners.remove(listener)
+
+    def subscribe_saves(self, listener: Callable[[], None]) -> Callable[[], None]:
+        """Call listener when only persisted data changed, nothing anyone sees."""
+        self._savers.append(listener)
+        return lambda: self._savers.remove(listener)
+
+    def accepted(self, device: Device, timestamp_ms: int) -> None:
+        """A request from this device passed every check."""
+        if device.last_timestamp is None or timestamp_ms > device.last_timestamp:
+            device.last_timestamp = timestamp_ms
+            for saver in list(self._savers):
+                saver()
 
     def changed(self) -> None:
         """Notify listeners (persistence, entities, panel)."""

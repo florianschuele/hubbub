@@ -508,3 +508,23 @@ async def test_requests_signed_before_a_restart_are_refused(
     assert resp.status == 404
     resp = await signed(client, device, "POST", f"{P}/sync", {"cursor": 0})
     assert resp.status == 200
+
+
+async def test_no_replay_after_a_restart_when_the_phone_clock_runs_fast(
+    hass, enabled, client, setup_hubbub
+) -> None:
+    """Review F9: a request stamped after the restart time was replayable once."""
+    device = TestDevice(HOST)
+    await pair(enabled, client, setup_hubbub, device)
+    body = json.dumps({"cursor": 0}).encode()
+    ahead = int(time.time() * 1000) + 120_000  # the phone's clock runs two minutes fast
+    headers = device.sign("POST", f"{P}/sync", body, timestamp=ahead)
+    assert (await client.post(f"{P}/sync", data=body, headers=headers)).status == 200
+    assert (await client.post(f"{P}/sync", data=body, headers=headers)).status == 404
+    assert await hass.config_entries.async_reload(setup_hubbub.entry_id)  # a restart
+    await hass.async_block_till_done()
+    assert (await client.post(f"{P}/sync", data=body, headers=headers)).status == 404
+    newer = device.sign("POST", f"{P}/sync", body, timestamp=ahead + 1000)
+    assert (await client.post(f"{P}/sync", data=body, headers=newer)).status == 200
+    listed = (await enabled.call("hubbub/gateway/get"))["devices"]
+    assert "last_timestamp" not in listed[0]

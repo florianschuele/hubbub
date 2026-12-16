@@ -79,6 +79,9 @@ class Gateway:
         self.pairing = Pairing(lambda: datetime.fromtimestamp(wall_clock(), UTC))
         self._wall_clock = wall_clock
         self._started_ms = int(wall_clock() * 1000)
+        # Before this start, phones may have sent requests stamped later than
+        # it (a clock running fast); the newest each phone had sent is the floor.
+        self._replay_floor = {d.id: d.last_timestamp or 0 for d in state.devices.values()}
         self._nonces: dict[str, dict[str, float]] = {}
         self._streams: dict[str, int] = {}
         self._stream_tasks: set[asyncio.Event] = set()
@@ -436,7 +439,9 @@ class Gateway:
         if abs(now_ms - int(timestamp)) > CLOCK_SKEW_MS:
             self._failure(request, ip, device.id, "auth_failed")
             raise NotFound
-        if int(timestamp) < self._started_ms:
+        if int(timestamp) < self._started_ms or int(timestamp) <= self._replay_floor.get(
+            device.id, 0
+        ):
             # Signed before this start: the nonces it might repeat are forgotten.
             # The phone's next request is newer.
             raise NotFound
@@ -452,6 +457,7 @@ class Gateway:
             raise NotFound
         seen[nonce] = now_ms + NONCE_TTL_MS
         self.state.seen(device, ip)
+        self.state.accepted(device, int(timestamp))
         return device, body
 
     def _failure(self, request: web.Request, ip: str, device_id: str | None, kind: str) -> None:
