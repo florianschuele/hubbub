@@ -275,6 +275,13 @@ export function fromB64url(text: string): Uint8Array<ArrayBuffer> {
   return bytes;
 }
 
+/** Drop this browser's push subscription, if any. */
+export async function unsubscribePush(): Promise<void> {
+  if (!("serviceWorker" in navigator)) return;
+  const registration = await navigator.serviceWorker.getRegistration();
+  await (await registration?.pushManager.getSubscription())?.unsubscribe();
+}
+
 /** Subscribe (or reuse the subscription) and tell the server. */
 export async function subscribe(
   registration: ServiceWorkerRegistration,

@@ -24,6 +24,7 @@ import {
   loadIdentity,
   saveIdentity,
 } from "../data/identity";
+import { unsubscribePush } from "../data/push";
 import { ensurePush } from "./push-settings";
 import { idbPersistence } from "../data/idb-persistence";
 import { type RejectedOp, Replica } from "../data/replica";
@@ -280,8 +281,19 @@ export class HubbubApp extends LitElement {
 
   private async disconnect() {
     if (!confirm(this.localize("app.confirm_sign_out"))) return;
-    if (this.identity) await signOut(this.identity).catch(() => undefined);
+    // Notifications stop even if Home Assistant cannot be told: the push
+    // service then reports the subscription gone, and Home Assistant drops it.
+    await unsubscribePush().catch(() => undefined);
+    let signedOut = true;
+    if (this.identity) {
+      signedOut = await signOut(this.identity).then(
+        () => true,
+        () => false,
+      );
+    }
     await this.startOver();
+    // still listed (and allowed) in Home Assistant until an admin revokes it
+    if (!signedOut) this.error = this.localize("app.sign_out_offline");
   }
 
   private async startOver() {

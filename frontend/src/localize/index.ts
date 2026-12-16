@@ -82,6 +82,8 @@ const en = {
   "app.pair_with": "Connect this phone to {url}? Only do this if the link comes from your family's Home Assistant.",
   "app.pair_failed":
     "That did not work. The code may have expired or been typed wrongly – open a new pairing in Home Assistant.",
+  "app.sign_out_offline":
+    "This phone could not reach Home Assistant to sign out. Its data is gone from here, but ask an admin to revoke it in Hubbub's Devices tab.",
   "app.pair_unproven":
     "This server could not prove that it opened the pairing. Do not use this phone with it; ask whoever runs your Home Assistant.",
   "app.unreachable": "Home Assistant is not reachable at this address.",
@@ -466,6 +468,8 @@ const de: Record<Key, string> = {
   "app.pair_with": "Dieses Handy mit {url} verbinden? Nur wenn der Link vom Home Assistant deiner Familie stammt.",
   "app.pair_failed":
     "Das hat nicht geklappt. Der Code ist vielleicht abgelaufen oder falsch eingegeben – starte in Home Assistant eine neue Kopplung.",
+  "app.sign_out_offline":
+    "Das Handy hat Home Assistant zum Abmelden nicht erreicht. Seine Daten sind hier gelöscht, aber bitte jemanden mit Adminrechten, es im Hubbub-Tab „Geräte“ zu sperren.",
   "app.pair_unproven":
     "Dieser Server konnte nicht nachweisen, dass er die Kopplung gestartet hat. Verwende das Handy nicht mit ihm und frag, wer euer Home Assistant betreut.",
   "app.unreachable": "Home Assistant ist unter dieser Adresse nicht erreichbar.",
