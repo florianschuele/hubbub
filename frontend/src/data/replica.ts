@@ -37,7 +37,7 @@ export const COLLECTIONS: CollectionName[] = [
 ];
 
 type Table = Record<string, AnyRecord>;
-type Tables = Record<CollectionName, Table>;
+export type Tables = Record<CollectionName, Table>;
 
 export interface ReplicaState {
   cursor: number | null;

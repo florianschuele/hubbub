@@ -11,7 +11,7 @@ Home Assistant companion app are needed.
 | Event reminders | as set on the event ("30 minutes before", "1 day before" …) | the event, when, where, who |
 | Morning summary | every day at 07:00 (adjustable) | the family's day, your open tasks, birthdays |
 | Open tasks | every day at 18:00 (adjustable) | what is still open for you, with a **Done** button |
-| Requests from children | when a child checks off a chore that needs approval or asks for a reward | with an **Approve** button |
+| Requests from children | when a child checks off a chore that needs approval or asks for a reward | tap to open it in Hubbub and approve |
 | Messages | whenever an automation calls `hubbub.notify` | the message |
 
 - Reminders of all-day events count from 09:00 on their day: "1 day before"
@@ -20,9 +20,12 @@ Home Assistant companion app are needed.
   part (for example, a child's swimming lesson), it goes to every adult.
 - Only adults have paired phones, so only adults get notifications. Children
   see their day on the wall tablet.
-- **Done** and **Approve** work right from the notification on Android and
-  desktop browsers. Safari on iPhone does not show buttons; tapping the
-  notification opens Hubbub where the task or request is.
+- **Done** works right from the notification on Android and desktop
+  browsers. Safari on iPhone does not show buttons; tapping the notification
+  opens Hubbub where the task or request is.
+- Requests are approved in the app, not from the notification: a button on
+  the lock screen would let a child with a parent's phone approve their own
+  request.
 - The morning summary is skipped on days with nothing in it.
 
 ## Turning it on
@@ -117,6 +120,8 @@ tasks for them.
 - When a push service says a subscription is gone, Hubbub forgets it; the
   phone subscribes again the next time the app is opened. After ten failed
   deliveries in a row a phone is skipped until it subscribes again.
-- **Done** and **Approve** are ordinary signed requests from the phone, checked
-  like everything else it sends.
+- **Done** is an ordinary signed request from the phone, checked like
+  everything else it sends. The phone sends it only for a chore its own copy
+  of the data shows as open for its member on that date, so a forged
+  notification cannot make it check off anything else.
 - A revoked phone loses its subscription immediately.

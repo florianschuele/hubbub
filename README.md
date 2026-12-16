@@ -84,7 +84,7 @@ Assistant itself.
   to Home Assistant itself.
 - **Notifications** on paired phones, on Android and on iPhone (from the home
   screen): event reminders, a morning summary, open tasks in the evening with a
-  *Done* button, children's requests with an *Approve* button, and messages
+  *Done* button, children's requests to approve, and messages
   from automations. End-to-end encrypted with standard Web Push; see
   [docs/notifications.md](docs/notifications.md).
 - **Pairing** with a QR code or a short code, confirmed in Home Assistant by

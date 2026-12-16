@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import { actionOp, notificationContent, whenLabel, type PushMessage } from "../src/data/push";
+import type { Tables } from "../src/data/replica";
+import type { Task } from "../src/data/types";
 import { localizer } from "../src/localize";
 
 const en = localizer("en");
@@ -65,7 +67,7 @@ describe("notification texts", () => {
     ]);
   });
 
-  it("offers Done and Approve", () => {
+  it("offers Done, and no Approve", () => {
     const task = notificationContent(
       { k: "task", task: "T1", due: "2026-12-14", s: "Bins", points: 2 },
       de,
@@ -80,11 +82,7 @@ describe("notification texts", () => {
       { k: "approval", c: "redemptions", id: "R1", who: "Mia", s: "Movie night", points: 50 },
       en,
     );
-    expect(ask).toMatchObject({
-      title: "Mia asks for Movie night",
-      actions: [{ action: "approve", title: "Approve" }],
-      view: "more",
-    });
+    expect(ask).toMatchObject({ title: "Mia asks for Movie night", actions: [], view: "more" });
     const message = notificationContent({ k: "message", body: "Dinner!", view: "shopping" }, en);
     expect(message).toMatchObject({ title: "Hubbub", body: "Dinner!", view: "shopping" });
     expect(notificationContent({ k: "test" }, en).body).toBe("Notifications work on this phone.");
@@ -92,8 +90,22 @@ describe("notification texts", () => {
 });
 
 describe("notification actions", () => {
+  const bins = { k: "task", task: "T1", due: "2026-12-14", s: "Bins", points: 2 } as const;
+  const task = (fields: Partial<Task> = {}): Task =>
+    ({
+      id: "T1",
+      deleted: false,
+      done: false,
+      due: "2026-12-14",
+      assignees: ["ANNA"],
+      assignment: "fixed",
+      current_assignee: null,
+      ...fields,
+    }) as Task;
+  const tables = (t: Task) => ({ tasks: { [t.id]: t } }) as Partial<Tables>;
+
   it("turns Done into a completion by this phone's member", () => {
-    const op = actionOp({ k: "task", task: "T1", due: "2026-12-14", s: "Bins", points: 2 }, "done", "ANNA");
+    const op = actionOp(bins, "done", "ANNA", tables(task()));
     expect(op).toMatchObject({
       type: "put",
       collection: "completions",
@@ -101,21 +113,18 @@ describe("notification actions", () => {
     });
   });
 
-  it("turns Approve into a decision on the request", () => {
-    const op = actionOp(
-      { k: "approval", c: "completions", id: "C1", who: "Mia", s: "Trash", points: 5 },
-      "approve",
-      "ANNA",
-    );
-    expect(op).toMatchObject({
-      collection: "completions",
-      record_id: "C1",
-      fields: { status: "approved" },
-    });
+  it("only for a chore the phone itself knows to be open for the member", () => {
+    expect(actionOp(bins, "done", "ANNA", null)).toBeNull();
+    expect(actionOp(bins, "done", "ANNA", tables(task({ done: true })))).toBeNull();
+    expect(actionOp(bins, "done", "ANNA", tables(task({ deleted: true })))).toBeNull();
+    expect(actionOp(bins, "done", "ANNA", tables(task({ due: "2026-12-21" })))).toBeNull();
+    expect(actionOp(bins, "done", "BEN", tables(task()))).toBeNull();
+    expect(actionOp({ ...bins, task: "OTHER" }, "done", "ANNA", tables(task()))).toBeNull();
   });
 
-  it("does nothing a message did not offer", () => {
-    expect(actionOp({ k: "test" }, "done", "ANNA")).toBeNull();
-    expect(actionOp({ k: "task", task: "T", due: null, s: "x", points: 0 }, "approve", "A")).toBeNull();
+  it("never approves from a notification", () => {
+    const ask = { k: "approval", c: "completions", id: "C1", who: "Mia", s: "Trash", points: 5 } as const;
+    expect(actionOp(ask, "approve", "ANNA", tables(task()))).toBeNull();
+    expect(actionOp({ k: "test" }, "done", "ANNA", tables(task()))).toBeNull();
   });
 });

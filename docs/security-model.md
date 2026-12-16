@@ -78,12 +78,16 @@ Assistant, so a bug in it is a bug in Home Assistant.
   followed.
 - The VAPID private key lives in the gateway store (`.storage`). Someone with
   a backup could send notifications to the phones whose subscriptions are in
-  the same backup, but could not read or change planner data through them.
+  the same backup (with any text), but could not read or change planner data
+  through them.
 - The panel shows which push service a phone uses and whether delivery works;
   endpoints and keys are not shown.
-- *Done* and *Approve* in a notification are normal signed operations of the
-  phone's member and pass the same rules as in the app. The service worker
-  only turns the two message kinds that offer a button into operations.
+- The only button in a notification is *Done* on an open chore. It is a
+  normal signed operation of the phone's member and passes the same rules as
+  in the app; the service worker sends it only for a chore its own copy of
+  the data shows as open for that member on that date, never for what the
+  push message alone names. Requests are approved in the app, behind the
+  phone's lock; a notification has nothing like the wall tablet's PIN.
 
 ## Points, approvals and the wall tablet
 

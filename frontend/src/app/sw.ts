@@ -12,7 +12,9 @@
  */
 
 import { localizer } from "../localize";
+import { kv } from "../data/idb";
 import { loadIdentity } from "../data/identity";
+import type { ReplicaState } from "../data/replica";
 import {
   actionOp,
   loadPushPrefs,
@@ -122,7 +124,10 @@ sw.addEventListener("notificationclick", (event) => {
     (async () => {
       if (event.action && message) {
         const identity = await loadIdentity();
-        const op = identity?.memberId ? actionOp(message, event.action, identity.memberId) : null;
+        const replica = await kv.get<ReplicaState>("replica");
+        const op = identity?.memberId
+          ? actionOp(message, event.action, identity.memberId, replica?.base)
+          : null;
         if (identity && op) {
           try {
             if (await runAction(identity, op)) {

@@ -244,7 +244,7 @@ def newly_overdue(household: Household, today: date) -> list[dict[str, Any]]:
 def approval_message(
     household: Household, collection: str, record: Mapping[str, Any]
 ) -> dict[str, Any] | None:
-    """A child's request that an adult can approve right from the notification."""
+    """A child's request for an adult to approve (in the app: tapping opens it there)."""
     member = household.get("members", record["member_id"])
     if collection == "completions":
         task = household.get("tasks", record["task_id"])

@@ -10,7 +10,9 @@ import type { Localize } from "../localize";
 import { signedFetch } from "./gateway-transport";
 import type { Identity } from "./identity";
 import { kv } from "./idb";
-import type { Op } from "./types";
+import { responsible } from "./chores";
+import type { Tables } from "./replica";
+import type { Op, Task } from "./types";
 import { ulid } from "./ulid";
 
 export const PUSH_TOPICS = ["reminders", "digest", "tasks", "approvals"] as const;
@@ -170,14 +172,17 @@ export function notificationContent(
             title: t("push.did", { who: message.who, title: message.s }),
             body: t("push.approve_points", { n: String(message.points) }),
             tag: `a-${message.id}`,
-            actions: [{ action: "approve", title: t("push.approve") }],
+            // No button: approving from the lock screen would need no unlock
+            // (a child with a parent's phone), and the message could name any
+            // record. Tapping opens the app, where the parent sees what it is.
+            actions: [],
             view: "tasks",
           }
         : {
             title: t("push.asks_for", { who: message.who, title: message.s }),
             body: `★ ${message.points}`,
             tag: `a-${message.id}`,
-            actions: [{ action: "approve", title: t("push.approve") }],
+            actions: [],
             view: "more",
           };
     case "message":
@@ -192,27 +197,28 @@ export function notificationContent(
   }
 }
 
-/** The operation behind a notification button, sent as this phone's member. */
-export function actionOp(message: PushMessage, action: string, memberId: string): Op | null {
-  if (action === "done" && message.k === "task") {
-    return {
-      id: ulid(),
-      type: "put",
-      collection: "completions",
-      record_id: ulid(),
-      fields: { task_id: message.task, member_id: memberId, due: message.due },
-    };
-  }
-  if (action === "approve" && message.k === "approval") {
-    return {
-      id: ulid(),
-      type: "put",
-      collection: message.c,
-      record_id: message.id,
-      fields: { status: "approved" },
-    };
-  }
-  return null;
+/**
+ * The operation behind a notification button, sent as this phone's member:
+ * only "done" on a chore that this phone's own copy of the data shows open
+ * for the member on that date. The push message alone is not trusted.
+ */
+export function actionOp(
+  message: PushMessage,
+  action: string,
+  memberId: string,
+  tables: Partial<Tables> | null | undefined,
+): Op | null {
+  if (action !== "done" || message.k !== "task") return null;
+  const task = tables?.tasks?.[message.task] as Task | undefined;
+  if (!task || task.deleted || task.done || task.due !== message.due) return null;
+  if (!responsible(task, memberId)) return null;
+  return {
+    id: ulid(),
+    type: "put",
+    collection: "completions",
+    record_id: ulid(),
+    fields: { task_id: task.id, member_id: memberId, due: task.due },
+  };
 }
 
 /** Send one operation without pulling changes; true if done (or done by someone else). */
@@ -223,8 +229,7 @@ export async function runAction(identity: Identity, op: Op): Promise<boolean> {
   return (
     result.status === "applied" ||
     result.status === "duplicate" ||
-    result.error === "already_done" ||
-    result.error === "invalid_transition"
+    result.error === "already_done"
   );
 }
 
