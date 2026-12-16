@@ -133,7 +133,7 @@ export interface GatewaySnapshot {
   devices: DeviceInfo[];
   pairing: {
     member_id: string;
-    code: string;
+    code: string | null; // null once used up
     expires_at: string;
     attempts_left: number;
     link: string | null;

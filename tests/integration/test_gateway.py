@@ -60,10 +60,8 @@ async def test_pair_confirm_and_sync(hass, enabled, client, setup_hubbub) -> Non
     assert (await resp.json()) == {"status": "pending"}
     resp = await signed(client, device, "POST", f"{P}/sync", {"cursor": None})
     assert resp.status == 404
-    # the secret is single-use
-    resp = await client.post(
-        f"{P}/pair", json={"secret": secret, "public_key": device.public_key, "name": "again"}
-    )
+    # the window is single-use
+    resp = await client.post(f"{P}/pair", json=device.pair_body(secret, name="again"))
     assert resp.status == 404
 
     await enabled.call("hubbub/device/update", device_id=device.device_id, action="confirm")
@@ -147,15 +145,12 @@ async def test_pairing_with_short_code_and_attempt_limit(hass, enabled, client, 
     code = snapshot["pairing"]["code"]
     device = TestDevice(HOST)
     for _ in range(4):
-        resp = await client.post(
-            f"{P}/pair", json={"code": "AAAA-AAAA", "public_key": device.public_key, "name": "x"}
-        )
+        resp = await client.post(f"{P}/pair", json=device.pair_body("AAAA-AAAA", "code"))
         assert resp.status == 404
-    resp = await client.post(
-        f"{P}/pair", json={"code": code.lower(), "public_key": device.public_key, "name": "Phone"}
-    )
+    resp = await client.post(f"{P}/pair", json=device.pair_body(code, "code", name="Phone"))
     assert resp.status == 201
-    device_id = (await resp.json())["device_id"]
+    answer = await resp.json()
+    assert answer["proof"] == device.server_proof(code, "code", answer["device_id"])
     snapshot = await enabled.call("hubbub/gateway/get")
     assert snapshot["devices"][0]["check"] == check_digits(code, device.public_key)
 
@@ -163,23 +158,37 @@ async def test_pairing_with_short_code_and_attempt_limit(hass, enabled, client, 
     gateway = setup_hubbub.runtime_data.remote.gateway
     await enabled.call("hubbub/pairing/open", member_id=member_id)
     window = gateway.pairing.window
-    resp = await client.post(
-        f"{P}/pair",
-        json={"code": window.code, "public_key": TestDevice(HOST).public_key, "name": "x"},
-    )
+    resp = await client.post(f"{P}/pair", json=TestDevice(HOST).pair_body(window.code, "code"))
     assert resp.status == 404
     assert window.attempts_left == 5  # refused before the code was even compared
 
-    # five wrong codes close the window
+    # five wrong codes use up the code, but not the QR code (review F6)
     from custom_components.hubbub.gateway.ratelimit import RateLimiter
 
     gateway._pair_per_ip = RateLimiter(rate=100, per=1, burst=100)
     for _ in range(5):
-        await client.post(
-            f"{P}/pair", json={"code": "AAAA-AAAA", "public_key": device.public_key, "name": "x"}
-        )
-    assert (await enabled.call("hubbub/gateway/get"))["pairing"] is None
-    assert device_id
+        await client.post(f"{P}/pair", json=device.pair_body("AAAA-AAAA", "code"))
+    resp = await client.post(f"{P}/pair", json=TestDevice(HOST).pair_body(window.code, "code"))
+    assert resp.status == 404  # the right code is too late now
+    pairing = (await enabled.call("hubbub/gateway/get"))["pairing"]
+    assert pairing["code"] is None
+    assert pairing["link"]
+    resp = await client.post(f"{P}/pair", json=TestDevice(HOST).pair_body(window.secret))
+    assert resp.status == 201
+
+
+async def test_pairing_proof_is_bound_to_the_key(hass, enabled, client, setup_hubbub) -> None:
+    """Whoever sees the pairing request (a tunnel) cannot pair a key of their own with it."""
+    await enabled.call("hubbub/pairing/open", member_id=adult_id(setup_hubbub))
+    window = setup_hubbub.runtime_data.remote.gateway.pairing.window
+    phone, intruder = TestDevice(HOST), TestDevice(HOST)
+    for via, credential in (("secret", window.secret), ("code", window.code)):
+        seen = phone.pair_body(credential, via)
+        assert credential not in json.dumps(seen)
+        resp = await client.post(f"{P}/pair", json={**seen, "public_key": intruder.public_key})
+        assert resp.status == 404
+    resp = await client.post(f"{P}/pair", json=phone.pair_body(window.secret))
+    assert resp.status == 201
 
 
 async def test_pairing_rules(hass, enabled, client, setup_hubbub) -> None:
@@ -192,11 +201,14 @@ async def test_pairing_rules(hass, enabled, client, setup_hubbub) -> None:
     assert await enabled.error("hubbub/pairing/open", member_id=child) == "not_an_adult_member"
     await enabled.call("hubbub/pairing/open", member_id=adult_id(setup_hubbub))
     secret = setup_hubbub.runtime_data.remote.gateway.pairing.window.secret
+    good = TestDevice(HOST).pair_body(secret)
     for bad in (
-        {"secret": secret, "public_key": "nope", "name": "x"},
-        {"secret": secret, "public_key": TestDevice(HOST).public_key, "name": ""},
+        {**good, "public_key": "nope"},
+        {**good, "name": ""},
+        {**good, "via": "pin"},
+        {**good, "proof": 5},
+        {"secret": secret, "public_key": good["public_key"], "name": "x"},  # the old way
         [1, 2],
-        {"secret": 5},
     ):
         resp = await client.post(f"{P}/pair", json=bad)
         assert resp.status == 404
@@ -444,7 +456,7 @@ async def test_one_pairing_window_admits_one_phone(hass, enabled, client, setup_
     await enabled.call("hubbub/pairing/open", member_id=adult_id(setup_hubbub))
     secret = setup_hubbub.runtime_data.remote.gateway.pairing.window.secret
     slow, fast = TestDevice(HOST), TestDevice(HOST)
-    body = json.dumps({"secret": secret, "public_key": slow.public_key, "name": "Slow"}).encode()
+    body = json.dumps(slow.pair_body(secret, name="Slow")).encode()
     rest = asyncio.Event()
 
     async def trickle():
@@ -454,9 +466,7 @@ async def test_one_pairing_window_admits_one_phone(hass, enabled, client, setup_
 
     pending = asyncio.ensure_future(client.post(f"{P}/pair", data=trickle()))
     await asyncio.sleep(0.05)  # the slow phone is past the door, sending its body
-    resp = await client.post(
-        f"{P}/pair", json={"secret": secret, "public_key": fast.public_key, "name": "Fast"}
-    )
+    resp = await client.post(f"{P}/pair", json=fast.pair_body(secret, name="Fast"))
     assert resp.status == 201
     rest.set()
     assert (await pending).status == 404

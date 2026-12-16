@@ -10,6 +10,7 @@ import { define } from "../components/define";
 import { sharedStyles } from "../components/styles";
 import {
   GatewayError,
+  PairingProofError,
   GatewayTransport,
   pairDevice,
   pairStatus,
@@ -167,8 +168,9 @@ export class HubbubApp extends LitElement {
     this.error = undefined;
     try {
       const { privateKey, publicKey } = await createKeyPair();
-      const deviceId = await pairDevice(gatewayUrl, credential, publicKey, name);
+      const via = "secret" in credential ? "secret" : "code";
       const secret = "secret" in credential ? credential.secret : normalizeCode(credential.code);
+      const deviceId = await pairDevice(gatewayUrl, via, secret, publicKey, name);
       const identity: Identity = {
         gatewayUrl,
         deviceId,
@@ -184,7 +186,11 @@ export class HubbubApp extends LitElement {
       this.pollStatus();
     } catch (err) {
       this.error = this.localize(
-        err instanceof GatewayError ? "app.pair_failed" : "app.unreachable",
+        err instanceof PairingProofError
+          ? "app.pair_unproven"
+          : err instanceof GatewayError
+            ? "app.pair_failed"
+            : "app.unreachable",
       );
     } finally {
       this.busy = false;

@@ -11,7 +11,8 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.asymmetric.utils import decode_dss_signature
 
-from custom_components.hubbub.gateway.signature import canonical
+from custom_components.hubbub.gateway.pairing import pairing_key, phone_proof, server_proof
+from custom_components.hubbub.gateway.signature import b64url_decode, canonical
 
 
 def b64(data: bytes) -> str:
@@ -32,6 +33,19 @@ class TestDevice:
             )
         )
         self.device_id: str | None = None
+
+    def pair_body(
+        self, credential: str, via: str = "secret", name: str = "Anna's phone"
+    ) -> dict[str, Any]:
+        """What the app sends to /pair: a proof of the credential, not the credential."""
+        key = pairing_key(credential, via, b64url_decode(self.public_key))
+        proof = phone_proof(key, b64url_decode(self.public_key))
+        return {"via": via, "proof": proof, "public_key": self.public_key, "name": name}
+
+    def server_proof(self, credential: str, via: str, device_id: str) -> str:
+        """What Home Assistant must answer."""
+        key = pairing_key(credential, via, b64url_decode(self.public_key))
+        return server_proof(key, device_id, b64url_decode(self.public_key))
 
     def sign(
         self,

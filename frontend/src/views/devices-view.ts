@@ -235,7 +235,7 @@ export class HubbubDevicesView extends LitElement {
           <dt>${t("devices.public_url")}</dt>
           <dd>${snapshot.settings.public_url}</dd>
           <dt>${t("devices.code")}</dt>
-          <dd class="code">${pairing.code}</dd>
+          <dd class="code">${pairing.code ?? t("devices.code_used")}</dd>
         </dl>
       </section>
     `;

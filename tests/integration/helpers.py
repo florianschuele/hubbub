@@ -53,12 +53,11 @@ async def pair(admin: Admin, client, entry, device: TestDevice, *, confirm: bool
     snapshot = await admin.call("hubbub/pairing/open", member_id=adult_id(entry))
     secret = entry.runtime_data.remote.gateway.pairing.window.secret
     assert snapshot["pairing"]["link"].startswith(CENTRAL_APP_ORIGIN + "/#pair=")
-    resp = await client.post(
-        f"{P}/pair",
-        json={"secret": secret, "public_key": device.public_key, "name": "Anna's phone"},
-    )
+    resp = await client.post(f"{P}/pair", json=device.pair_body(secret))
     assert resp.status == 201, await resp.text()
-    device.device_id = (await resp.json())["device_id"]
+    answer = await resp.json()
+    device.device_id = answer["device_id"]
+    assert answer["proof"] == device.server_proof(secret, "secret", answer["device_id"])
     snapshot = await admin.call("hubbub/gateway/get")
     [listed] = [d for d in snapshot["devices"] if d["id"] == device.device_id]
     assert listed["status"] == "pending"

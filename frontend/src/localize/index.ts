@@ -82,6 +82,8 @@ const en = {
   "app.pair_with": "Connect this phone to {url}? Only do this if the link comes from your family's Home Assistant.",
   "app.pair_failed":
     "That did not work. The code may have expired or been typed wrongly – open a new pairing in Home Assistant.",
+  "app.pair_unproven":
+    "This server could not prove that it opened the pairing. Do not use this phone with it; ask whoever runs your Home Assistant.",
   "app.unreachable": "Home Assistant is not reachable at this address.",
   "app.check_title": "Almost done",
   "app.check_text":
@@ -120,6 +122,7 @@ const en = {
   "devices.pairing_text": "Scan this code with the phone's camera, or open the app and enter the address and code. Valid until {time}.",
   "devices.copy_link": "Copy link",
   "devices.code": "Code",
+  "devices.code_used": "used up – scan the QR code",
   "devices.no_app": "Turn on the central app or serve the app from Home Assistant to get a pairing link.",
   "devices.pending": "Waiting for confirmation",
   "devices.pending_text": "Confirm only if the phone shows the same number:",
@@ -464,6 +467,8 @@ const de: Record<Key, string> = {
   "app.pair_with": "Dieses Handy mit {url} verbinden? Nur wenn der Link vom Home Assistant deiner Familie stammt.",
   "app.pair_failed":
     "Das hat nicht geklappt. Der Code ist vielleicht abgelaufen oder falsch eingegeben – starte in Home Assistant eine neue Kopplung.",
+  "app.pair_unproven":
+    "Dieser Server konnte nicht nachweisen, dass er die Kopplung gestartet hat. Verwende das Handy nicht mit ihm und frag, wer euer Home Assistant betreut.",
   "app.unreachable": "Home Assistant ist unter dieser Adresse nicht erreichbar.",
   "app.check_title": "Fast geschafft",
   "app.check_text":
@@ -503,6 +508,7 @@ const de: Record<Key, string> = {
   "devices.pairing_text": "Scanne diesen Code mit der Kamera des Handys oder öffne die App und gib Adresse und Code ein. Gültig bis {time}.",
   "devices.copy_link": "Link kopieren",
   "devices.code": "Code",
+  "devices.code_used": "aufgebraucht – QR-Code scannen",
   "devices.no_app": "Schalte die zentrale App ein oder liefere die App von Home Assistant aus, um einen Kopplungslink zu bekommen.",
   "devices.pending": "Wartet auf Bestätigung",
   "devices.pending_text": "Nur bestätigen, wenn das Handy dieselbe Zahl zeigt:",

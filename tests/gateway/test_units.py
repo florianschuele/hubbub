@@ -6,7 +6,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from custom_components.hubbub.gateway.pairing import Pairing, normalize_code
+from custom_components.hubbub.gateway.pairing import Pairing
 from custom_components.hubbub.gateway.ratelimit import Lockout, RateLimiter
 from custom_components.hubbub.gateway.signature import (
     canonical,
@@ -17,6 +17,7 @@ from custom_components.hubbub.gateway.signature import (
 from custom_components.hubbub.gateway.state import (
     AUDIT_LIMIT,
     DEVICE_ACTIVE,
+    DEVICE_PENDING,
     DEVICE_REVOKED,
     GatewayState,
     normalize_public_url,
@@ -69,26 +70,35 @@ def test_pairing_window_code_attempts() -> None:
     now = datetime(2026, 12, 14, tzinfo=UTC)
     pairing = Pairing(lambda: now)
     window = pairing.open("M")
-    assert pairing.current() is window
-    for _ in range(4):
-        assert window.match(None, "WRONG-CODE") is None
-    assert pairing.current() is window
-    assert window.match(None, window.code.lower().replace("-", " ")) == window.code
-    assert pairing.current() is None  # five attempts used up
+    assert window.credential("code") == window.code
+    window.attempts_left = 0
+    assert window.credential("code") is None
+    assert window.credential("secret") == window.secret
+    assert pairing.current() is window  # the QR code still works
 
 
 def test_pairing_window_expires() -> None:
     now = [datetime(2026, 12, 14, tzinfo=UTC)]
     pairing = Pairing(lambda: now[0])
-    window = pairing.open("M")
-    assert window.match(window.secret, None) == window.secret
+    pairing.open("M")
     now[0] += timedelta(minutes=11)
     assert pairing.current() is None
 
 
-def test_normalize_code() -> None:
-    assert normalize_code("abcd efgh") == "ABCD-EFGH"
-    assert normalize_code("ab") == "AB"
+def test_unconfirmed_phones_expire() -> None:
+    """A waiting phone polls all the time; it still goes away (review F4)."""
+    now = [datetime(2026, 1, 1, tzinfo=UTC)]
+    state = GatewayState.from_data(None, now=lambda: now[0])
+    device = state.add_device("M", "Phone", TestDevice("h").public_key, "1234", None)
+    now[0] += timedelta(minutes=29)
+    state.seen(device, "93.184.215.14")
+    state.expire_pending()
+    assert device.status == DEVICE_PENDING
+    now[0] += timedelta(minutes=2)
+    with pytest.raises(ValueError, match="not_pending"):
+        state.confirm_device(device.id)
+    assert device.status == DEVICE_REVOKED
+    assert state.audit[-1].kind == "pairing_expired"
 
 
 def test_rate_limiter() -> None:
@@ -179,7 +189,8 @@ def test_failed_attempts_cannot_flush_the_audit_log() -> None:
     state = GatewayState.from_data(None, now=lambda: datetime(2026, 12, 15, tzinfo=UTC))
     state.log("paired", device_id="D1")
     state.log("revoked", device_id="D1")
-    for _ in range(AUDIT_LIMIT * 2):
-        state.log("auth_failed", source_ip="198.51.100.1")
+    for n in range(AUDIT_LIMIT * 2):
+        # lockouts too: a botnet from many addresses would log one for each
+        state.log("lockout" if n % 2 else "auth_failed", source_ip="198.51.100.1")
     assert len(state.audit) == AUDIT_LIMIT
     assert [e.kind for e in state.audit[:2]] == ["paired", "revoked"]

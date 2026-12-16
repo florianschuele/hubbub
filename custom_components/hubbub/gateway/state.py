@@ -14,11 +14,12 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from ..domain.ids import new_ulid
+from .pairing import PENDING_FOR
 
 _LOGGER = logging.getLogger(__name__)
 
 CENTRAL_APP_ORIGIN = "https://hubbub.schuele-embedded.de"
-_NOISE = frozenset({"auth_failed", "replay", "pairing_failed"})
+_NOISE = frozenset({"auth_failed", "replay", "pairing_failed", "lockout"})
 AUDIT_LIMIT = 500
 INACTIVE_AFTER = timedelta(days=180)
 
@@ -256,8 +257,21 @@ class GatewayState:
         self.changed()
         return device
 
+    def expire_pending(self) -> None:
+        """Forget phones that paired but were not confirmed in time.
+
+        Not by last use: a waiting phone asks for its status all the time.
+        """
+        horizon = iso(self.now() - PENDING_FOR)
+        for device in list(self.devices.values()):
+            if device.status == DEVICE_PENDING and device.created_at < horizon:
+                # revoked, not deleted: its last status requests do not count
+                # as failed logins
+                self.revoke_device(device.id, reason="pairing_expired")
+
     def confirm_device(self, device_id: str) -> Device:
         """Admin compared the check digits: activate."""
+        self.expire_pending()
         device = self.devices[device_id]
         if device.status != DEVICE_PENDING:
             raise ValueError("not_pending")

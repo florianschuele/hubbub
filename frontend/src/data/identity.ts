@@ -46,6 +46,62 @@ export async function checkDigits(credential: string, publicKey: string): Promis
   return String(digest.getUint32(0) % 10000).padStart(4, "0");
 }
 
+// ----------------------------------------------------------------- pairing
+// The phone proves it knows the pairing secret or code without sending it
+// (custom_components/hubbub/gateway/pairing.py has the same derivation).
+
+export type PairingVia = "secret" | "code";
+export const CODE_ITERATIONS = 100_000;
+
+function concat(...parts: Uint8Array[]): Uint8Array<ArrayBuffer> {
+  const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+  let offset = 0;
+  for (const part of parts) {
+    out.set(part, offset);
+    offset += part.length;
+  }
+  return out;
+}
+
+/** The HMAC key both sides derive from the credential (slow for the short code). */
+export async function pairingKey(
+  credential: string,
+  via: PairingVia,
+  publicKey: string,
+): Promise<CryptoKey> {
+  let raw: Uint8Array<ArrayBuffer> = encoder.encode(credential);
+  if (via === "code") {
+    const base = await crypto.subtle.importKey("raw", raw, "PBKDF2", false, ["deriveBits"]);
+    const salt = concat(encoder.encode("hubbub-code\0"), fromB64url(publicKey));
+    const bits = await crypto.subtle.deriveBits(
+      { name: "PBKDF2", hash: "SHA-256", salt, iterations: CODE_ITERATIONS },
+      base,
+      256,
+    );
+    raw = new Uint8Array(bits);
+  }
+  return crypto.subtle.importKey("raw", raw, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+}
+
+/** What the phone sends instead of the credential. */
+export async function phoneProof(key: CryptoKey, publicKey: string): Promise<string> {
+  const message = concat(encoder.encode("hubbub-pair\0"), fromB64url(publicKey));
+  return b64url(await crypto.subtle.sign("HMAC", key, message));
+}
+
+/** What Home Assistant must answer: it knew the credential too. */
+export async function serverProof(
+  key: CryptoKey,
+  deviceId: string,
+  publicKey: string,
+): Promise<string> {
+  const message = concat(
+    encoder.encode(`hubbub-server\0${deviceId}\0`),
+    fromB64url(publicKey),
+  );
+  return b64url(await crypto.subtle.sign("HMAC", key, message));
+}
+
 /** Headers for a signed gateway request. */
 export async function signRequest(
   identity: Pick<Identity, "gatewayUrl" | "deviceId" | "privateKey">,

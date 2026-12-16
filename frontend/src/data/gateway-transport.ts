@@ -1,7 +1,7 @@
 /** Transport over the user's own sync gateway, with signed requests. */
 
-import type { Identity } from "./identity";
-import { signRequest } from "./identity";
+import type { Identity, PairingVia } from "./identity";
+import { pairingKey, phoneProof, serverProof, signRequest } from "./identity";
 import type { Op, SyncResponse, Transport } from "./types";
 
 const PREFIX = "/api/hubbub/v1";
@@ -39,23 +39,36 @@ export async function signedFetch(
   return response;
 }
 
-/** Register a new device during an open pairing window (unsigned). */
+/** Home Assistant could not prove that it opened this pairing window. */
+export class PairingProofError extends Error {}
+
+/**
+ * Register a new device during an open pairing window (unsigned). The
+ * credential (QR secret or typed code) is not sent, only a proof of it.
+ */
 export async function pairDevice(
   gatewayUrl: string,
-  credential: { secret: string } | { code: string },
+  via: PairingVia,
+  credential: string,
   publicKey: string,
   name: string,
 ): Promise<string> {
+  const key = await pairingKey(credential, via, publicKey);
+  const proof = await phoneProof(key, publicKey);
   const response = await fetch(new URL(PREFIX + "/pair", gatewayUrl), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ ...credential, public_key: publicKey, name }),
+    body: JSON.stringify({ via, proof, public_key: publicKey, name }),
     credentials: "omit",
     cache: "no-store",
     referrerPolicy: "no-referrer",
   });
   if (response.status !== 201) throw new GatewayError(response.status);
-  return ((await response.json()) as { device_id: string }).device_id;
+  const answer = (await response.json()) as { device_id: string; proof?: string };
+  if (answer.proof !== (await serverProof(key, answer.device_id, publicKey))) {
+    throw new PairingProofError("Home Assistant did not prove the pairing");
+  }
+  return answer.device_id;
 }
 
 export interface PairStatus {

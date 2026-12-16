@@ -22,9 +22,9 @@ from cryptography.hazmat.primitives.asymmetric import ec
 
 from ..domain import RequestError
 from .facade import CAPABILITIES, GatewayFacade
-from .pairing import Pairing
+from .pairing import Pairing, pairing_key, server_proof
 from .ratelimit import Lockout, RateLimiter
-from .signature import canonical, check_digits, load_public_key, verify
+from .signature import b64url_decode, canonical, check_digits, load_public_key, verify
 from .state import DEVICE_ACTIVE, DEVICE_PENDING, PUSH_TOPICS, Device, GatewayState
 from .webpush import Subscription, generate_vapid_key, vapid_public_key
 
@@ -151,32 +151,43 @@ class Gateway:
         if self.pairing.current() is None or not self._pair_per_ip.allow(ip):
             raise NotFound
         payload = _json_object(await _read_body(request))
-        # Taken after the body arrived and used without waiting again, so two
-        # requests cannot both use one window or one attempt.
+        # Taken after the body arrived. A code attempt is counted before the
+        # key derivation waits, and the window is checked again after it, so
+        # two requests cannot both use one window or one attempt.
         window = self.pairing.current()
         if window is None:
             raise NotFound
-        secret, code = payload.get("secret"), payload.get("code")
+        via, proof = payload.get("via"), payload.get("proof")
         public_key, name = payload.get("public_key"), payload.get("name")
-        if not isinstance(secret, str | None) or not isinstance(code, str | None):
+        if via not in ("secret", "code") or not isinstance(proof, str) or len(proof) > 64:
             raise NotFound
-        if (secret is not None and len(secret) > 64) or (code is not None and len(code) > 32):
-            raise NotFound
-        credential = window.match(secret, code)
-        if credential is None:
-            self._failure(request, ip, None, "pairing_failed")
-            if window.attempts_left <= 0:
-                self.pairing.close()
-                self.state.log("pairing_closed", source_ip=ip, detail="too many attempts")
-                self.state.changed()
-            raise NotFound
-        if not isinstance(public_key, str):
+        if not isinstance(public_key, str) or len(public_key) > 512:
             raise NotFound
         try:
             load_public_key(public_key)
+            key_bytes = b64url_decode(public_key)
         except ValueError:
             raise NotFound from None
         if not isinstance(name, str) or not 0 < len(name.strip()) <= 60:
+            raise NotFound
+        credential = window.credential(via)
+        if credential is None:  # the code is used up
+            self._failure(request, ip, None, "pairing_failed")
+            raise NotFound
+        if via == "code":
+            window.attempts_left -= 1  # before waiting, so parallel guesses count too
+            key = await asyncio.get_running_loop().run_in_executor(
+                None, pairing_key, credential, via, key_bytes
+            )
+            if self.pairing.current() is not window:  # closed or replaced meanwhile
+                raise NotFound
+        else:
+            key = pairing_key(credential, via, key_bytes)
+        if not window.check(proof, key, key_bytes):
+            self._failure(request, ip, None, "pairing_failed")
+            if via == "code" and window.attempts_left <= 0:
+                self.state.log("pairing_code_closed", source_ip=ip, detail="too many attempts")
+                self.state.changed()
             raise NotFound
         if not self.facade.is_adult_member(window.member_id):
             raise NotFound
@@ -189,7 +200,12 @@ class Gateway:
             app_origin=origin,
         )
         self.facade.emit("hubbub_device_paired", {"device_id": device.id, "name": device.name})
-        return self._json(request, {"device_id": device.id, "status": device.status}, status=201)
+        body = {
+            "device_id": device.id,
+            "status": device.status,
+            "proof": server_proof(key, device.id, key_bytes),
+        }
+        return self._json(request, body, status=201)
 
     async def _handle_pair_status(self, request: web.Request) -> web.StreamResponse:
         device, _ = await self._authenticate(request, {DEVICE_PENDING, DEVICE_ACTIVE})
@@ -386,6 +402,8 @@ class Gateway:
         ):
             self._failure(request, ip, None, "auth_failed")
             raise NotFound
+        if DEVICE_PENDING in statuses:
+            self.state.expire_pending()
         device = self.state.devices.get(device_id)
         now_ms = int(self._wall_clock() * 1000)
         message = canonical(host, request.method, request.path, timestamp, nonce, body)

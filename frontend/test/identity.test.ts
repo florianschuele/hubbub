@@ -1,7 +1,14 @@
 import { describe, expect, it } from "vitest";
 
 import { fromB64url, hex } from "../src/data/encoding";
-import { checkDigits, createKeyPair, signRequest } from "../src/data/identity";
+import {
+  checkDigits,
+  createKeyPair,
+  pairingKey,
+  phoneProof,
+  serverProof,
+  signRequest,
+} from "../src/data/identity";
 
 // Computed by the Python gateway (custom_components/hubbub/gateway/signature.py).
 const VECTOR_KEY =
@@ -12,6 +19,20 @@ describe("identity", () => {
   it("computes the same check digits as the server", async () => {
     expect(await checkDigits("ABCD-EFGH", VECTOR_KEY)).toBe("0790");
     expect(await checkDigits("c2VjcmV0", VECTOR_KEY)).toBe("4737");
+  });
+
+  it("proves the pairing credential like the server", async () => {
+    const device = "01J0000000000000000000000A";
+    const secret = await pairingKey("c2VjcmV0", "secret", VECTOR_KEY);
+    expect(await phoneProof(secret, VECTOR_KEY)).toBe("wTNN3FcMyIurNB6rN2GcwzeKqkouIuMKFV_8w0v6J04");
+    expect(await serverProof(secret, device, VECTOR_KEY)).toBe(
+      "tQw45N2G9pZJjThjipmDOWoj85hh2IPy-2RmcwMQsrw",
+    );
+    const code = await pairingKey("ABCD-EFGH", "code", VECTOR_KEY);
+    expect(await phoneProof(code, VECTOR_KEY)).toBe("-rCYQ5qxB7xbk11YeRV_bSYyp8GjN6kUMbmcE3t4G7U");
+    expect(await serverProof(code, device, VECTOR_KEY)).toBe(
+      "yjJfPLCfG5BY93U6mDevbY-9Qae1CXy_nLgU5RJsYa4",
+    );
   });
 
   it("creates a non-extractable key", async () => {

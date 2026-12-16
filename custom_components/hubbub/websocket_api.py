@@ -211,6 +211,7 @@ def _pairing_link(entry: HubbubConfigEntry, secret: str) -> str | None:
 def _gateway_snapshot(entry: HubbubConfigEntry) -> dict[str, Any]:
     remote = entry.runtime_data.remote
     state = remote.state
+    state.expire_pending()
     window = remote.gateway.pairing.current()
     return {
         "settings": asdict(state.settings),
@@ -221,7 +222,7 @@ def _gateway_snapshot(entry: HubbubConfigEntry) -> dict[str, Any]:
         if window is None
         else {
             "member_id": window.member_id,
-            "code": window.code,
+            "code": window.credential("code"),  # None once used up
             "expires_at": window.expires_at.isoformat(),
             "attempts_left": window.attempts_left,
             "link": _pairing_link(entry, window.secret),
