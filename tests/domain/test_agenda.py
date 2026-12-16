@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import UTC, date, datetime, timedelta
 import json
 from pathlib import Path
+import time
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -344,3 +345,84 @@ def test_expand_window_is_half_open() -> None:
     reminder = event(summary="R", start="2026-12-14T10:00:00", end="2026-12-14T10:00:00")
     start, _ = window("2026-12-14T10:00", "2026-12-14T11:00")
     assert len(expand([reminder], start, start + timedelta(hours=1), BERLIN)) == 1
+
+
+POLICY = json.loads((Path(__file__).parents[1] / "fixtures" / "rrule_policy.json").read_text())
+
+
+@pytest.mark.parametrize("rule", POLICY["accept"])
+def test_supported_repeat_rules(rule: str) -> None:
+    """The same lists run in frontend/test/agenda.test.ts."""
+    assert validate_rrule(rule) == rule
+
+
+@pytest.mark.parametrize("rule", POLICY["reject"])
+def test_unsupported_repeat_rules(rule: str) -> None:
+    with pytest.raises(ValueError):
+        validate_rrule(rule)
+
+
+@pytest.mark.parametrize("case", POLICY["series"], ids=[c["rrule"] for c in POLICY["series"]])
+def test_old_series_expand_to_the_same_dates(case: dict[str, Any]) -> None:
+    """Daily and weekly series skip ahead to the window; the dates must not change."""
+    start = datetime.fromisoformat(case["start"])
+    series = event(
+        summary="x",
+        start=case["start"],
+        end=(start + timedelta(hours=1)).isoformat(),
+        rrule=case["rrule"],
+        tz="UTC",
+    )
+    found = expand([series], *window(case["from"], case["to"], UTC), UTC)
+    assert [o.start.replace(tzinfo=None).isoformat() for o in found] == case["expected"]
+
+
+def test_hostile_series_cost_little() -> None:
+    """Rules from the security review, as if saved before they were refused."""
+    every_second = (
+        "FREQ=DAILY;BYHOUR="
+        + ",".join(map(str, range(24)))
+        + ";BYMINUTE="
+        + ",".join(map(str, range(0, 60, 2)))
+        + ";BYSECOND="
+        + ",".join(map(str, range(0, 60, 2)))
+    )
+
+    def series(summary: str, start: str, rule: str) -> dict[str, Any]:
+        end = "2020-01-01T00:00:01" if "T" in start else date.fromisoformat(start) + timedelta(1)
+        return event(summary=summary, start=start, end=str(end), rrule=rule)
+
+    stored = [
+        series("a", "0001-01-01", "FREQ=DAILY"),
+        series("b", "2026-01-01", "FREQ=DAILY;BYMONTH=2;BYMONTHDAY=30"),
+        series("c", "2026-01-01", "FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=30"),
+        series("d", "2020-01-01T00:00:00", every_second),
+        # allowed, but many: they share one budget
+        *(series("e", "1900-01-01", "FREQ=DAILY;BYDAY=MO;COUNT=1000") for _ in range(200)),
+        *(series("f", "1900-01-01", "FREQ=MONTHLY") for _ in range(200)),
+    ]
+    begun = time.perf_counter()
+    found = expand(stored, *window("2026-12-14T00:00", "2027-12-14T00:00"), BERLIN)
+    assert time.perf_counter() - begun < 1.0
+    assert not [o for o in found if o.event["summary"] in "abcd"]  # first dates only, long past
+
+
+def test_repeating_events_start_after_1900() -> None:
+    household = Household()
+    op = {
+        "id": new_ulid(),
+        "type": "put",
+        "collection": "events",
+        "record_id": new_ulid(),
+        "fields": {
+            "summary": "x",
+            "start": "1899-12-31",
+            "end": "1900-01-01",
+            "rrule": "FREQ=YEARLY",
+        },
+    }
+    [result] = household.apply([op], ADMIN)
+    assert result.error == "invalid:start"
+    op = {**op, "id": new_ulid(), "fields": {**op["fields"], "rrule": None}}
+    [result] = household.apply([op], ADMIN)
+    assert result.status == "applied"  # a single event that long ago is harmless

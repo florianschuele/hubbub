@@ -14,7 +14,122 @@ import { RRule, rrulestr } from "rrule";
 import type { CalendarEvent, ExternalCalendar, ExternalEvent, Member } from "./types";
 
 export const MAX_OCCURRENCES_PER_EVENT = 2000;
+/** Dates one expansion may produce over all events (also those leading up to the window). */
+export const MAX_DATES_PER_EXPANSION = 10_000;
 const DAY = 86_400_000;
+
+// ------------------------------------------------------------ repeat rules
+
+// Repeat rules are limited to forms that occur regularly; rrule.js (like
+// dateutil on the server) iterates from the series start and checks UNTIL only
+// on matching days, so 30 February or "every second" would hang the app. The
+// same grammar as custom_components/hubbub/domain/agenda.py, checked against
+// tests/fixtures/rrule_policy.json on both sides.
+export const MAX_COUNT = 1000;
+export const FIRST_YEAR = 1900;
+export const LAST_YEAR = 2200;
+const WEEKDAY = "(MO|TU|WE|TH|FR|SA|SU)";
+const DAYS = new RegExp(`^${WEEKDAY}(,${WEEKDAY})*$`);
+const ORDINAL_DAYS = new RegExp(`^[+-]?\\d{0,2}${WEEKDAY}(,[+-]?\\d{0,2}${WEEKDAY})*$`);
+const INTS = /^[+-]?\d{1,2}(,[+-]?\d{1,2})*$/;
+const UNTIL = /^\d{8}(T\d{6}Z?)?$/;
+const MONTH_DAYS = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+const ALLOWED_PARTS: Record<string, string[]> = {
+  DAILY: ["BYDAY"],
+  WEEKLY: ["BYDAY"],
+  MONTHLY: ["BYDAY", "BYMONTHDAY", "BYSETPOS"],
+  YEARLY: ["BYDAY", "BYMONTHDAY", "BYMONTH", "BYSETPOS"],
+};
+const COMMON_PARTS = ["FREQ", "INTERVAL", "COUNT", "UNTIL", "WKST"];
+
+function ints(value: string, low: number, high: number): number[] {
+  if (!INTS.test(value)) throw new Error("invalid rule");
+  const numbers = value.split(",").map(Number);
+  if (numbers.some((n) => n === 0 || Math.abs(n) < low || Math.abs(n) > high)) {
+    throw new Error("invalid rule");
+  }
+  return numbers;
+}
+
+/** Check a repeat rule against the supported grammar; return its parts (throws if not). */
+export function ruleParts(text: string): Map<string, string> {
+  if (!text || text.length > 300) throw new Error("invalid rule");
+  const parts = new Map<string, string>();
+  for (const part of text.split(";")) {
+    const i = part.indexOf("=");
+    const key = i < 0 ? part : part.slice(0, i);
+    const value = i < 0 ? "" : part.slice(i + 1);
+    if (i < 0 || !value || parts.has(key)) throw new Error("invalid rule");
+    parts.set(key, value);
+  }
+  const freq = parts.get("FREQ") ?? "";
+  const allowed = ALLOWED_PARTS[freq];
+  if (!allowed) throw new Error("unsupported frequency");
+  for (const key of parts.keys()) {
+    if (!COMMON_PARTS.includes(key) && !allowed.includes(key)) throw new Error("unsupported rule part");
+  }
+  for (const [key, limit] of [["INTERVAL", 1000], ["COUNT", MAX_COUNT]] as const) {
+    const value = parts.get(key);
+    if (value !== undefined && !(/^\d+$/.test(value) && +value >= 1 && +value <= limit)) {
+      throw new Error("invalid rule");
+    }
+  }
+  if (parts.has("COUNT") && parts.has("UNTIL")) throw new Error("invalid rule");
+  if (parts.has("UNTIL") && !UNTIL.test(parts.get("UNTIL")!)) throw new Error("invalid rule");
+  if (parts.has("WKST") && !new RegExp(`^${WEEKDAY}$`).test(parts.get("WKST")!)) {
+    throw new Error("invalid rule");
+  }
+  const days = parts.get("BYDAY");
+  if (days !== undefined) {
+    if (freq === "DAILY" || freq === "WEEKLY" || parts.has("BYSETPOS") || parts.has("BYMONTHDAY")) {
+      if (!DAYS.test(days)) throw new Error("invalid rule");
+    } else {
+      if (!ORDINAL_DAYS.test(days)) throw new Error("invalid rule");
+      const most = freq === "MONTHLY" || parts.has("BYMONTH") ? 5 : 53;
+      for (const day of days.split(",")) {
+        const ordinal = day.slice(0, -2);
+        if (!["", "+", "-"].includes(ordinal)) ints(ordinal, 1, most);
+      }
+    }
+  }
+  if (parts.has("BYMONTHDAY") && parts.has("BYDAY")) throw new Error("invalid rule");
+  if (parts.has("BYSETPOS")) {
+    if (!parts.has("BYDAY")) throw new Error("invalid rule");
+    ints(parts.get("BYSETPOS")!, 1, 4);
+  }
+  const monthDays = parts.has("BYMONTHDAY") ? ints(parts.get("BYMONTHDAY")!, 1, 31) : [];
+  const months = parts.has("BYMONTH") ? ints(parts.get("BYMONTH")!, 1, 12) : [];
+  if (
+    months.length &&
+    monthDays.length &&
+    !months.some((m) => monthDays.some((d) => Math.abs(d) <= MONTH_DAYS[m - 1]))
+  ) {
+    throw new Error("invalid rule");
+  }
+  return parts;
+}
+
+/** Whether a repeat rule is in the supported grammar. */
+export function isSupportedRule(text: string): boolean {
+  try {
+    ruleParts(text);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * A later start with the same dates from `windowStart` on, where that is exact:
+ * a daily or weekly series without COUNT repeats in whole periods.
+ */
+function closer(base: Date, parts: Map<string, string>, windowStart: Date): Date {
+  const freq = parts.get("FREQ");
+  if (parts.has("COUNT") || (freq !== "DAILY" && freq !== "WEEKLY")) return base;
+  const period = Number(parts.get("INTERVAL") ?? "1") * (freq === "WEEKLY" ? 7 : 1) * DAY;
+  const periods = Math.floor((windowStart.getTime() - base.getTime()) / period) - 1;
+  return periods > 0 ? new Date(base.getTime() + periods * period) : base;
+}
 
 export interface Occurrence {
   key: string;
@@ -167,9 +282,10 @@ export function expandEvents(
     }
   }
   const result: Occurrence[] = [];
+  const budget = { left: MAX_DATES_PER_EXPANSION };
   for (const event of events) {
     try {
-      result.push(...occurrences(event, from, to, defaultTz, overridden));
+      result.push(...occurrences(event, from, to, defaultTz, overridden, budget));
     } catch {
       // a broken record must not hide everybody else's events
     }
@@ -183,6 +299,7 @@ function occurrences(
   to: Date,
   defaultTz: string,
   overridden: Map<string, Set<string>>,
+  budget: { left: number },
 ): Occurrence[] {
   const allDay = isAllDay(event.start);
   const tz = allDay ? defaultTz : event.tz || defaultTz;
@@ -217,22 +334,36 @@ function occurrences(
     const o = make(base, event.recurrence_id ? normalizeWhen(event.recurrence_id) : null);
     return o ? [o] : [];
   }
-  if (!event.rrule) {
+  let parts: Map<string, string> | null = null;
+  try {
+    parts = event.rrule ? ruleParts(event.rrule) : null;
+  } catch {
+    parts = null; // saved before the grammar existed: show the first date only
+  }
+  const year = Number(event.start.slice(0, 4)); // not base: Date.UTC reads year 1 as 1901
+  if (!parts || year < FIRST_YEAR || year > LAST_YEAR) {
     const o = make(base, null);
     return o ? [o] : [];
   }
-  const rule = parseRule(event.rrule, base, tz);
-  const skip = new Set((event.exdates ?? []).map(normalizeWhen));
-  for (const id of overridden.get(event.id) ?? []) skip.add(id);
   const windowStart = new Date(wallOf(from, tz).getTime() - duration - DAY);
   const windowEnd = new Date(wallOf(to, tz).getTime() + DAY);
+  const rule = parseRule(event.rrule!, closer(base, parts, windowStart), tz);
+  const skip = new Set((event.exdates ?? []).map(normalizeWhen));
+  for (const id of overridden.get(event.id) ?? []) skip.add(id);
   const found: Occurrence[] = [];
-  for (const wall of between(rule, windowStart, windowEnd)) {
+  let inWindow = 0;
+  rule.all((wall) => {
+    budget.left -= 1;
+    if (budget.left < 0 || wall >= windowEnd || inWindow >= MAX_OCCURRENCES_PER_EVENT) return false;
+    if (wall < windowStart) return true;
+    inWindow += 1;
     const id = formatFloating(wall, allDay);
-    if (skip.has(id)) continue;
-    const o = make(wall, id);
-    if (o) found.push(o);
-  }
+    if (!skip.has(id)) {
+      const o = make(wall, id);
+      if (o) found.push(o);
+    }
+    return true;
+  });
   return found;
 }
 

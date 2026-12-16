@@ -41,9 +41,18 @@ Assistant, so a bug in it is a bug in Home Assistant.
   every member device like any other household data, so don't select a
   calendar the whole family should not see.
 - Hubbub's own calendar entities are never mirrored back into Hubbub.
-- Repeat rules are limited (frequency daily to yearly, at most 300
-  characters, at most 2000 occurrences per event and window) so that a
-  hostile client cannot make the server or other devices expand huge series.
+- Repeat rules are limited to the regular forms the app and Home Assistant's
+  calendar create: daily to yearly, by weekday, day of the month, nth weekday
+  or month; no hours, minutes, seconds, week numbers or days of the year, no
+  combinations that may never occur (30 February, Friday the 13th), at most
+  1000 repetitions, and repeating events start between 1900 and 2200.
+  Expansion libraries walk a series from its start and only stop at a
+  matching date, so these limits are what keeps a hostile client from
+  stalling Home Assistant or other phones. Each expansion also has a budget
+  (10,000 dates over all events, 2000 per event in a window); daily and
+  weekly series skip ahead to the window. Rules saved before these limits
+  show only their first date. The server and the app check the same lists
+  (`tests/fixtures/rrule_policy.json`).
 
 ## Dashboard cards
 
@@ -107,6 +116,16 @@ Assistant, so a bug in it is a bug in Home Assistant.
   called them, with the same rights as in the panel: an admin as an admin,
   anyone else as the member they are linked to. A child's chore ticked off
   in Home Assistant's to-do panel waits for a parent, as it does on the wall.
+- Assist and voice satellites call a to-do list without saying who spoke.
+  A member's task list then acts as that member, so a chore ticked off by
+  voice waits for a parent even if a parent said it; approve it in the app.
+  The same goes for an automation that ticks off through the to-do list
+  (`todo.update_item`); `hubbub.complete_task` from an automation approves
+  directly.
+- A child checks off each occurrence of a repeating chore once: the one that
+  is due, or the coming one a little early, but not the ones after it; a
+  rotating chore only on their turn. A rejected completion makes the
+  occurrence due again.
 - Automations and scripts that no user started act as Home Assistant itself
   and may do anything an admin may. A script a user starts from a dashboard
   acts as that user.

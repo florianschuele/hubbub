@@ -7,6 +7,7 @@ import {
   externalOccurrences,
   floating,
   instantOf,
+  isSupportedRule,
   parseRule,
   truncateRule,
   wallOf,
@@ -14,6 +15,7 @@ import {
 import type { CalendarEvent, ExternalCalendar, ExternalEvent, Member } from "../src/data/types";
 
 import vectors from "../../tests/fixtures/rrule_vectors.json";
+import policy from "../../tests/fixtures/rrule_policy.json";
 
 interface Vector {
   rrule: string;
@@ -171,5 +173,37 @@ describe("editor helpers", () => {
     expect(expandEvents([allDay], at("2026-12-31T00:00:00Z"), at("2027-02-01T00:00:00Z"))).toHaveLength(3);
     expect(weekStart("2026-12-20")).toBe("2026-12-14");
     expect(weekStart("2026-12-14")).toBe("2026-12-14");
+  });
+});
+
+describe("repeat rules the server accepts (tests/fixtures/rrule_policy.json)", () => {
+  it.each(policy.accept)("accepts %s", (rule) => expect(isSupportedRule(rule)).toBe(true));
+  it.each(policy.reject)("refuses %s", (rule) => expect(isSupportedRule(rule)).toBe(false));
+
+  it.each(policy.series.map((c) => [c.rrule, c] as const))("old series %s", (_, c) => {
+    const end = new Date(floating(c.start).getTime() + 3_600_000).toISOString().slice(0, 19);
+    const series = event({ start: c.start, end, rrule: c.rrule, tz: "UTC" });
+    const found = expandEvents([series], at(`${c.from}Z`), at(`${c.to}Z`), "UTC");
+    expect(found.map((o) => o.start.toISOString().slice(0, 19))).toEqual(c.expected);
+  });
+
+  it("hostile series cost little", () => {
+    const series = (summary: string, start: string, rrule: string) =>
+      event({ id: summary, summary, start, end: start.includes("T") ? start : addDay(start), rrule });
+    const addDay = (d: string) => new Date(Date.parse(`${d}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+    const everySecond =
+      "FREQ=DAILY;BYHOUR=" + [...Array(24).keys()].join(",") + ";BYMINUTE=0,30;BYSECOND=0,30";
+    const events = [
+      series("a", "0001-01-01", "FREQ=DAILY"),
+      series("b", "2026-01-01", "FREQ=DAILY;BYMONTH=2;BYMONTHDAY=30"),
+      series("c", "2026-01-01", "FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=30"),
+      series("d", "2020-01-01T00:00:00", everySecond),
+      ...[...Array(200).keys()].map((i) => series(`e${i}`, "1900-01-01", "FREQ=DAILY;BYDAY=MO;COUNT=1000")),
+      ...[...Array(200).keys()].map((i) => series(`f${i}`, "1900-01-01", "FREQ=MONTHLY")),
+    ];
+    const begun = performance.now();
+    const found = expandEvents(events, at("2026-12-14T00:00:00Z"), at("2027-12-14T00:00:00Z"));
+    expect(performance.now() - begun).toBeLessThan(2000);
+    expect(found.filter((o) => "abcd".includes(o.title))).toEqual([]);
   });
 });

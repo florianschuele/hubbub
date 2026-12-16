@@ -29,6 +29,9 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from dateutil.rrule import rrule, rrulestr
 
 MAX_OCCURRENCES_PER_EVENT = 2000
+# Dates one expansion may produce over all events, also those before the
+# window that only lead up to it; the rest of the events then show nothing.
+MAX_DATES_PER_EXPANSION = 10_000
 _DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _DATETIME_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$")
 _TZ_RE = re.compile(r"^[A-Za-z0-9_+\-]+(/[A-Za-z0-9_+\-]+){0,2}$")
@@ -88,16 +91,96 @@ def _rule_text(text: str, tz: tzinfo | None) -> str:
     return _UNTIL_UTC_RE.sub(local, text)
 
 
-def validate_rrule(text: str) -> str:
-    """Validate an RRULE value (without the ``RRULE:`` prefix or a DTSTART)."""
-    if not text or len(text) > 300 or any(c in text for c in ":\r\n"):
+# Repeat rules are limited to forms that occur regularly. Expansion libraries
+# (dateutil, rrule.js) iterate from the series start and check UNTIL only on
+# matching days, so a rule that never matches (30 February) or matches every
+# second would keep them busy for minutes. This grammar is what the app and
+# Home Assistant's calendar editor create; the app checks the same
+# (frontend/src/data/agenda.ts, tests/fixtures/rrule_policy.json).
+MAX_COUNT = 1000
+MAX_INTERVAL = 1000
+FIRST_YEAR, LAST_YEAR = 1900, 2200  # repeating events start within these years
+_WEEKDAY = r"(MO|TU|WE|TH|FR|SA|SU)"
+_DAYS = re.compile(rf"{_WEEKDAY}(,{_WEEKDAY})*")
+_ORDINAL_DAYS = re.compile(rf"[+-]?\d{{0,2}}{_WEEKDAY}(,[+-]?\d{{0,2}}{_WEEKDAY})*")
+_INTS = re.compile(r"[+-]?\d{1,2}(,[+-]?\d{1,2})*")
+_UNTIL = re.compile(r"\d{8}(T\d{6}Z?)?")
+# the longest each month can be (February in a leap year)
+_MONTH_DAYS = (31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31)
+_ALLOWED_PARTS: dict[str, frozenset[str]] = {
+    "DAILY": frozenset({"BYDAY"}),
+    "WEEKLY": frozenset({"BYDAY"}),
+    "MONTHLY": frozenset({"BYDAY", "BYMONTHDAY", "BYSETPOS"}),
+    "YEARLY": frozenset({"BYDAY", "BYMONTHDAY", "BYMONTH", "BYSETPOS"}),
+}
+_COMMON_PARTS = frozenset({"FREQ", "INTERVAL", "COUNT", "UNTIL", "WKST"})
+
+
+def _ints(value: str, low: int, high: int) -> list[int]:
+    if not _INTS.fullmatch(value):
         raise ValueError("invalid rule")
-    parts = dict(part.partition("=")[::2] for part in text.split(";"))
-    if parts.get("FREQ") not in _ALLOWED_FREQ:
+    numbers = [int(v) for v in value.split(",")]
+    if any(n == 0 or not low <= abs(n) <= high for n in numbers):
+        raise ValueError("invalid rule")
+    return numbers
+
+
+def rule_parts(text: str) -> dict[str, str]:
+    """Check a repeat rule against the supported grammar; return its parts."""
+    if not text or len(text) > 300:
+        raise ValueError("invalid rule")
+    parts: dict[str, str] = {}
+    for part in text.split(";"):
+        key, sep, value = part.partition("=")
+        if not sep or not value or key in parts:
+            raise ValueError("invalid rule")
+        parts[key] = value
+    freq = parts.get("FREQ", "")
+    if freq not in _ALLOWED_FREQ:
         raise ValueError("unsupported frequency")
-    for key, limit in (("INTERVAL", 1000), ("COUNT", 10_000)):
+    if set(parts) - _COMMON_PARTS - _ALLOWED_PARTS[freq]:
+        raise ValueError("unsupported rule part")
+    for key, limit in (("INTERVAL", MAX_INTERVAL), ("COUNT", MAX_COUNT)):
         if key in parts and not (parts[key].isdigit() and 1 <= int(parts[key]) <= limit):
             raise ValueError("invalid rule")
+    if "COUNT" in parts and "UNTIL" in parts:
+        raise ValueError("invalid rule")
+    if "UNTIL" in parts and not _UNTIL.fullmatch(parts["UNTIL"]):
+        raise ValueError("invalid rule")
+    if "WKST" in parts and not re.fullmatch(_WEEKDAY, parts["WKST"]):
+        raise ValueError("invalid rule")
+    if "BYDAY" in parts:
+        days = parts["BYDAY"]
+        if freq in ("DAILY", "WEEKLY") or "BYSETPOS" in parts or "BYMONTHDAY" in parts:
+            if not _DAYS.fullmatch(days):  # plain weekdays
+                raise ValueError("invalid rule")
+        else:  # MONTHLY or YEARLY: "2TU", "-1FR" (the nth weekday)
+            if not _ORDINAL_DAYS.fullmatch(days):
+                raise ValueError("invalid rule")
+            most = 5 if freq == "MONTHLY" or "BYMONTH" in parts else 53
+            for day in days.split(","):
+                if day[:-2] not in ("", "+", "-"):
+                    _ints(day[:-2], 1, most)
+    if "BYMONTHDAY" in parts and "BYDAY" in parts:
+        raise ValueError("invalid rule")  # e.g. Friday the 13th: may skip years
+    if "BYSETPOS" in parts:
+        if "BYDAY" not in parts:
+            raise ValueError("invalid rule")
+        _ints(parts["BYSETPOS"], 1, 4)  # every month has at least four of each weekday
+    month_days = _ints(parts["BYMONTHDAY"], 1, 31) if "BYMONTHDAY" in parts else []
+    months = _ints(parts["BYMONTH"], 1, 12) if "BYMONTH" in parts else []
+    if (
+        months
+        and month_days
+        and not any(abs(day) <= _MONTH_DAYS[month - 1] for month in months for day in month_days)
+    ):
+        raise ValueError("invalid rule")  # 30 February, 31 April
+    return parts
+
+
+def validate_rrule(text: str) -> str:
+    """Validate an RRULE value (without the ``RRULE:`` prefix or a DTSTART)."""
+    rule_parts(text)
     try:
         rrulestr(_rule_text(text, UTC), dtstart=datetime(2000, 1, 1))
     except (ValueError, TypeError) as err:
@@ -176,9 +259,10 @@ def expand(
             overridden.setdefault(event["recurrence_of"], set()).add(event["recurrence_id"])
 
     result: list[Occurrence] = []
+    budget = [MAX_DATES_PER_EXPANSION]
     for event in events:
         try:
-            result.extend(_occurrences(event, start, end, default_tz, overridden))
+            result.extend(_occurrences(event, start, end, default_tz, overridden, budget))
         except ValueError, TypeError, KeyError:
             continue  # a broken record must not hide everybody else's events
     result.sort(key=lambda o: (o.sort_key(default_tz), str(o.event.get("summary", ""))))
@@ -191,6 +275,7 @@ def _occurrences(
     end: datetime,
     default_tz: tzinfo,
     overridden: Mapping[str, set[str]],
+    budget: list[int],
 ) -> Iterable[Occurrence]:
     first = parse_when(event["start"])
     last = parse_when(event["end"])
@@ -216,21 +301,30 @@ def _occurrences(
     if event.get("recurrence_of"):
         occurrence = make(base, event.get("recurrence_id"))
         return [occurrence] if occurrence else []
-    if not event.get("rrule"):
+    try:
+        parts = rule_parts(event["rrule"]) if event.get("rrule") else None
+    except ValueError:
+        parts = None  # saved before the grammar existed: show the first date only
+    if parts is None or not FIRST_YEAR <= base.year <= LAST_YEAR:
         occurrence = make(base, None)
         return [occurrence] if occurrence else []
 
-    rule = rrulestr(_rule_text(event["rrule"], tz), dtstart=base)
-    assert isinstance(rule, rrule)
-    skip = {normalize_when(x) for x in event.get("exdates") or []}
-    skip |= overridden.get(event["id"], set())
     # the window in the event's wall time, padded for DST and long events
     window_start = start.astimezone(tz).replace(tzinfo=None) - duration - timedelta(days=1)
     window_end = end.astimezone(tz).replace(tzinfo=None) + timedelta(days=1)
+    rule = rrulestr(_rule_text(event["rrule"], tz), dtstart=_closer(base, parts, window_start))
+    assert isinstance(rule, rrule)
+    skip = {normalize_when(x) for x in event.get("exdates") or []}
+    skip |= overridden.get(event["id"], set())
     found: list[Occurrence] = []
-    for count, wall in enumerate(rule.xafter(window_start, inc=True)):
-        if wall >= window_end or count >= MAX_OCCURRENCES_PER_EVENT:
+    in_window = 0
+    for wall in rule:
+        budget[0] -= 1
+        if budget[0] < 0 or wall >= window_end or in_window >= MAX_OCCURRENCES_PER_EVENT:
             break
+        if wall < window_start:
+            continue
+        in_window += 1
         key = format_when(wall.date() if all_day else wall)
         if key in skip:
             continue
@@ -238,6 +332,22 @@ def _occurrences(
         if occurrence:
             found.append(occurrence)
     return found
+
+
+def _closer(base: datetime, parts: Mapping[str, str], window_start: datetime) -> datetime:
+    """A later start with the same dates from ``window_start`` on, where that is exact.
+
+    A daily or weekly series without COUNT repeats in whole periods, so its
+    start can move forward by whole periods: the iteration then begins near
+    the window instead of decades before it.
+    """
+    if "COUNT" in parts or parts["FREQ"] not in ("DAILY", "WEEKLY"):
+        return base
+    period = timedelta(days=int(parts.get("INTERVAL", "1")))
+    if parts["FREQ"] == "WEEKLY":
+        period *= 7
+    periods = (window_start - base) // period - 1  # one period early, for safety
+    return base + periods * period if periods > 0 else base
 
 
 def birthdays(
