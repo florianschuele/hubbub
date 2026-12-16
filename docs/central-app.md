@@ -32,8 +32,8 @@ Every response must carry the headers in [`hosting/`](../hosting) (Apache
 
 The release workflow (`.github/workflows/release.yml`) builds once per tag
 `v<version>`, publishes the GitHub release, and then uploads the same build
-to the central host over SFTP (`hosting/deploy-sftp.sh`), but only after a
-maintainer approves it in the `central-app` environment. Afterwards it
+to the central host over FTPS or SFTP (`hosting/deploy.sh`), but only after
+a maintainer approves it in the `central-app` environment. Afterwards it
 fetches every file from the live site and compares it with the release
 (`hosting/check-deploy.sh`), and checks the security headers.
 
@@ -50,54 +50,52 @@ fetches every file from the live site and compares it with the release
 
 ### Setting it up
 
+The upload is encrypted and checks whom it talks to: FTPS (FTP with TLS,
+what most shared hosting offers) only with a valid certificate for the
+host name, SFTP only with the host key you stored. Plain FTP is refused.
+
 On the host:
 
-1. A separate SFTP user that can only reach the folder the subdomain serves,
-   so the key cannot touch anything else. Apache with `.htaccess` allowed
-   and `mod_headers` on; the check after each upload fails if the headers
-   are missing.
+1. An upload account that can only reach the folder the subdomain serves,
+   so its password or key cannot touch anything else (in cPanel: *FTP
+   Accounts*, with the subdomain's document root as its directory).
+   Apache with `.htaccess` allowed and `mod_headers` on; the check after
+   each upload fails if the headers are missing.
 2. Access logs off or anonymized, where the host offers it.
-3. A key used for nothing else:
-
-   ```sh
-   ssh-keygen -t ed25519 -N "" -C hubbub-deploy -f hubbub-deploy
-   ```
-
-   Add `hubbub-deploy.pub` to the SFTP user's authorized keys.
-4. The host's key, compared with the fingerprint your host publishes:
-
-   ```sh
-   ssh-keyscan -p 22 sftp.example.net > known_hosts && ssh-keygen -lf known_hosts
-   ```
-
-   The upload refuses any other host key. For a port other than 22 the lines
-   start with `[host]:port`, which is what `ssh-keyscan -p` writes.
 
 On GitHub (*Settings → Environments → New environment*, name `central-app`):
 
-1. *Required reviewers*: the maintainers who approve uploads.
+1. *Required reviewers*: the maintainers who approve uploads; admins may
+   not bypass.
 2. *Deployment branches and tags*: selected; add the tag rule `v*` (and a
    branch rule such as `main` only while trying it out).
-3. Variables: `SFTP_HOST`, `SFTP_PORT` (if not 22), `SFTP_USER`, `SFTP_DIR`
-   (the folder, as the SFTP user sees it), `SFTP_KNOWN_HOSTS` (the
-   `known_hosts` file from step 4).
-4. Secret: `SFTP_KEY`, the content of `hubbub-deploy` (the private key).
-   Then delete the local copy.
+3. Variables: `DEPLOY_PROTOCOL` (`ftps` or `sftp`), `DEPLOY_HOST` (for FTPS
+   the name the server's certificate is for, often not your own domain),
+   `DEPLOY_PORT` (if not 21 or 22), `DEPLOY_USER`, `DEPLOY_DIR` (the folder
+   as the account sees it, `/` if it is locked to it).
+4. FTPS: the secret `DEPLOY_PASSWORD`. SFTP: the secret `DEPLOY_KEY` (a
+   private key used for nothing else, `ssh-keygen -t ed25519 -N ""`) and
+   the variable `DEPLOY_KNOWN_HOSTS` (`ssh-keyscan -p <port> <host>`,
+   compared with the fingerprint the host publishes).
 
-With the `gh` command line, the same in one go:
+To find the certificate's host name: `openssl s_client -starttls ftp
+-connect <your domain>:21 </dev/null | openssl x509 -noout -subject`.
+
+With the `gh` command line:
 
 ```sh
 repo=florianschuele/hubbub env=central-app
 gh api -X PUT "repos/$repo/environments/$env" --input - <<JSON
 {"reviewers": [{"type": "User", "id": $(gh api user --jq .id)}],
+ "can_admins_bypass": false,
  "deployment_branch_policy": {"protected_branches": false, "custom_branch_policies": true}}
 JSON
 gh api -X POST "repos/$repo/environments/$env/deployment-branch-policies" -f name='v*' -f type=tag
-gh variable set SFTP_HOST --env "$env" --body sftp.example.net
-gh variable set SFTP_USER --env "$env" --body hubbub-deploy
-gh variable set SFTP_DIR --env "$env" --body /
-gh variable set SFTP_KNOWN_HOSTS --env "$env" < known_hosts
-gh secret set SFTP_KEY --env "$env" < hubbub-deploy && rm hubbub-deploy
+gh variable set DEPLOY_PROTOCOL --env "$env" --body ftps
+gh variable set DEPLOY_HOST --env "$env" --body ftp.example.net
+gh variable set DEPLOY_USER --env "$env" --body upload-user
+gh variable set DEPLOY_DIR --env "$env" --body /
+gh secret set DEPLOY_PASSWORD --env "$env"   # asks for it; not shown, not in the shell history
 ```
 
 ### Still to do before the first public release

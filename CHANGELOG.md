@@ -6,10 +6,10 @@ All notable changes are listed here. The project follows semantic versioning.
 
 ### Added (toward 1.0: the central app)
 
-- Releases upload the phone app to `hubbub.schuele-embedded.de` over SFTP
-  after a maintainer approves, and then check that every served file matches
-  the release and that the security headers are sent
-  (`hosting/deploy-sftp.sh`, `hosting/check-deploy.sh`). Anyone can run the
+- Releases upload the phone app to `hubbub.schuele-embedded.de` over FTPS or
+  SFTP after a maintainer approves, and then check that every served file
+  matches the release and that the security headers are sent
+  (`hosting/deploy.sh`, `hosting/check-deploy.sh`). Anyone can run the
   check against a release's `SHA256SUMS`.
 - Build provenance for the HACS zip and every app file
 

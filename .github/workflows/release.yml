@@ -1,10 +1,11 @@
 name: Release
 
 # A tag v<version> builds once, publishes the GitHub release (the HACS zip)
-# and uploads the same build of the phone app to the central host, after
-# approval in the central-app environment (docs/central-app.md). Started by
-# hand, it only uploads the app from the chosen branch; the environment
-# decides which branches and tags may be uploaded at all.
+# and uploads the same build of the phone app to the central host over FTPS
+# or SFTP (hosting/deploy.sh), after approval in the central-app environment
+# (docs/central-app.md). Started by hand, it only uploads the app from the
+# chosen branch; the environment decides which branches and tags may be
+# uploaded at all.
 
 on:
   push:
@@ -87,7 +88,7 @@ jobs:
     if: ${{ !cancelled() && needs.build.result == 'success' && needs.release.result != 'failure' }}
     runs-on: ubuntu-latest
     environment:
-      name: central-app # approval, allowed refs, and the SFTP settings live here
+      name: central-app # approval, allowed refs, and the upload settings live here
       url: ${{ env.APP_ORIGIN }}
     concurrency:
       group: central-app
@@ -107,22 +108,31 @@ jobs:
           sudo apt-get install -y -qq --no-install-recommends lftp
       - name: Upload
         env:
-          SFTP_HOST: ${{ vars.SFTP_HOST }}
-          SFTP_PORT: ${{ vars.SFTP_PORT }}
-          SFTP_USER: ${{ vars.SFTP_USER }}
-          SFTP_DIR: ${{ vars.SFTP_DIR }}
-          SFTP_KNOWN_HOSTS: ${{ vars.SFTP_KNOWN_HOSTS }}
-          SFTP_KEY: ${{ secrets.SFTP_KEY }}
+          DEPLOY_PROTOCOL: ${{ vars.DEPLOY_PROTOCOL }}
+          DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
+          DEPLOY_PORT: ${{ vars.DEPLOY_PORT }}
+          DEPLOY_USER: ${{ vars.DEPLOY_USER }}
+          DEPLOY_DIR: ${{ vars.DEPLOY_DIR }}
+          DEPLOY_PASSWORD: ${{ secrets.DEPLOY_PASSWORD }} # FTPS
+          DEPLOY_KNOWN_HOSTS: ${{ vars.DEPLOY_KNOWN_HOSTS }} # SFTP
+          DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }} # SFTP
         run: |
-          for name in SFTP_HOST SFTP_USER SFTP_DIR SFTP_KNOWN_HOSTS SFTP_KEY; do
+          required="DEPLOY_HOST DEPLOY_USER DEPLOY_DIR"
+          case "${DEPLOY_PROTOCOL:-ftps}" in
+            ftps) required+=" DEPLOY_PASSWORD" ;;
+            sftp) required+=" DEPLOY_KNOWN_HOSTS DEPLOY_KEY" ;;
+          esac
+          for name in $required; do
             test -n "${!name}" || { echo "::error::$name is not set in the central-app environment"; exit 1; }
           done
-          umask 077
-          export SFTP_KEY_FILE="$RUNNER_TEMP/deploy_key" SFTP_KNOWN_HOSTS_FILE="$RUNNER_TEMP/known_hosts"
-          printf '%s\n' "$SFTP_KEY" > "$SFTP_KEY_FILE"
-          printf '%s\n' "$SFTP_KNOWN_HOSTS" > "$SFTP_KNOWN_HOSTS_FILE"
-          unset SFTP_KEY
-          hosting/deploy-sftp.sh dist/central-app
+          if [ "$DEPLOY_PROTOCOL" = sftp ]; then
+            umask 077
+            export DEPLOY_KEY_FILE="$RUNNER_TEMP/deploy_key" DEPLOY_KNOWN_HOSTS_FILE="$RUNNER_TEMP/known_hosts"
+            printf '%s\n' "$DEPLOY_KEY" > "$DEPLOY_KEY_FILE"
+            printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > "$DEPLOY_KNOWN_HOSTS_FILE"
+          fi
+          unset DEPLOY_KEY
+          hosting/deploy.sh dist/central-app
       - name: Check what is served
         run: hosting/check-deploy.sh "$APP_ORIGIN" dist/SHA256SUMS
       - name: Remove the key
