@@ -6,11 +6,12 @@ Assistant. Phones get an installable web app that works offline and syncs from
 anywhere, without being part of your home network and without access to Home
 Assistant itself.
 
-> **Status: early development (0.8).** Members, the family calendar, shopping
-> lists, chores with points and rewards, the meal plan, the pinboard, the
-> Today view, the wall tablet, dashboard cards, the phone app, notifications
-> and ESP32 displays work. Next is 1.0: a security review, stable migrations
-> and the HACS default listing. Don't rely on it for your family's data yet.
+> **Status: 1.0.** Members, the family calendar, shopping lists, chores with
+> points and rewards, the meal plan, the pinboard, the Today view, the wall
+> tablet, dashboard cards, the phone app, notifications and ESP32 displays.
+> 1.0 had an independent security review, and upgrades from every earlier
+> version are tested. Hubbub is not in the HACS default list yet (see
+> Installation). The ESP32 display firmware has not run on real hardware yet.
 
 ## What works today
 
@@ -110,9 +111,9 @@ Assistant itself.
 
 Hubbub is not in the HACS default list yet.
 
-1. In HACS, open *Custom repositories* and add
-   `https://github.com/florianschuele/hubbub` as an *Integration*.
-2. Install **Hubbub** and restart Home Assistant.
+1. In HACS (or Home Assistant's marketplace), open *Custom repositories* and
+   add `https://github.com/florianschuele/hubbub` as an *Integration*.
+2. Install **Hubbub** (the newest release) and restart Home Assistant.
 3. *Settings → Devices & services → Add integration → Hubbub*.
 
 Hubbub needs Home Assistant 2026.10 or newer.
