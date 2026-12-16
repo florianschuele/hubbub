@@ -402,3 +402,74 @@ def test_cursor_carries_server_side_effects(family: Family) -> None:
     response = family.hh.sync(cursor, [op], family.mom_phone)
     collections = sorted({c["collection"] for c in response["changes"]})
     assert collections == ["completions", "points", "tasks"]
+
+
+def test_children_check_off_each_occurrence_once(family: Family) -> None:
+    """Checking off moves a repeating chore on; a child cannot keep checking it off."""
+    dishes = family.task(
+        title="Dishes", assignees=[family.ann], due="2026-12-14", repeat="FREQ=DAILY", points=5
+    )
+    family.complete(dishes, family.ann, family.wall_ann)
+    assert family.hh.get("tasks", dishes)["due"] == "2026-12-15"  # type: ignore[index]
+    for principal in (family.wall_ann, Principal(Role.MEMBER, family.ann)):  # wall, phone
+        op = put("completions", new_ulid(), task_id=dishes, member_id=family.ann, due="2026-12-15")
+        assert family.refused(op, principal) == "not_due"
+    assert family.hh.balance(family.ann) == 5
+    family.clock.now += timedelta(days=1)
+    family.complete(dishes, family.ann, family.wall_ann)
+    assert family.hh.balance(family.ann) == 10
+    # a parent may check off ahead, e.g. before a holiday
+    family.complete(dishes, family.ann, family.mom_phone)
+    assert family.hh.balance(family.ann) == 15
+
+
+def test_children_may_check_off_the_coming_occurrence_early(family: Family) -> None:
+    bins = family.task(
+        title="Bins", assignees=[family.ben], due="2026-12-17", repeat="FREQ=WEEKLY", points=3
+    )
+    family.complete(bins, family.ben, family.wall_ben)  # Monday, for Thursday
+    assert family.hh.get("tasks", bins)["due"] == "2026-12-24"  # type: ignore[index]
+    op = put("completions", new_ulid(), task_id=bins, member_id=family.ben, due="2026-12-24")
+    assert family.refused(op, family.wall_ben) == "not_due"
+    family.clock.now += timedelta(days=4)  # Friday: this week's is done, next week's comes
+    family.complete(bins, family.ben, family.wall_ben)
+    assert family.hh.balance(family.ben) == 6
+
+
+def test_rotating_chores_go_by_turn(family: Family) -> None:
+    trash = family.task(
+        title="Trash",
+        assignees=[family.ann, family.ben],
+        assignment="rotating",
+        due="2026-12-14",
+        repeat="FREQ=WEEKLY",
+        points=5,
+    )
+    assert family.turn(trash) == family.ann
+    op = put("completions", new_ulid(), task_id=trash, member_id=family.ben, due="2026-12-14")
+    assert family.refused(op, family.wall_ben) == "not_your_turn"
+    family.complete(trash, family.ben, family.mom_phone)  # a parent can swap turns
+    assert family.hh.balance(family.ben) == 5
+    assert family.turn(trash) == family.ben
+
+
+def test_rejecting_a_repeating_chore_makes_it_due_again(family: Family) -> None:
+    trash = family.task(
+        title="Trash",
+        assignees=[family.ann, family.ben],
+        assignment="rotating",
+        due="2026-12-14",
+        repeat="FREQ=WEEKLY",
+        points=5,
+        needs_approval=True,
+    )
+    completion = family.complete(trash, family.ann, family.wall_ann)
+    assert (family.hh.get("tasks", trash)["due"], family.turn(trash)) == ("2026-12-21", family.ben)  # type: ignore[index]
+    family.decide("completions", completion, "rejected", family.mom_phone)
+    assert (family.hh.get("tasks", trash)["due"], family.turn(trash)) == ("2026-12-14", family.ann)  # type: ignore[index]
+    # done properly this time; a later rejection of an older completion moves nothing
+    redo = family.complete(trash, family.ann, family.wall_ann)
+    family.clock.now += timedelta(weeks=1)
+    family.complete(trash, family.ben, family.wall_ben)
+    family.decide("completions", redo, "rejected", family.mom_phone)
+    assert (family.hh.get("tasks", trash)["due"], family.turn(trash)) == ("2026-12-28", family.ann)  # type: ignore[index]

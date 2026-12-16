@@ -166,6 +166,41 @@ class EventRules(Rules):
         return values
 
 
+def _check_turn(household: Household, task: Mapping[str, Any], member_id: str) -> None:
+    """Rules for a non-adult ticking off a repeating chore.
+
+    Each occurrence counts once: the one due now (or the next one, a little
+    early), but not the ones after it, which checking off moves on to. And a
+    rotating chore is done by whoever's turn it is.
+    """
+    if task["due"] > household.today().isoformat() and any(
+        c["task_id"] == task["id"]
+        and c["status"] != "rejected"
+        and (c["due"] or "") >= household.today().isoformat()
+        for c in household.records("completions")
+    ):
+        raise Rejected("not_due")  # this period's occurrence is done
+    current = task["current_assignee"]
+    if task["assignment"] == "rotating" and current is not None and member_id != current:
+        raise Rejected("not_your_turn")
+
+
+def _moved_on_by(household: Household, task: Mapping[str, Any], record: Mapping[str, Any]) -> bool:
+    """Whether checking off ``record`` is what moved ``task`` to its due date.
+
+    Not if a later occurrence has been checked off since (that one moved it).
+    """
+    if record["due"] is None:  # checked off while it was a one-off task
+        return False
+    return task["due"] > record["due"] and not any(
+        c["task_id"] == task["id"]
+        and c["id"] != record["id"]
+        and c["status"] != "rejected"
+        and (c["due"] or "") >= record["due"]
+        for c in household.records("completions")
+    )
+
+
 def _own_plain_task(task: Mapping[str, Any], principal: Principal) -> bool:
     """A task without points or approval that this principal created."""
     return (
@@ -276,15 +311,17 @@ class CompletionRules(Rules):
         assignees = task["assignees"] or []
         if task["assignment"] != "open" and assignees and member_id not in assignees:
             raise Rejected("not_assignee")
+        adult = is_adult(household, principal)
         if task["repeat"]:
             # Recurring: the client names the occurrence it saw. If someone else
             # completed it in the meantime, the task has moved on.
             if values.get("due") != task["due"]:
                 raise Rejected("already_done")
+            if not adult:
+                _check_turn(household, task, member_id)
         elif task["done"]:
             raise Rejected("already_done")
 
-        adult = is_adult(household, principal)
         approved = not task["needs_approval"] or adult
         return {
             **values,
@@ -335,8 +372,17 @@ class CompletionRules(Rules):
             if previous["status"] == "approved":
                 _award(household, member_id, -points, "reversal", record["id"], by, changes)
             task = household.get("tasks", record["task_id"])
-            if task is not None and not task["repeat"]:
+            if task is None:
+                return
+            if not task["repeat"]:
                 household.update("tasks", task["id"], {"done": False}, changes)
+            elif _moved_on_by(household, task, record):
+                # the occurrence is not done after all: it is due again, and
+                # it is still the same person's turn
+                update: dict[str, Any] = {"due": record["due"]}
+                if task["assignment"] == "rotating" and member_id in (task["assignees"] or []):
+                    update["current_assignee"] = member_id
+                household.update("tasks", task["id"], update, changes)
 
     @staticmethod
     def _advance(household: Household, task_id: str, changes: list[Change]) -> None:
