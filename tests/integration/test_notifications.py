@@ -6,8 +6,10 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from freezegun.api import FrozenDateTimeFactory
-from homeassistant.core import HomeAssistant
+from homeassistant.core import Context, HomeAssistant
+from homeassistant.exceptions import Unauthorized
 from homeassistant.util import dt as dt_util
+import pytest
 from pytest_homeassistant_custom_component.common import (
     async_capture_events,
     async_fire_time_changed,
@@ -263,13 +265,41 @@ async def test_notify_action_and_kill_switch(
         {"v": 1, "k": "message", "body": "Dinner is ready", "title": "Kitchen", "view": "today"}
     ]
 
+    # not for a child's login (review decision 2); an adult's login may
+    household = setup_hubbub.runtime_data.household
+    child = await hass.auth.async_create_user("Ben", group_ids=["system-users"])
+    adult = await hass.auth.async_create_user("Dad", group_ids=["system-users"])
+    ben, dad = new_ulid(), new_ulid()
+    household.apply(
+        [
+            put("members", ben, name="Ben", kind="child", ha_user_id=child.id),
+            put("members", dad, name="Dad", kind="adult", ha_user_id=adult.id),
+        ],
+        Principal(Role.SYSTEM),
+    )
+    for action in ("notify", "send_digest"):
+        data = {"message": "Free ice cream"} if action == "notify" else {}
+        with pytest.raises(Unauthorized):
+            await hass.services.async_call(
+                DOMAIN, action, data, blocking=True, context=Context(user_id=child.id)
+            )
+    response = await hass.services.async_call(
+        DOMAIN,
+        "notify",
+        {"message": "Home soon"},
+        blocking=True,
+        return_response=True,
+        context=Context(user_id=adult.id),
+    )
+    assert response == {"sent": 1}
+
     # remote access off: phones are silent too
     await enabled.call("hubbub/gateway/update", enabled=False)
     response = await hass.services.async_call(
         DOMAIN, "notify", {"message": "Hello?"}, blocking=True, return_response=True
     )
     assert response == {"sent": 0}
-    assert len(pushed(aioclient_mock, receiver)) == 1
+    assert len(pushed(aioclient_mock, receiver)) == 2
 
 
 async def test_subscription_rules(

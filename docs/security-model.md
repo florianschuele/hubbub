@@ -142,8 +142,14 @@ Assistant, so a bug in it is a bug in Home Assistant.
   occurrence due again.
 - Automations and scripts that no user started act as Home Assistant itself
   and may do anything an admin may. A script a user starts from a dashboard
-  acts as that user.
+  acts as that user. Home Assistant drops the user when an automation runs,
+  so this covers whoever can *trigger* one: an automation that calls
+  `hubbub.complete_task` when a button is pressed approves for anyone who can
+  press the button, a child included. Build such automations with that in
+  mind.
 - `hubbub.adjust_points` is for admins (and automations) only.
+  `hubbub.notify` and `hubbub.send_digest` are for admins, users linked to
+  an adult member, and automations: they put any text on parents' phones.
 - Calendar changes from Home Assistant's calendar panel carry no user; they
   act as Home Assistant itself. Events have no adult-only parts, so this
   grants nothing a member could not do anyway. Moving an item in a shopping

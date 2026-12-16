@@ -10,7 +10,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse, callback
-from homeassistant.exceptions import ServiceValidationError
+from homeassistant.exceptions import ServiceValidationError, Unauthorized
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.service import async_register_admin_service
 from homeassistant.util import dt as dt_util
@@ -18,7 +18,7 @@ import voluptuous as vol
 
 from .callers import principal_for_context
 from .const import DOMAIN
-from .domain import Household, Principal, Rejected, meals, new_ulid
+from .domain import Household, Principal, Rejected, is_adult, meals, new_ulid
 from .notifier import Notifier, notifier_of
 
 SERVICE_ADD_TASK = "add_task"
@@ -217,8 +217,16 @@ def async_setup_services(hass: HomeAssistant) -> None:
                 translation_placeholders={"error": err.code},
             ) from err
 
+    async def _adults_only(household: Household, call: ServiceCall) -> None:
+        # Notifications land on parents' phones with any text Hubbub shows as
+        # its own: not for a child's login (automations, without a user, may).
+        caller = await principal_for_context(hass, household, call.context)
+        if not is_adult(household, caller):
+            raise Unauthorized(context=call.context)
+
     async def notify(call: ServiceCall) -> dict[str, Any]:
         household = _household(hass)
+        await _adults_only(household, call)
         members = None
         if "members" in call.data:
             members = [_find(household, "members", "name", m)["id"] for m in call.data["members"]]
@@ -232,6 +240,7 @@ def async_setup_services(hass: HomeAssistant) -> None:
 
     async def send_digest(call: ServiceCall) -> dict[str, Any]:
         household = _household(hass)
+        await _adults_only(household, call)
         members = None
         if "members" in call.data:
             members = [_find(household, "members", "name", m)["id"] for m in call.data["members"]]
