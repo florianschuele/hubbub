@@ -85,6 +85,9 @@ class Gateway:
         self._global = RateLimiter(rate=600, per=60, burst=200, clock=monotonic)
         self._per_ip = RateLimiter(rate=120, per=60, burst=60, clock=monotonic)
         self._per_device = RateLimiter(rate=120, per=60, burst=60, clock=monotonic)
+        # CORS preflights carry no device ID; they are cheap and must keep working
+        # for phones while strangers use up the shared limits
+        self._preflight_per_ip = RateLimiter(rate=120, per=60, burst=60, clock=monotonic)
         self._pair_per_ip = RateLimiter(rate=5, per=60, burst=5, clock=monotonic)
         self._lockout = Lockout(max_failures=20, period=600, duration=900, clock=monotonic)
         self._failure_logged: RateLimiter = RateLimiter(rate=1, per=60, burst=1, clock=monotonic)
@@ -131,7 +134,8 @@ class Gateway:
             raise NotFound
         if request.headers.get("Access-Control-Request-Method") not in ALLOWED_METHODS.split(", "):
             raise NotFound
-        self._check_ip(request)
+        if not self._preflight_per_ip.allow(client_key(request.remote)):
+            raise NotFound
         return web.Response(
             status=204,
             headers={
@@ -383,12 +387,24 @@ class Gateway:
         """Verify the request signature; return the device and body, or raise NotFound."""
         self._check_enabled()
         self._check_origin(request)
-        ip = self._check_ip(request)
-        body = await _read_body(request)  # only after the address passed its limits
-        host = self.state.settings.public_host
-        assert host is not None
         headers = request.headers
         device_id = headers.get(H_DEVICE, "")
+        if DEVICE_PENDING in statuses:
+            self.state.expire_pending()
+        known = self.state.devices.get(device_id) if _ID_RE.fullmatch(device_id) else None
+        if known is not None:
+            # A real device ID (unguessable): only that device's own budget
+            # applies, not its address's or everyone's, so strangers on the same
+            # address (carrier NAT) or a flood from elsewhere cannot stop a
+            # phone. Bad signatures still count against the address.
+            ip = client_key(request.remote)
+            if not self._per_device.allow(known.id):
+                raise NotFound
+        else:
+            ip = self._check_ip(request)
+        body = await _read_body(request)  # only after the limits
+        host = self.state.settings.public_host
+        assert host is not None
         timestamp = headers.get(H_TIMESTAMP, "")
         nonce = headers.get(H_NONCE, "")
         signature = headers.get(H_SIGNATURE, "")
@@ -402,8 +418,6 @@ class Gateway:
         ):
             self._failure(request, ip, None, "auth_failed")
             raise NotFound
-        if DEVICE_PENDING in statuses:
-            self.state.expire_pending()
         device = self.state.devices.get(device_id)
         now_ms = int(self._wall_clock() * 1000)
         message = canonical(host, request.method, request.path, timestamp, nonce, body)
@@ -437,8 +451,6 @@ class Gateway:
             self._failure(request, ip, device.id, "auth_failed")
             raise NotFound
         seen[nonce] = now_ms + NONCE_TTL_MS
-        if not self._per_device.allow(device.id):
-            raise NotFound
         self.state.seen(device, ip)
         return device, body
 

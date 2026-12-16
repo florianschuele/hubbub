@@ -333,9 +333,32 @@ async def test_lockout_after_repeated_failures(
         await client.post(f"{P}/sync", data=b"{}", headers={"X-Hubbub-Device": "x"})
     await hass.async_block_till_done()
     assert len(events) == 1
-    # even a valid request from the locked-out address is refused now
-    assert (await signed(client, device, "POST", f"{P}/sync", {"cursor": 0})).status == 404
+    # the address is locked out for anything without a known device ID ...
+    resp = await client.post(f"{P}/pair", json=TestDevice(HOST).pair_body("x"))
+    assert resp.status == 404
+    # ... but a phone that shares it (carrier NAT, café Wi-Fi) keeps working (review F7)
+    assert (await signed(client, device, "POST", f"{P}/sync", {"cursor": 0})).status == 200
     assert "lockout" in {a["kind"] for a in await enabled.call("hubbub/audit")}
+
+
+async def test_strangers_cannot_use_up_the_phones_budget(
+    hass, enabled, client, setup_hubbub
+) -> None:
+    """Floods without a device ID use the shared limits, not the phones' (review F7)."""
+    gateway = setup_hubbub.runtime_data.remote.gateway
+    device = TestDevice(HOST)
+    await pair(enabled, client, setup_hubbub, device)
+    while gateway._global.allow("all"):
+        pass  # someone used up everyone's budget
+    while gateway._per_ip.allow("127.0.0.1"):
+        pass  # and this address's
+    assert (await client.post(f"{P}/sync", data=b"{}", headers={views.H_DEVICE: "x"})).status == 404
+    assert (await signed(client, device, "POST", f"{P}/sync", {"cursor": 0})).status == 200
+    preflight = await client.options(
+        f"{P}/sync",
+        headers={"Origin": CENTRAL_APP_ORIGIN, "Access-Control-Request-Method": "POST"},
+    )
+    assert preflight.status == 204
 
 
 async def test_no_lockout_of_a_shared_address(hass, enabled, client, setup_hubbub) -> None:
