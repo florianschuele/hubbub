@@ -120,8 +120,12 @@ def test_no_orphaned_items(specs: list[Any]) -> None:
 def test_replay_is_a_no_op(specs: list[Any]) -> None:
     hh = Household()
     ops = [to_op(s) for s in specs]
-    hh.apply(ops, ADMIN)
+    first = hh.apply(ops, ADMIN)
     before = (hh.seq, snapshot(hh))
     results = hh.apply(ops, ADMIN)
-    assert all(r.status == "duplicate" for r in results)
+    # remembered; malformed ones are not, and are refused (or ignored) again
+    for earlier, again in zip(first, results, strict=True):
+        assert again.status == "duplicate" or (
+            earlier.status == "rejected" and again.status in ("rejected", "ignored")
+        )
     assert (hh.seq, snapshot(hh)) == before

@@ -314,3 +314,26 @@ def test_hostile_values_are_rejected_not_raised(hh: Household) -> None:
         "invalid:color",
     ]
     assert hh.get("shopping_items", item) is not None
+
+
+def test_stored_data_is_bounded(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Review F10: malformed operations are not remembered; records and IDs are capped."""
+    from custom_components.hubbub.domain import household as module
+
+    hh = Household()
+    junk = [{"id": new_ulid(), "type": "put", "collection": "nope", "record_id": new_ulid()}]
+    junk += [put("shopping_lists", new_ulid(), name="") for _ in range(10)]
+    assert {r.status for r in hh.apply(junk, ADMIN)} == {"rejected"}
+    assert hh.meta_data()["seen_ops"] == {}
+
+    monkeypatch.setattr(module, "MAX_RECORDS", 3)
+    monkeypatch.setattr(module, "MAX_SEEN_OPS", 4)
+    ops = [put("shopping_lists", new_ulid(), name=f"L{n}") for n in range(4)]
+    results = hh.apply(ops, ADMIN)
+    assert [r.status for r in results] == ["applied"] * 3 + ["rejected"]
+    assert results[-1].error == "limit"
+    # Home Assistant itself is not limited (mirrored calendars, points)
+    [result] = hh.apply([put("shopping_lists", new_ulid(), name="L5")], SYSTEM)
+    assert result.status == "applied"
+    seen = hh.meta_data()["seen_ops"]
+    assert len(seen) == 4 and ops[0]["id"] not in seen  # the oldest went first

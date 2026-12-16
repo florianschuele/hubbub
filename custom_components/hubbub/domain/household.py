@@ -32,8 +32,25 @@ _LOGGER = logging.getLogger(__name__)
 
 MAX_OPS_PER_REQUEST = 500
 TOMBSTONE_RETENTION = timedelta(days=90)
+# Bounds on what clients can make Home Assistant store. Records count with
+# their tombstones; collections that keep history get more room. Home
+# Assistant's own writes (mirrored calendars, points) are not limited.
+MAX_RECORDS = 10_000
+MAX_HISTORY_RECORDS = 100_000
+_HISTORY = frozenset({"completions", "points", "redemptions", "meals"})
+# Operation IDs remembered against applying an operation twice (90 days, or
+# fewer if there are more than this many).
+MAX_SEEN_OPS = 50_000
 
 _OP_KEYS = frozenset({"id", "type", "collection", "record_id", "fields"})
+# rejections that do not depend on the household's state
+_MALFORMED = (
+    "invalid_op",
+    "unknown_collection",
+    "invalid_record_id",
+    "unknown_field:",
+    "read_only:",
+)
 _META_KEYS = ("id", "seq", "created_at", "updated_at", "deleted")
 
 
@@ -409,18 +426,26 @@ class Household:
         op_id: str = op["id"]
         if op_id in self._seen_ops:
             return OpResult(op_id, "duplicate")
+        malformed = False
         try:
             status = self._execute(op, principal, changes)
             result = OpResult(op_id, status)
         except _Rejected as err:
             result = OpResult(op_id, "rejected", err.code)
+            malformed = err.code.startswith(_MALFORMED)
         except ValidationError as err:
             result = OpResult(op_id, "rejected", str(err))
+            malformed = True
         except Exception:
             # A bug must not end the batch half applied, unsaved and unannounced.
             _LOGGER.exception("Hubbub could not apply %s", op_id)
             result = OpResult(op_id, "rejected", "internal")
-        self._seen_ops[op_id] = _iso(self._now())
+        if not malformed:
+            # A malformed operation is refused the same way whenever it comes
+            # again; remembering it would only let a client fill the store.
+            self._seen_ops[op_id] = _iso(self._now())
+            if len(self._seen_ops) > MAX_SEEN_OPS:
+                del self._seen_ops[next(iter(self._seen_ops))]  # the oldest
         return result
 
     def _execute(self, op: Mapping[str, Any], principal: Principal, changes: list[Change]) -> str:
@@ -482,6 +507,9 @@ class Household:
             values = rules.check_put(self, existing, values, principal)
 
         if existing is None:
+            limit = MAX_HISTORY_RECORDS if coll.name in _HISTORY else MAX_RECORDS
+            if principal.role is not Role.SYSTEM and len(records) >= limit:
+                raise _Rejected("limit")
             if (
                 coll.author_field is not None
                 and coll.author_field not in values
