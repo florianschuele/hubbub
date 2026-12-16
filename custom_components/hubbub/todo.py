@@ -21,8 +21,8 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import HubbubConfigEntry
-from .callers import principal_for_context
-from .domain import SYSTEM, Change, Household, new_ulid
+from .callers import CallerAware
+from .domain import SYSTEM, Change, Household, Principal, Role, new_ulid
 from .domain.rules import responsible
 from .entity import device_info
 
@@ -94,7 +94,7 @@ async def async_setup_entry(
     entry.async_on_unload(household.subscribe(reconcile_members))
 
 
-class ShoppingListTodo(TodoListEntity):
+class ShoppingListTodo(CallerAware, TodoListEntity):
     """A shopping list as a to-do list."""
 
     _attr_has_entity_name = True
@@ -146,13 +146,10 @@ class ShoppingListTodo(TodoListEntity):
             self.async_write_ha_state()
 
     async def _apply(self, *ops: dict[str, Any], caller: bool = True) -> None:
-        # Actions tell who called (self._context); HA's "move" command does not,
-        # and only reorders.
-        principal = (
-            await principal_for_context(self.hass, self._household, self._context)
-            if caller
-            else SYSTEM
-        )
+        # The user who called; without one (an automation, Assist, the panel's
+        # "move", which only reorders) Home Assistant itself: shopping lists
+        # have nothing only adults may do.
+        principal = await self.caller(self._household, SYSTEM) if caller else SYSTEM
         results = self._household.apply([{"id": new_ulid(), **op} for op in ops], principal)
         for result in results:
             if result.status == "rejected":
@@ -220,7 +217,7 @@ class ShoppingListTodo(TodoListEntity):
         )
 
 
-class MemberTasksTodo(TodoListEntity):
+class MemberTasksTodo(CallerAware, TodoListEntity):
     """The tasks on one member's plate (open and upcoming)."""
 
     _attr_has_entity_name = True
@@ -270,9 +267,14 @@ class MemberTasksTodo(TodoListEntity):
         if self.hass is not None:
             self.async_write_ha_state()
 
-    async def _apply(self, op: dict[str, Any]) -> None:
-        # Act as whoever ticked it off: a child's chore still waits for a parent.
-        principal = await principal_for_context(self.hass, self._household, self._context)
+    async def _caller(self) -> Principal:
+        # The user who ticked it off; without a user (Assist, a voice satellite,
+        # an automation) the member whose list this is, never Home Assistant
+        # itself: a child's chore still waits for a parent. Automations that
+        # should approve use hubbub.complete_task.
+        return await self.caller(self._household, Principal(Role.MEMBER, self.member_id))
+
+    def _apply(self, op: dict[str, Any], principal: Principal) -> None:
         [result] = self._household.apply([{"id": new_ulid(), **op}], principal)
         if result.status == "rejected":
             raise ValueError(f"Hubbub rejected the change: {result.error}")
@@ -290,13 +292,15 @@ class MemberTasksTodo(TodoListEntity):
             fields["due"] = item.due.isoformat()
         if item.description:
             fields["notes"] = item.description
-        await self._apply(
-            {"type": "put", "collection": "tasks", "record_id": new_ulid(), "fields": fields}
+        self._apply(
+            {"type": "put", "collection": "tasks", "record_id": new_ulid(), "fields": fields},
+            await self._caller(),
         )
 
     async def async_update_todo_item(self, item: TodoItem) -> None:
         """Checking a task off completes it for this member; renaming renames it."""
         assert item.uid is not None
+        principal = await self._caller()  # once: both changes are one call
         task = self._household.get("tasks", item.uid)
         if task is None:
             raise ValueError("Hubbub does not know this task any more")
@@ -304,11 +308,12 @@ class MemberTasksTodo(TodoListEntity):
         if item.summary and item.summary != task["title"]:
             fields["title"] = item.summary
         if fields:
-            await self._apply(
-                {"type": "put", "collection": "tasks", "record_id": task["id"], "fields": fields}
+            self._apply(
+                {"type": "put", "collection": "tasks", "record_id": task["id"], "fields": fields},
+                principal,
             )
         if item.status == TodoItemStatus.COMPLETED:
-            await self._apply(
+            self._apply(
                 {
                     "type": "put",
                     "collection": "completions",
@@ -318,7 +323,8 @@ class MemberTasksTodo(TodoListEntity):
                         "member_id": self.member_id,
                         "due": task["due"],
                     },
-                }
+                },
+                principal,
             )
 
 

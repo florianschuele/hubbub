@@ -7,6 +7,7 @@ from typing import Any
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import entity_registry as er
+from homeassistant.setup import async_setup_component
 import pytest
 from pytest_homeassistant_custom_component.common import async_capture_events
 
@@ -352,3 +353,67 @@ async def test_parallel_pin_guesses_are_counted(hass: HomeAssistant, setup_hubbu
     errors = [(await ws.ws.receive_json())["error"]["code"] for _ in range(40)]
     assert errors.count("wrong_pin") == MAX_FAILURES
     assert errors.count("locked") == 40 - MAX_FAILURES
+
+
+async def test_assist_and_automations_tick_off_as_the_list_owner(
+    hass: HomeAssistant, setup_hubbub, ws, hass_admin_user
+) -> None:
+    """Assist calls the to-do entity without saying who asked; that is not an approval."""
+    from homeassistant.components.todo import intent as todo_intent
+    from homeassistant.core import Context
+    from homeassistant.helpers import intent
+
+    assert await async_setup_component(hass, "homeassistant", {})
+    await todo_intent.async_setup_intents(hass)
+    household = setup_hubbub.runtime_data.household
+    ben = await add_member(ws, "Ben", "child")
+    for title in ("Dishes", "Trash", "Laundry", "Bins"):
+        await hass.services.async_call(
+            DOMAIN,
+            "add_task",
+            {"title": title, "assignees": ["Ben"], "points": 10, "needs_approval": True},
+            blocking=True,
+        )
+    await hass.async_block_till_done()
+    entity_id = "todo.hubbub_tasks_ben"
+    # a parent renames a chore first: the list then holds the parent as its last caller
+    await hass.services.async_call(
+        "todo",
+        "update_item",
+        {"item": "Bins", "rename": "Washing"},
+        target={"entity_id": entity_id},
+        blocking=True,
+        context=Context(user_id=hass_admin_user.id),
+    )
+    # by voice, from anyone: Assist does not tell the list who spoke
+    for item, context in (("Dishes", Context()), ("Trash", Context(user_id=hass_admin_user.id))):
+        await intent.async_handle(
+            hass,
+            "test",
+            todo_intent.INTENT_LIST_COMPLETE_ITEM,
+            {"name": {"value": hass.states.get(entity_id).name}, "item": {"value": item}},
+            context=context,
+            assistant="conversation",
+        )
+        await hass.async_block_till_done()
+    # an automation ticking off through the to-do list is Ben too
+    await hass.services.async_call(
+        "todo",
+        "update_item",
+        {"item": "Laundry", "status": "completed"},
+        target={"entity_id": entity_id},
+        blocking=True,
+    )
+    statuses = [c["status"] for c in household.records("completions")]
+    assert statuses == ["pending", "pending", "pending"]
+    assert household.balance(ben) == 0
+    # a parent ticking off through an action is an approval, as before
+    await hass.services.async_call(
+        "todo",
+        "update_item",
+        {"item": "Washing", "status": "completed"},
+        target={"entity_id": entity_id},
+        blocking=True,
+        context=Context(user_id=hass_admin_user.id),
+    )
+    assert household.balance(ben) == 10
