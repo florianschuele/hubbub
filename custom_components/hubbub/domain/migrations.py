@@ -10,6 +10,8 @@ lose what the newer version added.
 
 To change the format: raise ``DATA_VERSION`` and add a step to ``STEPS``
 that turns version N into N+1 in place. Adding a field does not need a step.
+Steps must be safe to run on data they already changed: if ``meta`` is lost
+while the other files remain, the data is read as version 1 again.
 Every released version has a fixture in tests/fixtures/upgrade/ that
 tests/integration/test_upgrade.py loads.
 """

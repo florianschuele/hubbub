@@ -4,6 +4,55 @@ All notable changes are listed here. The project follows semantic versioning.
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-16
+
+The first release. Everything below, from 0.1 on, was developed toward it.
+
+### Security (1.0: independent review)
+
+Fixes for what an independent security review found (F1 to F15):
+
+- Repeating events: rules that never match, or series from year 1, kept
+  Home Assistant and phones busy for minutes. Repeat rules are limited to
+  the regular forms the app and Home Assistant's calendar create, series
+  start between 1900 and 2200, and each expansion has a budget; server and
+  app check the same lists. Rules saved before show their first date only.
+- Assist and voice satellites ticked off a child's chore as approved. A
+  member's to-do list now acts as that member when nobody says who asked,
+  and never as whoever called it before.
+- A child could check off a repeating chore again and again, or on a
+  sibling's turn. Each occurrence counts once (the coming one may be done
+  a little early), rotating chores go by turn, and a rejected completion
+  makes the occurrence due again.
+- Pairing no longer sends the secret or code: the phone proves it knows
+  them (HMAC over its key; PBKDF2 for the short code) and Home Assistant
+  proves it back, so whoever terminates TLS cannot pair a key of their own.
+  Wrong codes use up only the code, not the QR code. Phones not confirmed
+  within 30 minutes are revoked. The pairing request of earlier versions is
+  not accepted.
+- Requests naming a known device count only against that device's budget:
+  strangers on the same address or a flood cannot stop phones. Lockouts no
+  longer push pairing history out of the audit log.
+- No replay after a restart from phones whose clock runs fast.
+- Clients can store at most 10,000 records per collection (100,000 for
+  history), malformed operations are not remembered, and remembered
+  operation IDs are capped.
+- Notifications: *Approve* is gone from notifications (it worked on a
+  locked phone and trusted the message); requests are approved in the app.
+  *Done* is sent only for a chore the phone itself knows to be open.
+- Signing out of the app drops the push subscription and says when Home
+  Assistant could not be told.
+- `hubbub.notify` and `hubbub.send_digest` need an admin, an adult's login
+  or an automation; a child's login linked to a member can open a wall
+  session only for themselves or with the member's PIN; a member changed to
+  a child loses their phones; locking a member after wrong PINs fires
+  `hubbub_pin_locked`.
+- Smaller: a NUL byte in an app path, unsupported key types and deeply
+  nested JSON no longer cause tracebacks; query strings are refused; a
+  public URL with `:443` works.
+- Releases are made only from tags GitHub verifies as signed, on `main`;
+  the central app's headers fail closed without `mod_headers`.
+
 ### Added (toward 1.0: the central app)
 
 - Releases upload the phone app to `hubbub.schuele-embedded.de` over FTPS or
