@@ -528,3 +528,36 @@ async def test_no_replay_after_a_restart_when_the_phone_clock_runs_fast(
     assert (await client.post(f"{P}/sync", data=body, headers=newer)).status == 200
     listed = (await enabled.call("hubbub/gateway/get"))["devices"]
     assert "last_timestamp" not in listed[0]
+
+
+async def test_odd_requests_are_plain_404s(hass, enabled, client, setup_hubbub, caplog) -> None:
+    """Review F15: no tracebacks for NUL bytes or deep JSON; query strings are refused."""
+    await enabled.call("hubbub/gateway/update", serve_local_app=True)
+    assert (await client.get("/hubbub-app/%00")).status == 404
+    device = TestDevice(HOST)
+    await pair(enabled, client, setup_hubbub, device)
+    await enabled.call("hubbub/pairing/open", member_id=adult_id(setup_hubbub))
+    deep = b"[" * 100_000 + b"]" * 100_000
+    assert (await client.post(f"{P}/pair", data=deep)).status == 404
+    resp = await client.post(f"{P}/sync", data=deep, headers=device.sign("POST", f"{P}/sync", deep))
+    assert resp.status == 400
+    headers = device.sign("POST", f"{P}/sync", b"{}")
+    assert (await client.post(f"{P}/sync?x=1", data=b"{}", headers=headers)).status == 404
+    assert not [r for r in caplog.records if r.levelname in ("ERROR", "CRITICAL")]
+
+
+async def test_a_member_who_is_no_longer_an_adult_loses_their_phone(
+    hass, enabled, client, setup_hubbub
+) -> None:
+    """Review F15: phones are for adults, not only at pairing time."""
+    device = TestDevice(HOST)
+    await pair(enabled, client, setup_hubbub, device)
+    await enabled.call(
+        "hubbub/sync",
+        cursor=None,
+        ops=[put("members", adult_id(setup_hubbub), kind="child")],
+    )
+    assert (await signed(client, device, "POST", f"{P}/sync", {"cursor": 0})).status == 404
+    [listed] = (await enabled.call("hubbub/gateway/get"))["devices"]
+    assert listed["status"] == "revoked"
+    assert "not_adult" in {a["kind"] for a in await enabled.call("hubbub/audit")}

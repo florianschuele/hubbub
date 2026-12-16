@@ -52,7 +52,14 @@ def test_signature_round_trip() -> None:
     assert not verify(key, message, "!!")
 
 
-@pytest.mark.parametrize("bad", ["", "AAAA", "x" * 300, b64(b"\x30\x00")])
+# a P-256 key whose curve OID was changed to one nobody supports (review F15)
+UNKNOWN_CURVE = (
+    "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQkDQgAENilTm7_eoll3w4oxpkb6UgZEVGKTdDSBSe64QAFVM-F4PMBvCisRnhAQ"
+    "vlB6Aq14vdSCIaDC6KKkba_UShM_Gw"
+)
+
+
+@pytest.mark.parametrize("bad", ["", "AAAA", "x" * 300, b64(b"\x30\x00"), UNKNOWN_CURVE])
 def test_bad_keys_rejected(bad: str) -> None:
     with pytest.raises(ValueError):
         load_public_key(bad)
@@ -121,11 +128,24 @@ def test_lockout() -> None:
     assert not lockout.locked("ip")
 
 
+def test_lockouts_are_forgotten_when_many() -> None:
+    """Review F15: expired lockouts of addresses that never come back are pruned."""
+    clock = Clock()
+    lockout = Lockout(max_failures=1, period=10, duration=60, clock=clock)
+    for n in range(10_001):
+        lockout.fail(f"a{n}")
+    clock.t += 61
+    lockout.fail("new")
+    assert len(lockout._locked_until) == 1
+
+
 @pytest.mark.parametrize(
     ("value", "expected"),
     [
         ("https://Home.Example.org/", "https://home.example.org"),
         ("https://home.example.org:8443", "https://home.example.org:8443"),
+        ("https://home.example.org:443/", "https://home.example.org"),  # as browsers sign it
+        ("http://localhost:80", "http://localhost"),
         ("http://127.0.0.1:8123", "http://127.0.0.1:8123"),
     ],
 )

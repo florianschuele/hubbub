@@ -110,11 +110,16 @@ async def test_wall_flow_child_redeems_reward(hass: HomeAssistant, setup_hubbub,
 
 async def test_pin_guessing_locks_member(hass: HomeAssistant, setup_hubbub, ws) -> None:
     member = anna(setup_hubbub)
+    locked = async_capture_events(hass, "hubbub_pin_locked")
     await ws.call("hubbub/member/set_pin", member_id=member, pin="1357")
     for _ in range(MAX_FAILURES):
         assert await ws.error("hubbub/wall/unlock", member_id=member, pin="0000") == "wrong_pin"
     error = await ws.error("hubbub/wall/unlock", member_id=member, pin="1357")
     assert error.startswith("retry_after:")
+    # a parent can be told (review decision 5)
+    await hass.async_block_till_done()
+    assert [e.data["member_id"] for e in locked] == [member]
+    assert locked[0].data["seconds"] > 0
     # the PIN hash never reaches clients
     result = await ws.call("hubbub/sync", cursor=None)
     [record] = [c["record"] for c in result["changes"] if c["collection"] == "members"]
@@ -417,3 +422,25 @@ async def test_assist_and_automations_tick_off_as_the_list_owner(
         context=Context(user_id=hass_admin_user.id),
     )
     assert household.balance(ben) == 10
+
+
+async def test_a_childs_login_is_not_a_wall_tablet(
+    hass: HomeAssistant,
+    setup_hubbub,
+    ws,
+    hass_ws_client,
+    hass_read_only_user,
+    hass_read_only_access_token,
+) -> None:
+    """Review F15: from their own login, a child cannot act as a sibling without a PIN."""
+    ben = await add_member(ws, "Ben", "child")
+    mia = await add_member(ws, "Mia", "child")
+    await apply(ws, put("members", ben, ha_user_id=hass_read_only_user.id))
+    child = Admin(await hass_ws_client(hass, hass_read_only_access_token))
+    assert await child.error("hubbub/wall/unlock", member_id=mia) == "not_your_member"
+    assert (await child.call("hubbub/wall/unlock", member_id=ben))["member_id"] == ben
+    # with a PIN, knowing it is what counts
+    await ws.call("hubbub/member/set_pin", member_id=mia, pin="2468")
+    assert (await child.call("hubbub/wall/unlock", member_id=mia, pin="2468"))["member_id"] == mia
+    # a wall tablet's own login (not linked to anyone) still picks anyone
+    assert (await ws.call("hubbub/wall/unlock", member_id=ben))["member_id"] == ben

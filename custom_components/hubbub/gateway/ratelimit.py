@@ -91,6 +91,8 @@ class Lockout:
         recent.append(now)
         if len(recent) >= self._max:
             self._failures.pop(key, None)
+            if len(self._locked_until) > 10_000:
+                self._locked_until = {k: t for k, t in self._locked_until.items() if t > now}
             self._locked_until[key] = now + self._duration
             return True
         self._failures[key] = recent

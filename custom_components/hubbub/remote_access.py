@@ -124,7 +124,10 @@ async def _redirect_to_app(request: web.Request) -> web.StreamResponse:
 async def _serve_app_file(hass: HomeAssistant, path: str) -> web.StreamResponse:
     """Serve one file of the app build, never anything outside it."""
     root = APP_DIR.resolve()
-    target = (root / (path or "index.html")).resolve()
+    try:
+        target = (root / (path or "index.html")).resolve()
+    except ValueError, OSError:  # a NUL byte, an over-long name
+        return web.Response(status=404, text="404: Not Found")
     if not target.is_relative_to(root):
         return web.Response(status=404, text="404: Not Found")
     is_file = await hass.async_add_executor_job(target.is_file)
@@ -169,11 +172,14 @@ async def async_setup_remote_access(
     @callback
     def on_household_change(changes: list[Change]) -> None:
         for change in changes:
-            if (
-                change.collection == "members"
-                and household.get("members", change.record_id) is None
-            ):
+            if change.collection != "members":
+                continue
+            member = household.get("members", change.record_id)
+            if member is None:
                 state.revoke_member_devices(change.record_id)
+            elif member.get("kind") != "adult":
+                # phones are for adults; a member who is no longer one loses theirs
+                state.revoke_member_devices(change.record_id, reason="not_adult")
 
     remote._unsubscribers.append(state.subscribe(on_state_change))
     remote._unsubscribers.append(

@@ -104,6 +104,10 @@ Assistant, so a bug in it is a bug in Home Assistant.
 - The wall tablet acts as the member who was selected (`Role.DISPLAY`), not as
   the HA user logged in there. Selecting returns a random session token that
   is bound to that HA user and expires after two minutes without activity.
+  An HA login linked to a child is not a wall tablet: there the child can
+  select only themselves, or a member whose PIN they enter. Logins linked to
+  no member (the tablet's own) can select anyone, so link every family
+  member's own login to their member.
 - Member PINs are 4–8 digits, stored as PBKDF2-SHA256 hashes and never sent
   to clients (`has_pin` is). Five wrong PINs lock the member for a minute,
   doubling with every further failure up to an hour. An attempt counts before
@@ -112,7 +116,13 @@ Assistant, so a bug in it is a bug in Home Assistant.
   PIN locked by guessing wrong on purpose (the parent can still approve on
   their phone or in the panel). A 4-digit PIN keeps a
   child from approving their own rewards; it does not protect against an
-  attacker with Home Assistant access.
+  attacker with Home Assistant access. Each lock fires `hubbub_pin_locked`
+  (member, name, seconds), so an automation can tell a parent that someone
+  is guessing. The counters live in memory and a correct PIN resets them,
+  so after each unlock by the parent about ten more guesses fit into the
+  first hour.
+- Phones belong to adults: a member changed to a child loses their phones
+  (revoked), and a phone whose member is not an adult is refused.
 
 ## Home Assistant actions and entities
 
@@ -178,9 +188,13 @@ See [central-app.md](central-app.md).
 
 - A vulnerability in a gateway handler is a vulnerability in Home Assistant.
   Defense: tiny surface, isolation, tests, review before 1.0.
-- A CORS preflight from the central app origin is answered while remote access
-  is on, which tells a scanner that sends exactly that `Origin` that something
-  answers. It reveals nothing else.
+- The uniform 404 keeps generic scanners from finding Hubbub and tells nobody
+  which devices exist, whether a signature was nearly right, or whether a
+  pairing window is open. Someone probing for Hubbub specifically can still
+  tell that something answers: a CORS preflight from the central app origin
+  is answered while remote access is on, Home Assistant's own request filter
+  answers 400 to some suspicious query strings before Hubbub sees them, and
+  Home Assistant's 404 may look different from the proxy's.
 - Users of the central app trust its maintainers and hosting. A
   compromised central app could act as every phone that uses it: read and
   change the planner as that phone's member, and approve. It could not reach

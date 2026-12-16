@@ -29,6 +29,7 @@ from .domain import (
 )
 from .domain.pin import hash_pin, valid_pin, verify_pin
 from .domain.schema import FEATURES
+from .events import EVENT_PIN_LOCKED
 from .gateway.signature import b64url_encode
 from .gateway.state import CENTRAL_APP_ORIGIN
 
@@ -397,14 +398,31 @@ async def ws_wall_unlock(
         connection.send_error(msg["id"], "locked", f"retry_after:{int(retry) + 1}")
         return
     pin_hash = member.get("pin_hash")
+    caller = principal_for_user(household, connection.user)
+    if (
+        not pin_hash
+        and caller.role is Role.MEMBER
+        and caller.member_id not in (None, member_id)
+        and not is_adult(household, caller)
+    ):
+        # A child's own login (on their own device) is not a wall tablet: it
+        # may not act as a sibling who has no PIN.
+        connection.send_error(msg["id"], "unauthorized", "not_your_member")
+        return
     if pin_hash:
         pin = msg.get("pin")
         if pin is None:
             connection.send_error(msg["id"], "pin_required", "pin_required")
             return
         # Counted before the (slow) check, so guesses sent at once all count.
-        wall.guard.failed(member_id)
+        locked_for = wall.guard.failed(member_id)
         if not await hass.async_add_executor_job(verify_pin, pin, pin_hash):
+            if locked_for:
+                # someone is guessing: let automations tell a parent
+                hass.bus.async_fire(
+                    EVENT_PIN_LOCKED,
+                    {"member_id": member_id, "name": member["name"], "seconds": int(locked_for)},
+                )
             connection.send_error(msg["id"], "wrong_pin", "wrong_pin")
             return
         wall.guard.succeeded(member_id)

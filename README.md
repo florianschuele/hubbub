@@ -71,7 +71,7 @@ Assistant itself.
   `sensor.hubbub_<member>_points` and `sensor.hubbub_<member>_open_tasks`,
   events (`hubbub_task_completed`, `hubbub_task_overdue`,
   `hubbub_points_changed`, `hubbub_reward_requested`, `hubbub_reward_approved`,
-  `hubbub_event_reminder`) and actions (`hubbub.add_task`,
+  `hubbub_event_reminder`, `hubbub_pin_locked`) and actions (`hubbub.add_task`,
   `hubbub.complete_task`, `hubbub.adjust_points`, `hubbub.plan_meal`,
   `hubbub.add_ingredients_to_list`, `hubbub.notify`, `hubbub.send_digest`) for
   automations; a to-do list per member with their

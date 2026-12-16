@@ -5,6 +5,9 @@
 * ``hubbub_points_changed``: a member's points changed
 * ``hubbub_reward_requested``: a child asked for a reward
 * ``hubbub_reward_approved``: a reward was granted
+* ``hubbub_pin_locked``: wrong PINs on the wall tablet locked a member
+  (``member_id``, ``name``, ``seconds``); fired by websocket_api
+* ``hubbub_device_paired``, ``hubbub_auth_lockout``: from the gateway
 """
 
 from __future__ import annotations
@@ -20,6 +23,7 @@ EVENT_TASK_COMPLETED = "hubbub_task_completed"
 EVENT_POINTS_CHANGED = "hubbub_points_changed"
 EVENT_REWARD_REQUESTED = "hubbub_reward_requested"
 EVENT_REWARD_APPROVED = "hubbub_reward_approved"
+EVENT_PIN_LOCKED = "hubbub_pin_locked"
 
 
 @callback

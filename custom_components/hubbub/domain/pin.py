@@ -61,13 +61,15 @@ class PinGuard:
         """Seconds until the member may try again (0 if not locked)."""
         return max(0.0, self._locked_until.get(member_id, 0.0) - self._clock())
 
-    def failed(self, member_id: str) -> None:
-        """Record a wrong PIN."""
+    def failed(self, member_id: str) -> float:
+        """Record a wrong PIN; return how long the member is now locked (0: not)."""
         count = self._failures.get(member_id, 0) + 1
         self._failures[member_id] = count
-        if count >= MAX_FAILURES:
-            lock = min(MAX_LOCK_SECONDS, LOCK_SECONDS * 2 ** (count - MAX_FAILURES))
-            self._locked_until[member_id] = self._clock() + lock
+        if count < MAX_FAILURES:
+            return 0.0
+        lock = min(MAX_LOCK_SECONDS, LOCK_SECONDS * 2 ** (count - MAX_FAILURES))
+        self._locked_until[member_id] = self._clock() + lock
+        return float(lock)
 
     def succeeded(self, member_id: str) -> None:
         """Forget earlier failures."""

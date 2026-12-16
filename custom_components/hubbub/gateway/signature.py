@@ -15,7 +15,7 @@ import base64
 import hashlib
 import hmac
 
-from cryptography.exceptions import InvalidSignature
+from cryptography.exceptions import InvalidSignature, UnsupportedAlgorithm
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.asymmetric.utils import encode_dss_signature
@@ -46,7 +46,7 @@ def load_public_key(spki_b64: str) -> ec.EllipticCurvePublicKey:
         raise ValueError("invalid_key")
     try:
         key = load_der_public_key(b64url_decode(spki_b64))
-    except (ValueError, TypeError) as err:
+    except (ValueError, TypeError, UnsupportedAlgorithm) as err:
         raise ValueError("invalid_key") from err
     if not isinstance(key, ec.EllipticCurvePublicKey) or not isinstance(key.curve, ec.SECP256R1):
         raise ValueError("invalid_key")

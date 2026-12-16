@@ -2,7 +2,10 @@
 
 Everything that is not a valid, signed request from a known device (or a
 pairing request during an open window) gets the same bare 404 that any
-unknown path gets, so a scanner cannot tell that Hubbub is installed.
+unknown path gets. Generic scanners see nothing; someone probing for Hubbub
+specifically can tell that something answers (docs/security-model.md), but
+not which devices exist, whether a signature was nearly right, or whether a
+pairing window is open.
 """
 
 from __future__ import annotations
@@ -131,7 +134,7 @@ class Gateway:
     # --------------------------------------------------------------- handlers
 
     async def _handle_preflight(self, request: web.Request) -> web.StreamResponse:
-        self._check_enabled()
+        self._check_enabled(request)
         origin = request.headers.get("Origin")
         if origin is None or origin not in self.state.settings.allowed_origins():
             raise NotFound
@@ -152,7 +155,7 @@ class Gateway:
         )
 
     async def _handle_pair(self, request: web.Request) -> web.StreamResponse:
-        self._check_enabled()
+        self._check_enabled(request)
         origin = self._check_origin(request)
         ip = self._check_ip(request)
         if self.pairing.current() is None or not self._pair_per_ip.allow(ip):
@@ -229,7 +232,7 @@ class Gateway:
         device, body = await self._authenticate(request, {DEVICE_ACTIVE})
         try:
             payload = json.loads(body)
-        except ValueError:
+        except ValueError, RecursionError:  # RecursionError: nested too deeply
             return self._json(request, {"error": "invalid_json"}, status=400)
         # Fields a newer app may send are ignored, so apps and servers can be
         # updated independently (the central app serves every version).
@@ -343,9 +346,11 @@ class Gateway:
 
     # ------------------------------------------------------------- the checks
 
-    def _check_enabled(self) -> None:
+    def _check_enabled(self, request: web.Request) -> None:
         if not self.state.settings.enabled or not self.state.settings.public_host:
             raise NotFound
+        if request.query_string:
+            raise NotFound  # not signed, and nothing reads one
 
     def _check_ip(self, request: web.Request) -> str:
         ip = client_key(request.remote)
@@ -388,7 +393,7 @@ class Gateway:
 
     async def _authenticate(self, request: web.Request, statuses: set[str]) -> tuple[Device, bytes]:
         """Verify the request signature; return the device and body, or raise NotFound."""
-        self._check_enabled()
+        self._check_enabled(request)
         self._check_origin(request)
         headers = request.headers
         device_id = headers.get(H_DEVICE, "")
@@ -456,6 +461,8 @@ class Gateway:
             self._failure(request, ip, device.id, "auth_failed")
             raise NotFound
         seen[nonce] = now_ms + NONCE_TTL_MS
+        if not self.facade.is_adult_member(device.member_id):
+            raise NotFound  # revoked as soon as that changed; this is the second line
         self.state.seen(device, ip)
         self.state.accepted(device, int(timestamp))
         return device, body
@@ -528,7 +535,7 @@ async def _read_body(request: web.Request) -> bytes:
 def _json_object(body: bytes) -> dict[str, Any]:
     try:
         payload = json.loads(body)
-    except ValueError:
+    except ValueError, RecursionError:  # RecursionError: nested too deeply
         raise NotFound from None
     if not isinstance(payload, dict):
         raise NotFound

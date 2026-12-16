@@ -54,7 +54,9 @@ def normalize_public_url(value: str) -> str:
     host = parts.hostname.lower()
     if ":" in host:
         host = f"[{host}]"
-    port = f":{parts.port}" if parts.port else ""
+    # the default port is left out, as browsers do: requests are signed for the host
+    default = 443 if parts.scheme == "https" else 80
+    port = f":{parts.port}" if parts.port and parts.port != default else ""
     return f"{parts.scheme}://{host}{port}"
 
 
@@ -396,11 +398,11 @@ class GatewayState:
             self.revoke_device(device_id, reason="deactivated")
         return stale
 
-    def revoke_member_devices(self, member_id: str) -> None:
-        """Revoke all devices of a member (member deleted)."""
+    def revoke_member_devices(self, member_id: str, reason: str = "revoked") -> None:
+        """Revoke all devices of a member (deleted, or no longer an adult)."""
         for device in list(self.devices.values()):
             if device.member_id == member_id and device.status != DEVICE_REVOKED:
-                self.revoke_device(device.id, reason="revoked")
+                self.revoke_device(device.id, reason=reason)
 
     # ------------------------------------------------------------------ audit
 
