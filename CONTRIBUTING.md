@@ -13,6 +13,12 @@ Thanks for helping! A few ground rules:
 
 ## Releasing
 
+Signing tags with an SSH key, once per computer: `git config gpg.format ssh`,
+`git config user.signingkey ~/.ssh/id_ed25519.pub`, and add the same key on
+GitHub under *Settings → SSH and GPG keys* as a **signing** key. Release tags
+cannot be moved or deleted afterwards (ruleset "release tags"); a botched
+release gets the next version number.
+
 1. Set the version in `custom_components/hubbub/manifest.json`,
    `pyproject.toml`, `frontend/package.json` (and `npm install` for the lock
    file) and `esphome/packages/hubbub-display.yaml`.
@@ -23,7 +29,9 @@ Thanks for helping! A few ground rules:
    (`tests/fixtures/upgrade/<version>.json`, see the docstring of
    `tests/integration/upgrade_fixture.py`), so every later version is tested
    against what this one saved.
-5. Push a signed tag `v<version>`; the release workflow builds the frontend,
+5. Push a signed tag `v<version>` on a commit in `main`
+   (`git tag -s v1.2.3 -m "Hubbub 1.2.3" && git push origin v1.2.3`); the
+   release workflow refuses tags GitHub cannot verify. It builds the frontend,
    checks the version against the tag and attaches `hubbub.zip` and
    `SHA256SUMS`. Then it waits for approval to upload the phone app to the
    central host ([docs/central-app.md](docs/central-app.md#deployment)).

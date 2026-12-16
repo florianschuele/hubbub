@@ -26,6 +26,29 @@ jobs:
       id-token: write # build provenance
       attestations: write
     steps:
+      - name: Check the tag
+        # signed with a key GitHub knows for the tagger, on a commit in main
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ref=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$GITHUB_REF_NAME")
+          if [ "$(jq -r .object.type <<<"$ref")" != tag ]; then
+            echo "::error::$GITHUB_REF_NAME is not a signed tag (git tag -s)"
+            exit 1
+          fi
+          tag=$(gh api "repos/$GITHUB_REPOSITORY/git/tags/$(jq -r .object.sha <<<"$ref")")
+          jq '{tagger, object: .object.sha, verification: (.verification | {verified, reason})}' <<<"$tag"
+          if [ "$(jq -r .verification.verified <<<"$tag")" != true ]; then
+            echo "::error::GitHub cannot verify the signature of $GITHUB_REF_NAME ($(jq -r .verification.reason <<<"$tag"))"
+            exit 1
+          fi
+          test "$(jq -r .object.sha <<<"$tag")" = "$GITHUB_SHA"
+          status=$(gh api "repos/$GITHUB_REPOSITORY/compare/$GITHUB_SHA...main" --jq .status)
+          if [ "$status" != identical ] && [ "$status" != ahead ]; then
+            echo "::error::$GITHUB_REF_NAME is not on main ($status)"
+            exit 1
+          fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
