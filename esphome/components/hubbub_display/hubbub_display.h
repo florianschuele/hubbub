@@ -214,8 +214,11 @@ class HubbubDisplay : public Component {
   // the sheet for adding to a shopping list
   bool add_open_{false}, typing_{false};
   std::string add_list_id_;
-  std::map<std::string, uint32_t> added_;  // tapped pictures (name -> when), waiting for Home Assistant
+  // tapped pictures (list id, newline, name -> when), waiting for Home Assistant
+  std::map<std::string, uint32_t> added_;
   uint32_t toast_at_{0};
+  bool toast_shown_{false};
+  int last_tab_{0};
   int kb_mode_{0};
   size_t kb_buffer_{0};
   std::vector<const char *> kb_map_[2];  // the keyboard reads the one in use, the next is built in the other

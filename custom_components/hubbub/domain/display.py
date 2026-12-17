@@ -458,16 +458,16 @@ def add_item_op(
     if not name or len(name) > MAX_ITEM_NAME:
         raise RequestError("invalid:name")
     items = [i for i in household.records("shopping_items") if i["list_id"] == list_id]
-    for item in items:
-        if item["name"].casefold() != name.casefold():
-            continue
-        if not item["checked"]:
-            raise RequestError("already_there")
+    # the same name, however it was typed elsewhere ("Milk ", "milk")
+    same = [i for i in items if " ".join(i["name"].split()).casefold() == name.casefold()]
+    if any(not item["checked"] for item in same):
+        raise RequestError("already_there")
+    if same:
         return {
             "id": op_id,
             "type": "put",
             "collection": "shopping_items",
-            "record_id": item["id"],
+            "record_id": same[0]["id"],
             "fields": {"checked": False},
         }
     position = max((i["position"] or 0 for i in items), default=0) + 1

@@ -170,10 +170,19 @@ void HubbubDisplay::loop() {
     this->parse_(json);
   }
   this->expire_taps_();
-  if (this->toast_at_ != 0 && millis() - this->toast_at_ >= FEEDBACK_MS) {
-    this->toast_at_ = 0;
+  if (this->toast_shown_ && millis() - this->toast_at_ >= FEEDBACK_MS) {
+    this->toast_shown_ = false;
     lv_obj_set_hidden(this->add_toast_, true);
   }
+  // No week from an older Hubbub: its button is hidden, but a swipe still gets to its
+  // empty page. Carry on to the tab beyond it.
+  int active = static_cast<int>(lv_tabview_get_tab_active(this->tabview_));
+  if (active == TAB_WEEK && !this->has_week_) {
+    active = this->last_tab_ == TAB_TODAY ? TAB_TASKS : TAB_TODAY;
+    // at once: an animation here would run into the tab view's own snapping
+    lv_tabview_set_active(this->tabview_, active, LV_ANIM_OFF);
+  }
+  this->last_tab_ = active;
   if (this->add_open_ && this->lvgl_ != nullptr &&
       lv_display_get_inactive_time(this->lvgl_->get_disp()) > this->reset_after_)
     this->open_add_(false);
@@ -457,7 +466,7 @@ void HubbubDisplay::tapped(Row *row) {
       if (this->on_list_(quick))
         return;
       ESP_LOGI(TAG, "Add: %s", quick.name.c_str());
-      this->added_[quick.name] = millis();
+      this->added_[this->add_list_id_ + '\n' + quick.name] = millis();
       for (auto *trigger : this->on_add_item_)
         trigger->trigger(this->add_list_id_, quick.name);
       // Mark it right here: the picture stays where it is, nothing jumps.
@@ -1100,7 +1109,7 @@ uint32_t HubbubDisplay::icon_color_(const std::string &icon) const {
 }
 
 bool HubbubDisplay::on_list_(const Quick &quick) const {
-  if (this->added_.count(quick.name))
+  if (this->added_.count(this->add_list_id_ + '\n' + quick.name))
     return true;
   for (const auto &list : this->lists_) {
     if (list.id != this->add_list_id_)
@@ -1331,13 +1340,14 @@ void HubbubDisplay::submit_() {
 void HubbubDisplay::toast_(const std::string &text) {
   lv_label_set_text(this->add_toast_, (text + " · " + this->label_text_("on_list")).c_str());
   lv_obj_set_hidden(this->add_toast_, false);
-  this->toast_at_ = millis() | 1;  // never 0, which means "no toast"
+  this->toast_at_ = millis();
+  this->toast_shown_ = true;
 }
 
 void HubbubDisplay::open_add_(bool open) {
   this->add_open_ = open;
   lv_obj_set_hidden(this->sheet_, !open);
-  this->toast_at_ = 0;
+  this->toast_shown_ = false;
   lv_obj_set_hidden(this->add_toast_, true);
   lv_textarea_set_text(this->input_, "");
   if (open) {

@@ -290,12 +290,26 @@ def test_add_shopping_item() -> None:
     assert hh.get("shopping_items", bread)["checked"] is False
     assert len(hh.records("shopping_items")) == 2
 
+    # bought once and on the list again (the app allows that): the open one counts,
+    # however the app spelled it, and the bought one stays bought
+    old, new = new_ulid(), new_ulid()
+    hh.apply(
+        [
+            put("shopping_items", old, list_id=groceries, name="Rice", checked=True),
+            put("shopping_items", new, list_id=groceries, name="rice ", position=9),
+        ],
+        ADMIN,
+    )
+    with pytest.raises(RequestError, match="already_there"):
+        add_item("Rice")
+    assert hh.get("shopping_items", old)["checked"] is True
+
     for name in ("", "   ", "x" * 61):
         with pytest.raises(RequestError, match="invalid:name"):
             add_item(name)
     # a list that does not exist is refused by the household itself
     assert add_item("Milk", new_ulid())["status"] == "rejected"
-    assert len(hh.records("shopping_items")) == 2
+    assert len(hh.records("shopping_items")) == 4  # bread, bananas and the rice twice
 
 
 def test_pictures() -> None:
