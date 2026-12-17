@@ -1,16 +1,21 @@
 # ESP32 display
 
 A small touch screen for the kitchen or the children's room: the family's day,
-everyone's tasks to check off, and the shopping list. It runs
-[ESPHome](https://esphome.io) and talks to Home Assistant like any other
-ESPHome device. It is a display with check-off, not a full planner: planning
-happens in the app.
+everyone's tasks to check off, and the shopping list to tick off and add to.
+It runs [ESPHome](https://esphome.io) and talks to Home Assistant like any
+other ESPHome device. It is made for a quick tap in passing, children
+included; planning happens in the app.
 
 | Today | Tasks | Shopping |
 |---|---|---|
-| Today's events, birthdays, meals and pinned notes, and every member with points and open tasks | "Who are you?", then that member's tasks; tap to check one off | Everything left to buy, list by list; tap to tick it off |
+| Today's events, birthdays, meals and pinned notes, and every member with points and open tasks | "Who are you?", then that member's tasks; tap to check one off | Everything left to buy, list by list; tap to tick it off, **+** to add |
 
 - Texts, dates and times follow Home Assistant's language (English and German).
+- **+** on the shopping tab opens pictures of things a family buys often:
+  children who cannot read yet tap the banana. The keyboard button next to
+  them is for everything else. Something that is already on the list is
+  marked and not added twice; something that was bought comes back. With
+  several lists, the list is chosen at the top. Needs Hubbub 1.2 or newer.
 - A child's chore that needs approval goes to the parents; their phones get
   the request ([notifications.md](notifications.md)). The display cannot
   approve anything, so no PIN is needed on it.
@@ -68,6 +73,7 @@ Set these in the `substitutions:` of your device file:
 | `hubbub_accent` | `"#3f88c5"` | the accent color |
 | `hubbub_font` | `Roboto` | any Google font |
 | `hubbub_font_small` / `_body` / `_large` | `"18"` / `"22"` / `"28"` | text sizes |
+| `hubbub_font_icons` | `"44"` | size of the pictures of things to buy |
 | `hubbub_reset_after` | `2min` | when the display forgets who was using it |
 | `screen_off_after` | `5min` | when the screen switches off (in the examples) |
 
@@ -100,13 +106,18 @@ The mouse is the finger.
   members, events, meals, pinboard notes, open tasks with whom they are open
   for, and the shopping lists. ESPHome devices can read any entity without extra permission.
 - A tap is sent as an `esphome.hubbub` event (`action: complete` with `task`,
-  `member` and `due`, or `action: check` with `item`). Home Assistant forwards
-  these from every ESPHome device and adds the device's ID.
+  `member` and `due`, `action: check` with `item`, or `action: add_item` with
+  `list` and `name`). Home Assistant forwards these from every ESPHome device
+  and adds the device's ID.
 - Hubbub accepts them only from enabled devices of the ESPHome integration
   (devices an admin added), at most 30 a minute per device, and applies them as
-  a display: it may check off a task for a member it is open for and tick off
-  shopping items, nothing else. It cannot approve, change plans or delete
-  anything, and it never counts as a parent.
+  a display: it may check off a task for a member it is open for, tick off
+  shopping items and put new items on a shopping list (a name of up to 60
+  characters), nothing else. It cannot approve, change plans, change or
+  delete anything, and it never counts as a parent.
+- The pictures are emoji drawn from a font on the display (Noto Emoji), in
+  one color each. Hubbub sends which ones to offer and their names; the
+  display can only draw those its font holds, which is why the list is fixed.
 - What `sensor.hubbub_today` contains is visible to everyone with access to
   Home Assistant, as any entity is. It holds today's overview only.
 

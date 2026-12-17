@@ -7,9 +7,15 @@ and labels come in the household's language, members are referred to by
 their index in ``m``.
 
 The display has no PIN entry, so it acts as ``Role.SCREEN``: it may check off
-tasks for the member whose tasks are shown and tick off shopping items, but
-it never counts as an adult (a child's chore that needs approval stays
-pending until a parent approves it).
+tasks for the member whose tasks are shown, tick off shopping items and put
+new items on a shopping list, but it never counts as an adult (a child's
+chore that needs approval stays pending until a parent approves it).
+
+Adding is made for children: ``add.q`` is a set of things a family buys
+often, each with a picture, so a child who cannot read yet taps the banana.
+The pictures are emoji; a display can only draw the ones in its icon font, so
+``QUICK_ITEMS`` and the glyph list in ``esphome/packages/hubbub-display.yaml``
+must hold the same emoji (a test compares them).
 """
 
 from __future__ import annotations
@@ -20,7 +26,7 @@ import json
 from typing import Any
 
 from . import agenda, meals
-from .household import Household
+from .household import Household, RequestError
 from .notifications import external_today
 from .rules import responsible
 
@@ -29,6 +35,7 @@ MAX_EVENTS = 8
 MAX_TASKS = 40
 MAX_ITEMS = 40
 MAX_NOTES = 4
+MAX_ITEM_NAME = 60
 # The same colors the app gives new members.
 PALETTE = ("#3f88c5", "#e94f37", "#44af69", "#f6ae2d", "#8e5ea2", "#2ec4b6", "#ff6f91")
 
@@ -53,6 +60,9 @@ LABELS: dict[str, dict[str, str]] = {
         "lunch": "Lunch",
         "dinner": "Dinner",
         "snack": "Snack",
+        "add": "Add",
+        "type_it": "Something else",
+        "on_list": "On the list!",
     },
     "de": {
         "today": "Heute",
@@ -74,8 +84,58 @@ LABELS: dict[str, dict[str, str]] = {
         "lunch": "Mittag",
         "dinner": "Abend",
         "snack": "Snack",
+        "add": "Hinzufügen",
+        "type_it": "Etwas anderes",
+        "on_list": "Steht drauf!",
     },
 }
+# Things to tap instead of typing: (emoji, English, German, color), in the order
+# shown. The emoji is drawn in one color, so each gets one a child would expect.
+QUICK_ITEMS: tuple[tuple[str, str, str, str], ...] = (
+    ("🥛", "Milk", "Milch", "#8ecae6"),
+    ("🍞", "Bread", "Brot", "#d9a05b"),
+    ("🧈", "Butter", "Butter", "#f6d55c"),
+    ("🧀", "Cheese", "Käse", "#f6ae2d"),
+    ("🥚", "Eggs", "Eier", "#e9d8a6"),
+    ("🥣", "Yogurt", "Joghurt", "#b8c0ff"),
+    ("🍎", "Apples", "Äpfel", "#e94f37"),
+    ("🍌", "Bananas", "Bananen", "#f6d32d"),
+    ("🍇", "Grapes", "Trauben", "#8e5ea2"),
+    ("🍓", "Strawberries", "Erdbeeren", "#e63946"),
+    ("🍊", "Oranges", "Orangen", "#f79d2a"),
+    ("🍋", "Lemons", "Zitronen", "#f6e05e"),
+    ("🥕", "Carrots", "Karotten", "#f08a24"),
+    ("🥒", "Cucumber", "Gurke", "#44af69"),
+    ("🍅", "Tomatoes", "Tomaten", "#e94f37"),
+    ("🫑", "Peppers", "Paprika", "#44af69"),
+    ("🥬", "Lettuce", "Salat", "#7cc36e"),
+    ("🥔", "Potatoes", "Kartoffeln", "#c9a66b"),
+    ("🧅", "Onions", "Zwiebeln", "#c98bb9"),
+    ("🍝", "Pasta", "Nudeln", "#f2c14e"),
+    ("🍚", "Rice", "Reis", "#d8dee9"),
+    ("🥫", "Canned tomatoes", "Dosentomaten", "#e76f51"),
+    ("🍗", "Chicken", "Hähnchen", "#d9a05b"),
+    ("🌭", "Sausages", "Würstchen", "#e07a5f"),
+    ("🐟", "Fish", "Fisch", "#4fa3d1"),
+    ("🍕", "Pizza", "Pizza", "#f4a259"),
+    ("🥨", "Pretzels", "Brezeln", "#b5793f"),
+    ("🥜", "Nuts", "Nüsse", "#c9a66b"),
+    ("🍯", "Honey", "Honig", "#f6ae2d"),
+    ("🧂", "Salt", "Salz", "#cfd8dc"),
+    ("🍫", "Chocolate", "Schokolade", "#a0673f"),
+    ("🍪", "Cookies", "Kekse", "#d4a373"),
+    ("🍬", "Sweets", "Süßigkeiten", "#ff6f91"),
+    ("🍦", "Ice cream", "Eis", "#ffc8dd"),
+    ("🧃", "Juice", "Saft", "#f79d2a"),
+    ("💧", "Water", "Wasser", "#4fa3d1"),
+    ("☕", "Coffee", "Kaffee", "#a0673f"),
+    ("🧻", "Toilet paper", "Klopapier", "#cfd8dc"),
+    ("🧼", "Soap", "Seife", "#ff8fab"),
+    ("🧴", "Shampoo", "Shampoo", "#2ec4b6"),
+    ("🪥", "Toothpaste", "Zahnpasta", "#3f88c5"),
+)
+# Any of the names, in either language, finds the picture ("milch" -> 🥛).
+_ICONS = {name.casefold(): emoji for emoji, en, de, _color in QUICK_ITEMS for name in (en, de)}
 _WEEKDAYS = {
     "en": ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"),
     "de": ("Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"),
@@ -155,6 +215,18 @@ def _quantity(item: Mapping[str, Any]) -> str:
     return f"{number} {unit}".strip()
 
 
+def _item(item: Mapping[str, Any]) -> dict[str, Any]:
+    shown = {"id": item["id"], "s": item["name"], "q": _quantity(item)}
+    if picture := icon(item["name"]):
+        shown["e"] = picture
+    return shown
+
+
+def icon(name: str) -> str:
+    """The picture for a shopping item, or "" if there is none for that name."""
+    return _ICONS.get(name.strip().casefold(), "")
+
+
 def overview(household: Household, now: datetime, language: str = "en") -> dict[str, Any]:
     """Today for a display: events, meals, notes, members with points, tasks, shopping."""
     lang = _lang(language)
@@ -223,18 +295,18 @@ def overview(household: Household, now: datetime, language: str = "en") -> dict[
     for item in household.records("shopping_items"):
         if not item["checked"]:
             by_list.setdefault(item["list_id"], []).append(item)
-    for shopping_list in sorted(
+    shopping_lists = sorted(
         household.records("shopping_lists"), key=lambda s: (s["position"] or 0, s["name"])
-    ):
+    )
+    for shopping_list in shopping_lists:
         items = sorted(by_list.get(shopping_list["id"], []), key=lambda i: i["position"] or 0)
         if not items or items_left <= 0:
             continue
         lists.append(
             {
+                "id": shopping_list["id"],
                 "n": shopping_list["name"],
-                "i": [
-                    {"id": i["id"], "s": i["name"], "q": _quantity(i)} for i in items[:items_left]
-                ],
+                "i": [_item(i) for i in items[:items_left]],
             }
         )
         items_left -= len(lists[-1]["i"])
@@ -243,7 +315,7 @@ def overview(household: Household, now: datetime, language: str = "en") -> dict[
         _TURNS[lang].format(name=member["name"], age=age)
         for member, _day, age in agenda.birthdays(members, start, end, tz)
     ]
-    return {
+    data: dict[str, Any] = {
         "v": FORMAT,
         "date": today,
         "day": day_label(day, language),
@@ -274,6 +346,17 @@ def overview(household: Household, now: datetime, language: str = "en") -> dict[
         "t": tasks[:MAX_TASKS],
         "sl": lists,
     }
+    if shopping_lists:
+        # Where a display may add items (every list, also the empty ones) and what
+        # it offers to tap. Without a shopping list there is nowhere to add to.
+        data["add"] = {
+            "l": [{"id": s["id"], "n": s["name"]} for s in shopping_lists],
+            "q": [
+                [emoji, de if lang == "de" else en, color] for emoji, en, de, color in QUICK_ITEMS
+            ],
+            "kb": lang,
+        }
+    return data
 
 
 def encode(data: Mapping[str, Any]) -> str:
@@ -302,4 +385,39 @@ def check_op(item_id: str, op_id: str) -> dict[str, Any]:
         "collection": "shopping_items",
         "record_id": item_id,
         "fields": {"checked": True},
+    }
+
+
+def add_item_op(
+    household: Household, list_id: str, name: str, op_id: str, record_id: str
+) -> dict[str, Any]:
+    """A display putting something on a shopping list.
+
+    Tapping the banana twice must not put bananas on the list twice: an item
+    of that name that is still to buy is left alone (``already_there``), one
+    that was bought is put back instead of added again.
+    """
+    name = " ".join(name.split())
+    if not name or len(name) > MAX_ITEM_NAME:
+        raise RequestError("invalid:name")
+    items = [i for i in household.records("shopping_items") if i["list_id"] == list_id]
+    for item in items:
+        if item["name"].casefold() != name.casefold():
+            continue
+        if not item["checked"]:
+            raise RequestError("already_there")
+        return {
+            "id": op_id,
+            "type": "put",
+            "collection": "shopping_items",
+            "record_id": item["id"],
+            "fields": {"checked": False},
+        }
+    position = max((i["position"] or 0 for i in items), default=0) + 1
+    return {
+        "id": op_id,
+        "type": "put",
+        "collection": "shopping_items",
+        "record_id": record_id,
+        "fields": {"list_id": list_id, "name": name, "checked": False, "position": position},
     }

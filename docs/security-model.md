@@ -184,10 +184,17 @@ Assistant, so a bug in it is a bug in Home Assistant.
   modified firmware can claim to be another display; that gains it nothing,
   because all displays have the same rights.
 - A display acts as `Role.SCREEN`: it may check off a task for a member the
-  task is open for, and tick off shopping items. It never counts as an adult
-  (it has no PIN entry), so a child's chore that needs approval stays pending,
-  and it cannot write tasks, events, members or rewards. At most 30 taps a
-  minute per device are applied.
+  task is open for, tick off shopping items and put new items on a shopping
+  list. It never counts as an adult (it has no PIN entry), so a child's chore
+  that needs approval stays pending, and it cannot write tasks, events,
+  members or rewards. At most 30 taps a minute per device are applied.
+- Adding to a shopping list is open to whoever stands at the display, without
+  a PIN and without saying who they are: that is the point (a child adds
+  bananas). What it can do is narrow: a name of at most 60 characters on an
+  existing list, nothing with that name twice, no quantity, note or category,
+  and no change to or removal of what is there. An item added this way has no
+  author. The worst a display can do is fill a list with up to 30 unwanted
+  items a minute, which anyone can tick off again.
 - `sensor.hubbub_today` holds today's overview (events, meals, pinboard
   notes, members with points, open tasks, shopping lists). Like every entity it is visible to all Home
   Assistant users and devices; it is kept out of the recorder's history.

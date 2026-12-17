@@ -50,11 +50,24 @@ struct Task {
 struct Item {
   std::string id, name, quantity;
   bool ghost{false};
+  std::string icon;  // an emoji, if Hubbub has a picture for this name
 };
 
 struct ShoppingList {
   std::string name;
   std::vector<Item> items;
+  std::string id;
+};
+
+/// Something to put on a shopping list with one tap: a picture and its name.
+struct Quick {
+  std::string icon, name;
+  uint32_t color{0};
+};
+
+/// A shopping list the display may add to.
+struct AddList {
+  std::string id, name;
 };
 
 class HubbubDisplay;
@@ -79,12 +92,14 @@ class HubbubDisplay : public Component {
     this->font_body_ = body;
     this->font_large_ = large;
   }
+  void set_font_icons(font::Font *icons) { this->font_icons_ = icons; }
   void set_dark(bool dark) { this->dark_ = dark; }
   void set_accent(uint32_t accent) { this->accent_ = accent; }
   void set_reset_after(uint32_t ms) { this->reset_after_ = ms; }
 
   void add_on_complete(Trigger<std::string, std::string, std::string> *trigger) { this->on_complete_.push_back(trigger); }
   void add_on_check(Trigger<std::string> *trigger) { this->on_check_.push_back(trigger); }
+  void add_on_add_item(Trigger<std::string, std::string> *trigger) { this->on_add_item_.push_back(trigger); }
 
   void setup() override;
   void loop() override;
@@ -95,6 +110,8 @@ class HubbubDisplay : public Component {
   void select_member(int index);
   /// Called from LVGL when a row is tapped.
   void tapped(Row *row);
+  /// Called from LVGL when a key of the on-screen keyboard is pressed.
+  void key(const char *text);
 
   bool has_data() const { return this->has_data_; }
   size_t task_count() const { return this->tasks_.size(); }
@@ -109,6 +126,19 @@ class HubbubDisplay : public Component {
   void render_shopping_();
   void update_header_();
   void expire_taps_();
+  // adding to a shopping list: pictures to tap, or a keyboard
+  void build_add_();
+  void render_add_();
+  void open_add_(bool open);
+  void set_keyboard_(int mode);
+  void submit_();
+  void toast_(const std::string &text);
+  bool can_add_() const { return !this->add_lists_.empty() && !this->on_add_item_.empty(); }
+  bool on_list_(const Quick &quick) const;
+  uint32_t icon_color_(const std::string &icon) const;
+  const char *symbol_(const char *symbol, const char *fallback) const;
+  lv_obj_t *round_button_(lv_obj_t *parent, const char *text, int kind, int size, uint32_t background, uint32_t color,
+                          std::vector<std::unique_ptr<Row>> &rows);
   lv_obj_t *card_(lv_obj_t *parent);
   lv_obj_t *label_(lv_obj_t *parent, const std::string &text, const lv_font_t *font, uint32_t color);
   lv_obj_t *dot_(lv_obj_t *parent, int size, uint32_t color);
@@ -124,12 +154,14 @@ class HubbubDisplay : public Component {
   time::RealTimeClock *time_{nullptr};
 #endif
   font::Font *font_small_{nullptr}, *font_body_{nullptr}, *font_large_{nullptr};
+  font::Font *font_icons_{nullptr};
   bool dark_{false};
   uint32_t accent_{0x3f88c5};
   uint32_t reset_after_{120000};
 
   std::vector<Trigger<std::string, std::string, std::string> *> on_complete_;
   std::vector<Trigger<std::string> *> on_check_;
+  std::vector<Trigger<std::string, std::string> *> on_add_item_;
 
   // data
   bool has_data_{false};
@@ -146,6 +178,9 @@ class HubbubDisplay : public Component {
   std::vector<Note> notes_;
   std::vector<Task> tasks_;
   std::vector<ShoppingList> lists_;
+  std::vector<AddList> add_lists_;
+  std::vector<Quick> quick_;
+  std::string keyboard_{"en"};
 
   // state on the display
   int selected_{-1};
@@ -161,6 +196,20 @@ class HubbubDisplay : public Component {
   lv_obj_t *today_tab_{nullptr}, *tasks_tab_{nullptr}, *shopping_tab_{nullptr};
   lv_obj_t *picker_{nullptr}, *task_list_{nullptr};
   std::vector<std::unique_ptr<Row>> rows_[3];  // per tab
+
+  // the sheet for adding to a shopping list
+  bool add_open_{false}, typing_{false};
+  std::string add_list_id_;
+  std::map<std::string, uint32_t> added_;  // tapped pictures (name -> when), waiting for Home Assistant
+  uint32_t toast_at_{0};
+  int kb_mode_{0};
+  size_t kb_buffer_{0};
+  std::vector<const char *> kb_map_[2];  // the keyboard reads the one in use, the next is built in the other
+  const char *kb_shift_{"^"}, *kb_back_{"<"}, *kb_ok_{"OK"};
+  lv_obj_t *sheet_{nullptr}, *add_chips_{nullptr}, *add_toast_{nullptr}, *add_mode_{nullptr};
+  lv_obj_t *add_grid_{nullptr}, *add_typing_{nullptr}, *input_{nullptr}, *keys_{nullptr};
+  std::vector<std::unique_ptr<Row>> sheet_rows_;  // its fixed buttons
+  std::vector<std::unique_ptr<Row>> add_rows_;    // lists and pictures, rebuilt with the data
 };
 
 class CompleteTrigger : public Trigger<std::string, std::string, std::string> {
@@ -171,6 +220,11 @@ class CompleteTrigger : public Trigger<std::string, std::string, std::string> {
 class CheckTrigger : public Trigger<std::string> {
  public:
   explicit CheckTrigger(HubbubDisplay *parent) { parent->add_on_check(this); }
+};
+
+class AddItemTrigger : public Trigger<std::string, std::string> {
+ public:
+  explicit AddItemTrigger(HubbubDisplay *parent) { parent->add_on_add_item(this); }
 };
 
 }  // namespace esphome::hubbub_display

@@ -4,6 +4,15 @@ All notable changes are listed here. The project follows semantic versioning.
 
 ## [Unreleased]
 
+### Added
+
+- The ESP32 display can add to the shopping lists: **+** opens pictures of
+  things a family buys often (41 of them, for children who cannot read yet)
+  and an on-screen keyboard for everything else (German or English layout,
+  after Home Assistant's language). Items that have a picture show it in the
+  list too. A display may only add; it cannot change or remove items. Update
+  the display's firmware and Hubbub together.
+
 ## [1.1.0] - 2026-12-17
 
 ### Added

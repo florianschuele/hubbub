@@ -4,8 +4,19 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 import json
+from pathlib import Path
+import re
 
-from custom_components.hubbub.domain import Household, Principal, Role, display, new_ulid
+import pytest
+
+from custom_components.hubbub.domain import (
+    Household,
+    Principal,
+    RequestError,
+    Role,
+    display,
+    new_ulid,
+)
 
 from .test_household import put
 from .test_notifications import ADMIN, add, at, family
@@ -96,11 +107,18 @@ def test_today_for_a_display() -> None:
         "id": dishes, "s": "Dishes", "d": "2026-12-15", "p": 5, "r": 1, "o": 0, "f": [mia]
     }  # fmt: skip
     # lists with something to buy, in their order; items in theirs
+    # (things with a picture to tap carry it)
     assert data["sl"] == [
-        {"n": "Groceries", "i": [{"id": eggs, "s": "Eggs", "q": "1.5"},
-                                 {"id": milk, "s": "Milk", "q": "2 l"}]},
-        {"n": "Drugstore", "i": [{"id": soap, "s": "Soap", "q": ""}]},
+        {"id": groceries, "n": "Groceries",
+         "i": [{"id": eggs, "s": "Eggs", "q": "1.5", "e": "🥚"},
+               {"id": milk, "s": "Milk", "q": "2 l", "e": "🥛"}]},
+        {"id": drugstore, "n": "Drugstore", "i": [{"id": soap, "s": "Soap", "q": "", "e": "🧼"}]},
     ]  # fmt: skip
+    # a display can add to every list, also the empty one
+    assert [entry["n"] for entry in data["add"]["l"]] == ["Hardware", "Groceries", "Drugstore"]
+    assert data["add"]["l"][1]["id"] == groceries
+    assert ["🥛", "Milk", "#8ecae6"] in data["add"]["q"]
+    assert data["add"]["kb"] == "en"
     # birthdays: Tom was born on 14 December
     assert overview(hh, "2026-12-14T09:00")["b"] == ["Tom turns 36"]
     assert data["b"] == []
@@ -181,6 +199,80 @@ def test_check_shopping_item() -> None:
     # an unknown item is not created
     [result] = hh.apply([display.check_op(new_ulid(), new_ulid())], Principal(Role.SCREEN))
     assert result.status == "rejected"
+
+
+def test_add_shopping_item() -> None:
+    hh, _ids = family()
+    assert "add" not in overview(hh)  # no list, nowhere to add to
+    groceries, bread = new_ulid(), new_ulid()
+    hh.apply(
+        [
+            put("shopping_lists", groceries, name="Groceries"),
+            put("shopping_items", bread, list_id=groceries, name="Bread", position=4),
+        ],
+        ADMIN,
+    )
+    screen = Principal(Role.SCREEN)
+
+    def add_item(name: str, list_id: str = groceries) -> dict:
+        op = display.add_item_op(hh, list_id, name, new_ulid(), new_ulid())
+        [result] = hh.apply([op], screen)
+        return {"op": op, "status": result.status, "error": result.error}
+
+    added = add_item("  Bananas ")
+    assert added["status"] == "applied"
+    banana = hh.get("shopping_items", added["op"]["record_id"])
+    # trimmed, at the end of the list, and nobody's in particular
+    assert (banana["name"], banana["position"], banana["checked"]) == ("Bananas", 5, False)
+    assert banana["added_by"] is None
+    assert overview(hh)["sl"][0]["i"][-1] == {
+        "id": banana["id"],
+        "s": "Bananas",
+        "q": "",
+        "e": "🍌",
+    }
+
+    # the same thing again is not added twice, whatever the capitals
+    for name in ("Bananas", "bananas", "Bread"):
+        with pytest.raises(RequestError, match="already_there"):
+            add_item(name)
+    assert len(hh.records("shopping_items")) == 2
+
+    # something that was bought comes back instead of being added again
+    hh.apply([display.check_op(bread, new_ulid())], screen)
+    again = add_item("bread")
+    assert again["op"]["record_id"] == bread
+    assert hh.get("shopping_items", bread)["checked"] is False
+    assert len(hh.records("shopping_items")) == 2
+
+    for name in ("", "   ", "x" * 61):
+        with pytest.raises(RequestError, match="invalid:name"):
+            add_item(name)
+    # a list that does not exist is refused by the household itself
+    assert add_item("Milk", new_ulid())["status"] == "rejected"
+    assert len(hh.records("shopping_items")) == 2
+
+
+def test_pictures() -> None:
+    emoji = [e for e, _en, _de, _color in display.QUICK_ITEMS]
+    assert len(set(emoji)) == len(emoji)
+    assert display.icon(" milch ") == display.icon("Milk") == "🥛"
+    assert display.icon("Äpfel") == "🍎"
+    assert display.icon("Screws") == ""
+    hh, _ids = family()
+    hh.apply([put("shopping_lists", new_ulid(), name="Liste")], ADMIN)
+    german = overview(hh, language="de")["add"]
+    assert ["🍌", "Bananen", "#f6d32d"] in german["q"]
+    assert german["kb"] == "de"
+    assert all(re.fullmatch("#[0-9a-f]{6}", c) for _e, _n, c in german["q"])
+    assert set(display.LABELS["de"]) == set(display.LABELS["en"])
+
+    # the display's icon font must hold every picture Hubbub can send
+    package = (Path(__file__).parents[2] / "esphome/packages/hubbub-display.yaml").read_text()
+    glyphs = package.split("# pictures:start", 1)[1].split("# pictures:end", 1)[0]
+    assert set("".join(re.findall(r'"([^"]+)"', glyphs))) == set(emoji)
+    # one glyph each: no joined or colored variants, which the font could not draw
+    assert all(len(e) == 1 for e in emoji)
 
 
 def test_limits() -> None:

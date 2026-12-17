@@ -1,4 +1,5 @@
-# Hubbub on an ESPHome touch display: today, tasks to check off, shopping.
+# Hubbub on an ESPHome touch display: today, tasks to check off, shopping
+# (tick off and add).
 #
 # Include it in a device configuration that sets up the display and the
 # touchscreen (see ../examples). The interface is drawn with LVGL from
@@ -22,6 +23,7 @@ substitutions:
   hubbub_font_small: "18"
   hubbub_font_body: "22"
   hubbub_font_large: "28"
+  hubbub_font_icons: "44"
   # After this long without a touch, the display forgets who was using it.
   hubbub_reset_after: 2min
 
@@ -74,6 +76,24 @@ font:
     size: ${hubbub_font_large}
     glyphsets: [GF_Latin_Core]
     bpp: 4
+    # Symbols on buttons and on the keyboard: add, close, check, backspace,
+    # keyboard, shift, pictures.
+    extras:
+      - file: gfonts://Material Symbols Rounded
+        glyphs: ["\U0000e145", "\U0000e5cd", "\U0000e5ca", "\U0000e14a", "\U0000e312", "\U0000e5d8", "\U0000e5c3"]
+  # Pictures for things to buy, so children who cannot read yet can add them.
+  # The same emoji as QUICK_ITEMS in custom_components/hubbub/domain/display.py.
+  - file: gfonts://Noto Emoji
+    id: hubbub_font_icons
+    size: ${hubbub_font_icons}
+    bpp: 4
+    glyphs:
+      # pictures:start
+      - "🥛🍞🧈🧀🥚🥣🍎🍌🍇🍓🍊🍋"
+      - "🥕🥒🍅🫑🥬🥔🧅🍝🍚🥫🍗🌭"
+      - "🐟🍕🥨🥜🍯🧂🍫🍪🍬🍦🧃💧"
+      - "☕🧻🧼🧴🪥"
+      # pictures:end
 
 lvgl:
   default_font: hubbub_font_body
@@ -88,6 +108,7 @@ hubbub_display:
   font_small: hubbub_font_small
   font_body: hubbub_font_body
   font_large: hubbub_font_large
+  font_icons: hubbub_font_icons
   dark: ${hubbub_dark}
   accent_color: ${hubbub_accent}
   reset_after: ${hubbub_reset_after}
@@ -105,3 +126,10 @@ hubbub_display:
         data:
           action: check
           item: !lambda return item;
+  on_add_item:
+    - homeassistant.event:
+        event: esphome.hubbub
+        data:
+          action: add_item
+          list: !lambda return list;
+          name: !lambda return name;

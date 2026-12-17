@@ -9,8 +9,9 @@ display needs no extra permission.
 
 Only devices that belong to the ESPHome integration are listened to (an HA
 admin adopted them), and they act as ``Role.SCREEN``: they can check off a
-task for the member it is open for and tick off shopping items, nothing else.
-A child's chore that needs approval stays pending until a parent approves it.
+task for the member it is open for, tick off shopping items and put new items
+on a shopping list, nothing else. A child's chore that needs approval stays
+pending until a parent approves it.
 """
 
 from __future__ import annotations
@@ -118,6 +119,14 @@ class Displays:
                     principal = Principal(Role.SCREEN, member_id)
                 case "check":
                     op = display_format.check_op(_text(data, "item"), new_ulid())
+                    principal = Principal(Role.SCREEN)
+                case "add_item":
+                    name = data.get("name")
+                    if not isinstance(name, str):
+                        raise RequestError("invalid:name")
+                    op = display_format.add_item_op(
+                        self._household, _text(data, "list"), name, new_ulid(), new_ulid()
+                    )
                     principal = Principal(Role.SCREEN)
                 case _:
                     raise RequestError("unknown_action")

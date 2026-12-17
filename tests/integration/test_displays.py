@@ -90,6 +90,43 @@ async def test_display_checks_off_a_chore(hass: HomeAssistant, setup_hubbub, ws)
     assert info.last_error == "already_done"
 
 
+async def test_display_adds_to_the_shopping_list(hass: HomeAssistant, setup_hubbub, ws) -> None:
+    """A child taps the banana: it is on the list, once."""
+    household = setup_hubbub.runtime_data.household
+    displays = setup_hubbub.runtime_data.displays
+    kitchen = make_device(hass, "esphome", "Kitchen display")
+    assert "add" not in shown(hass)
+    groceries = new_ulid()
+    await apply(ws, put("shopping_lists", groceries, name="Groceries"))
+    offer = shown(hass)["add"]
+    assert offer["l"] == [{"id": groceries, "n": "Groceries"}]
+    [emoji, name, _color] = offer["q"][7]
+
+    await tap(hass, kitchen, action="add_item", list=groceries, name=name)
+    [item] = household.records("shopping_items")
+    assert (item["name"], item["checked"], item["list_id"]) == (name, False, groceries)
+    [shopping_list] = shown(hass)["sl"]
+    assert shopping_list["i"] == [{"id": item["id"], "s": name, "q": "", "e": emoji}]
+    assert hass.states.get(TODAY).attributes["shopping_items"] == 1
+
+    await tap(hass, kitchen, action="add_item", list=groceries, name=name.upper())
+    assert displays.seen[kitchen].last_error == "already_there"
+    await tap(hass, kitchen, action="add_item", list=groceries, name="Schrauben 4x40")
+    assert displays.seen[kitchen].last_error is None
+    assert [i["name"] for i in household.records("shopping_items")] == [name, "Schrauben 4x40"]
+
+    for data in (
+        {"list": groceries},
+        {"list": groceries, "name": 5},
+        {"list": groceries, "name": "x" * 61},
+        {"name": "Milk"},
+        {"list": new_ulid(), "name": "Milk"},
+    ):
+        await tap(hass, kitchen, action="add_item", **data)
+        assert displays.seen[kitchen].last_error is not None, data
+    assert len(household.records("shopping_items")) == 2
+
+
 async def test_only_esphome_devices(
     hass: HomeAssistant, setup_hubbub, ws, caplog: pytest.LogCaptureFixture
 ) -> None:

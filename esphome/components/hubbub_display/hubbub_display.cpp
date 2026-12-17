@@ -19,6 +19,11 @@ static const int KIND_TASK = 0;
 static const int KIND_ITEM = 1;
 static const int KIND_PICK = 2;     // a member chip on the tasks tab
 static const int KIND_MEMBER = 3;   // a member on the today tab
+static const int KIND_ADD_OPEN = 4;   // the "+" on the shopping tab
+static const int KIND_ADD_CLOSE = 5;
+static const int KIND_ADD_LIST = 6;   // a list on the add sheet
+static const int KIND_ADD_MODE = 7;   // pictures or keyboard
+static const int KIND_QUICK = 8;      // a picture on the add sheet
 static const uint32_t FEEDBACK_MS = 3000;  // a tapped row shows "done" at least this long
 static const uint32_t PENDING_MS = 10000;  // and waits at most this long for Home Assistant
 static const uint32_t GREEN = 0x44af69;
@@ -28,7 +33,9 @@ static const uint8_t DIRTY_HEADER = 1;
 static const uint8_t DIRTY_TODAY = 2;
 static const uint8_t DIRTY_TASKS = 4;
 static const uint8_t DIRTY_SHOPPING = 8;
-static const uint8_t DIRTY_ALL = 15;
+static const uint8_t DIRTY_ADD = 16;
+static const uint8_t DIRTY_TABS = DIRTY_TODAY | DIRTY_TASKS | DIRTY_SHOPPING;
+static const uint8_t DIRTY_ALL = 31;
 static const int TAB_TODAY = 0;
 static const int TAB_TASKS = 1;
 static const int TAB_SHOPPING = 2;
@@ -46,6 +53,63 @@ static int tab_of(int kind) {
 
 static const uint32_t NOTE_YELLOW = 0xfff3b0;  // the app's default note color
 
+// Symbols from Material Symbols, which the package adds to the large font. A
+// device with its own fonts may lack them, so each has a plain replacement.
+static const char *const SYMBOL_ADD = "\xEE\x85\x85";        // U+E145
+static const char *const SYMBOL_CLOSE = "\xEE\x97\x8D";      // U+E5CD
+static const char *const SYMBOL_CHECK = "\xEE\x97\x8A";      // U+E5CA
+static const char *const SYMBOL_BACKSPACE = "\xEE\x85\x8A";  // U+E14A
+static const char *const SYMBOL_KEYBOARD = "\xEE\x8C\x92";   // U+E312
+static const char *const SYMBOL_SHIFT = "\xEE\x97\x98";      // U+E5D8
+static const char *const SYMBOL_PICTURES = "\xEE\x97\x83";   // U+E5C3
+
+// The keyboard. \x01 is shift, \x02 backspace, \x03 "put it on the list".
+static const int KB_LOWER = 0;
+static const int KB_UPPER = 1;
+static const int KB_NUMBERS = 2;
+static const size_t MAX_ITEM_NAME = 60;
+static const char *const KEYS_DE[] = {"q", "w", "e", "r", "t", "z", "u", "i", "o", "p", "ü", "\n",
+                                      "a", "s", "d", "f", "g", "h", "j", "k", "l", "ö", "ä", "\n",
+                                      "\x01", "y", "x", "c", "v", "b", "n", "m", "ß", "\x02", "\n",
+                                      "123", " ", "\x03", ""};
+static const char *const KEYS_DE_UPPER[] = {"Q", "W", "E", "R", "T", "Z", "U", "I", "O", "P", "Ü", "\n",
+                                            "A", "S", "D", "F", "G", "H", "J", "K", "L", "Ö", "Ä", "\n",
+                                            "\x01", "Y", "X", "C", "V", "B", "N", "M", "ß", "\x02", "\n",
+                                            "123", " ", "\x03", ""};
+static const char *const KEYS_EN[] = {"q", "w", "e", "r", "t", "y", "u", "i", "o", "p", "\n",
+                                      "a", "s", "d", "f", "g", "h", "j", "k", "l", "\n",
+                                      "\x01", "z", "x", "c", "v", "b", "n", "m", "\x02", "\n",
+                                      "123", " ", "\x03", ""};
+static const char *const KEYS_EN_UPPER[] = {"Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P", "\n",
+                                            "A", "S", "D", "F", "G", "H", "J", "K", "L", "\n",
+                                            "\x01", "Z", "X", "C", "V", "B", "N", "M", "\x02", "\n",
+                                            "123", " ", "\x03", ""};
+static const char *const KEYS_NUMBERS[] = {"1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "\n",
+                                           "-", "/", ",", ".", "(", ")", "&", "+", "%", "\n",
+                                           "!", "?", "'", ":", "*", "=", "\x02", "\n",
+                                           "abc", " ", "\x03", ""};
+
+static uint32_t first_codepoint(const char *text) {
+  const auto *s = reinterpret_cast<const uint8_t *>(text);
+  if (s[0] < 0x80)
+    return s[0];
+  if ((s[0] & 0xe0) == 0xc0 && s[1])
+    return ((s[0] & 0x1f) << 6) | (s[1] & 0x3f);
+  if ((s[0] & 0xf0) == 0xe0 && s[1] && s[2])
+    return ((s[0] & 0x0f) << 12) | ((s[1] & 0x3f) << 6) | (s[2] & 0x3f);
+  if ((s[0] & 0xf8) == 0xf0 && s[1] && s[2] && s[3])
+    return ((s[0] & 0x07) << 18) | ((s[1] & 0x3f) << 12) | ((s[2] & 0x3f) << 6) | (s[3] & 0x3f);
+  return 0;
+}
+
+/// Whether the font can draw the first character of the text.
+static bool has_glyph(const lv_font_t *font, const char *text) {
+  if (font == nullptr || text == nullptr || text[0] == '\0')
+    return false;
+  lv_font_glyph_dsc_t dsc;
+  return lv_font_get_glyph_dsc(font, &dsc, first_codepoint(text), 0) && !dsc.is_placeholder;
+}
+
 static uint32_t parse_color(const char *text, uint32_t fallback) {
   if (text == nullptr || text[0] != '#' || strlen(text) != 7)
     return fallback;
@@ -57,6 +121,14 @@ static uint32_t parse_color(const char *text, uint32_t fallback) {
 static void on_click(lv_event_t *e) {
   auto *row = static_cast<Row *>(lv_event_get_user_data(e));
   row->parent->tapped(row);
+}
+
+static void on_key(lv_event_t *e) {
+  auto *display = static_cast<HubbubDisplay *>(lv_event_get_user_data(e));
+  auto *keys = static_cast<lv_obj_t *>(lv_event_get_target(e));
+  uint32_t button = lv_buttonmatrix_get_selected_button(keys);
+  if (button != LV_BUTTONMATRIX_BUTTON_NONE)
+    display->key(lv_buttonmatrix_get_button_text(keys, button));
 }
 
 static void plain(lv_obj_t *obj) {
@@ -91,6 +163,13 @@ void HubbubDisplay::loop() {
     this->parse_(json);
   }
   this->expire_taps_();
+  if (this->toast_at_ != 0 && millis() - this->toast_at_ >= FEEDBACK_MS) {
+    this->toast_at_ = 0;
+    lv_obj_set_hidden(this->add_toast_, true);
+  }
+  if (this->add_open_ && this->lvgl_ != nullptr &&
+      lv_display_get_inactive_time(this->lvgl_->get_disp()) > this->reset_after_)
+    this->open_add_(false);
   if (this->selected_ >= 0 && this->lvgl_ != nullptr &&
       lv_display_get_inactive_time(this->lvgl_->get_disp()) > this->reset_after_) {
     // Someone walked away: the next person starts at "Who are you?".
@@ -106,9 +185,18 @@ void HubbubDisplay::loop() {
 // ------------------------------------------------------------------ data
 
 void HubbubDisplay::expire_taps_() {
+  uint32_t now = millis();
+  for (auto it = this->added_.begin(); it != this->added_.end();) {
+    if (now - it->second >= PENDING_MS) {
+      // Home Assistant did not put it on the list: the picture is free again.
+      it = this->added_.erase(it);
+      this->dirty_ |= DIRTY_ADD;
+    } else {
+      ++it;
+    }
+  }
   if (this->done_.empty())
     return;
-  uint32_t now = millis();
   auto age = [this, now](const std::string &id) {
     auto it = this->done_.find(id);
     return it == this->done_.end() ? UINT32_MAX : now - it->second;
@@ -227,11 +315,37 @@ void HubbubDisplay::parse_(const std::string &text) {
   for (JsonObject l : doc["sl"].as<JsonArray>()) {
     ShoppingList list;
     list.name = l["n"] | "";
+    list.id = l["id"] | "";
     JsonArray items = l["i"];
-    for (JsonObject i : items)
-      list.items.push_back(Item{i["id"] | "", i["s"] | "", i["q"] | ""});
+    for (JsonObject i : items) {
+      Item item{i["id"] | "", i["s"] | "", i["q"] | ""};
+      item.icon = i["e"] | "";
+      list.items.push_back(std::move(item));
+    }
     this->lists_.push_back(std::move(list));
   }
+  // Where this display may add items, and the pictures to tap (not sent by Hubbub before 1.2).
+  this->add_lists_.clear();
+  this->quick_.clear();
+  JsonObject add = doc["add"];
+  if (!add.isNull()) {
+    for (JsonObject l : add["l"].as<JsonArray>())
+      this->add_lists_.push_back(AddList{l["id"] | "", l["n"] | ""});
+    for (JsonArray q : add["q"].as<JsonArray>()) {
+      Quick quick;
+      quick.icon = q[0] | "";
+      quick.name = q[1] | "";
+      quick.color = parse_color(q[2] | "", this->accent_);
+      if (!quick.name.empty())
+        this->quick_.push_back(std::move(quick));
+    }
+    this->keyboard_ = add["kb"] | "en";
+  }
+  if (std::none_of(this->add_lists_.begin(), this->add_lists_.end(),
+                   [this](const AddList &l) { return l.id == this->add_list_id_; }))
+    this->add_list_id_ = this->add_lists_.empty() ? "" : this->add_lists_[0].id;
+  if (this->add_open_ && !this->can_add_())
+    this->open_add_(false);
   for (auto &entry : item_ghosts) {
     auto list = std::find_if(this->lists_.begin(), this->lists_.end(),
                              [&](const ShoppingList &l) { return l.name == entry.first; });
@@ -294,6 +408,37 @@ void HubbubDisplay::tapped(Row *row) {
       this->select_member(static_cast<int>(row->index));
       lv_tabview_set_active(this->tabview_, TAB_TASKS, LV_ANIM_OFF);
       return;
+    case KIND_ADD_OPEN:
+      this->open_add_(true);
+      return;
+    case KIND_ADD_CLOSE:
+      this->open_add_(false);
+      return;
+    case KIND_ADD_MODE:
+      this->typing_ = !this->typing_;
+      this->dirty_ |= DIRTY_ADD;
+      return;
+    case KIND_ADD_LIST:
+      if (row->index < this->add_lists_.size())
+        this->add_list_id_ = this->add_lists_[row->index].id;
+      this->dirty_ |= DIRTY_ADD;
+      return;
+    case KIND_QUICK: {
+      if (row->index >= this->quick_.size())
+        return;
+      const Quick &quick = this->quick_[row->index];
+      if (this->on_list_(quick))
+        return;
+      ESP_LOGI(TAG, "Add: %s", quick.name.c_str());
+      this->added_[quick.name] = millis();
+      for (auto *trigger : this->on_add_item_)
+        trigger->trigger(this->add_list_id_, quick.name);
+      // Mark it right here: the picture stays where it is, nothing jumps.
+      lv_obj_add_state(row->obj, LV_STATE_CHECKED);
+      lv_obj_set_hidden(lv_obj_get_child(row->obj, -1), false);
+      this->toast_(quick.name);
+      return;
+    }
     case KIND_TASK: {
       if (this->selected_ < 0 || row->index >= this->tasks_.size())
         return;
@@ -364,6 +509,8 @@ lv_obj_t *HubbubDisplay::card_(lv_obj_t *parent) {
 }
 
 static const lv_point_precise_t CHECK_POINTS[] = {{7, 15}, {12, 20}, {22, 9}};
+static const lv_point_precise_t PLUS_ACROSS[] = {{20, 38}, {56, 38}};  // in a 76 pixel circle
+static const lv_point_precise_t PLUS_DOWN[] = {{38, 20}, {38, 56}};
 
 lv_obj_t *HubbubDisplay::check_row_(lv_obj_t *parent, int kind, size_t index, bool done) {
   uint32_t text = this->color_(0x1b1f23, 0xe8eaed);
@@ -403,6 +550,13 @@ lv_obj_t *HubbubDisplay::check_row_(lv_obj_t *parent, int kind, size_t index, bo
     lv_obj_set_style_line_width(check, 4, 0);
     lv_obj_set_style_line_color(check, lv_color_hex(0xffffff), 0);
     lv_obj_set_style_line_rounded(check, true, 0);
+  }
+
+  if (kind == KIND_ITEM && this->font_icons_ != nullptr) {
+    const Item &item = this->lists_[index / ITEM_STRIDE].items[index % ITEM_STRIDE];
+    const lv_font_t *icons = this->font_icons_->get_lv_font();
+    if (has_glyph(icons, item.icon.c_str()))
+      this->label_(row, item.icon, icons, this->icon_color_(item.icon));
   }
 
   lv_obj_t *column = lv_obj_create(row);
@@ -556,6 +710,8 @@ void HubbubDisplay::build_() {
   lv_obj_set_style_pad_row(this->task_list_, 10, 0);
   lv_obj_set_scroll_dir(this->task_list_, LV_DIR_VER);
   lv_obj_set_scrollbar_mode(this->task_list_, LV_SCROLLBAR_MODE_ACTIVE);
+
+  this->build_add_();
 }
 
 void HubbubDisplay::update_header_() {
@@ -596,6 +752,16 @@ void HubbubDisplay::render_next_() {
     this->render_header_();
     return;
   }
+  if (this->dirty_ & DIRTY_ADD) {
+    // Drawn while it is open only; opening it asks for a fresh one.
+    this->dirty_ &= ~DIRTY_ADD;
+    if (this->add_open_) {
+      this->render_add_();
+      return;
+    }
+  }
+  if ((this->dirty_ & DIRTY_TABS) == 0)
+    return;
   // The tab on screen first; the others in the next passes.
   static const uint8_t BITS[] = {DIRTY_TODAY, DIRTY_TASKS, DIRTY_SHOPPING};
   int active = static_cast<int>(lv_tabview_get_tab_active(this->tabview_));
@@ -809,7 +975,6 @@ void HubbubDisplay::render_shopping_() {
     lv_obj_set_style_pad_top(empty, 40, 0);
     lv_obj_set_width(empty, LV_PCT(100));
     lv_obj_set_style_text_align(empty, LV_TEXT_ALIGN_CENTER, 0);
-    return;
   }
   for (size_t l = 0; l < this->lists_.size(); l++) {
     const ShoppingList &list = this->lists_[l];
@@ -820,6 +985,394 @@ void HubbubDisplay::render_shopping_() {
     for (size_t i = 0; i < list.items.size() && i < ITEM_STRIDE; i++)
       this->check_row_(this->shopping_tab_, KIND_ITEM, l * ITEM_STRIDE + i, this->done_.count(list.items[i].id) > 0);
   }
+  if (!this->can_add_())
+    return;
+  // A big "+" that stays in the corner while the list scrolls (made last, so it is on top),
+  // and room below the last row so it never covers one.
+  lv_obj_t *room = lv_obj_create(this->shopping_tab_);
+  plain(room);
+  lv_obj_set_size(room, LV_PCT(100), 76);
+  lv_obj_t *add = this->round_button_(this->shopping_tab_, "", KIND_ADD_OPEN, 76, this->accent_, 0xffffff,
+                                      this->rows_[TAB_SHOPPING]);
+  lv_obj_add_flag(add, LV_OBJ_FLAG_FLOATING);
+  lv_obj_align(add, LV_ALIGN_BOTTOM_RIGHT, 0, 0);
+  // the plus is drawn, so it is as bold as a child needs whatever the font
+  for (const lv_point_precise_t *points : {PLUS_ACROSS, PLUS_DOWN}) {
+    lv_obj_t *line = lv_line_create(add);
+    lv_line_set_points(line, points, 2);
+    lv_obj_set_style_line_width(line, 6, 0);
+    lv_obj_set_style_line_color(line, lv_color_hex(0xffffff), 0);
+    lv_obj_set_style_line_rounded(line, true, 0);
+  }
+}
+
+// ------------------------------------------------------------------ adding to a shopping list
+
+const char *HubbubDisplay::symbol_(const char *symbol, const char *fallback) const {
+  return has_glyph(this->font_large_->get_lv_font(), symbol) ? symbol : fallback;
+}
+
+uint32_t HubbubDisplay::icon_color_(const std::string &icon) const {
+  for (const auto &quick : this->quick_) {
+    if (quick.icon == icon)
+      return quick.color;
+  }
+  return this->accent_;
+}
+
+bool HubbubDisplay::on_list_(const Quick &quick) const {
+  if (this->added_.count(quick.name))
+    return true;
+  for (const auto &list : this->lists_) {
+    if (list.id != this->add_list_id_)
+      continue;
+    for (const auto &item : list.items) {
+      // Hubbub gives an item the picture that belongs to its name.
+      if (!item.ghost && (item.name == quick.name || (!quick.icon.empty() && item.icon == quick.icon)))
+        return true;
+    }
+  }
+  return false;
+}
+
+lv_obj_t *HubbubDisplay::round_button_(lv_obj_t *parent, const char *text, int kind, int size, uint32_t background,
+                                       uint32_t color, std::vector<std::unique_ptr<Row>> &rows) {
+  lv_obj_t *button = this->dot_(parent, size, background);
+  lv_obj_set_clickable(button, true);
+  lv_obj_set_style_opa(button, LV_OPA_70, LV_STATE_PRESSED);
+  lv_obj_t *label = this->label_(button, text, this->font_large_->get_lv_font(), color);
+  lv_obj_center(label);
+  rows.push_back(std::unique_ptr<Row>(new Row{this, kind, 0, button}));
+  lv_obj_add_event_cb(button, on_click, LV_EVENT_CLICKED, rows.back().get());
+  return button;
+}
+
+void HubbubDisplay::build_add_() {
+  uint32_t background = this->color_(0xf4f5f7, 0x111315);
+  uint32_t card = this->color_(0xffffff, 0x1c1f23);
+  uint32_t text = this->color_(0x1b1f23, 0xe8eaed);
+  const lv_font_t *body = this->font_body_->get_lv_font();
+  const lv_font_t *large = this->font_large_->get_lv_font();
+  this->kb_shift_ = this->symbol_(SYMBOL_SHIFT, "^");
+  this->kb_back_ = this->symbol_(SYMBOL_BACKSPACE, "<");
+  this->kb_ok_ = this->symbol_(SYMBOL_CHECK, "OK");
+
+  // Over everything else, also the tab bar: one thing to do at a time.
+  this->sheet_ = lv_obj_create(lv_screen_active());
+  plain(this->sheet_);
+  lv_obj_set_clickable(this->sheet_, true);  // or a tap between the pictures would reach the tabs below
+  lv_obj_set_scrollable(this->sheet_, false);
+  lv_obj_set_size(this->sheet_, LV_PCT(100), LV_PCT(100));
+  lv_obj_set_style_bg_opa(this->sheet_, LV_OPA_COVER, 0);
+  lv_obj_set_style_bg_color(this->sheet_, lv_color_hex(background), 0);
+  lv_obj_set_flex_flow(this->sheet_, LV_FLEX_FLOW_COLUMN);
+  lv_obj_set_hidden(this->sheet_, true);
+
+  // close · which list · what was just added · pictures or keyboard
+  lv_obj_t *bar = lv_obj_create(this->sheet_);
+  plain(bar);
+  lv_obj_set_scrollable(bar, false);
+  lv_obj_set_size(bar, LV_PCT(100), 80);
+  lv_obj_set_style_pad_hor(bar, 12, 0);
+  lv_obj_set_style_pad_column(bar, 12, 0);
+  lv_obj_set_flex_flow(bar, LV_FLEX_FLOW_ROW);
+  lv_obj_set_flex_align(bar, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  this->round_button_(bar, this->symbol_(SYMBOL_CLOSE, "x"), KIND_ADD_CLOSE, 56, card, text, this->sheet_rows_);
+  this->add_chips_ = lv_obj_create(bar);
+  plain(this->add_chips_);
+  lv_obj_set_height(this->add_chips_, LV_SIZE_CONTENT);
+  lv_obj_set_flex_grow(this->add_chips_, 1);
+  lv_obj_set_flex_flow(this->add_chips_, LV_FLEX_FLOW_ROW);
+  lv_obj_set_flex_align(this->add_chips_, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  lv_obj_set_style_pad_column(this->add_chips_, 10, 0);
+  lv_obj_set_scroll_dir(this->add_chips_, LV_DIR_HOR);
+  lv_obj_set_scrollbar_mode(this->add_chips_, LV_SCROLLBAR_MODE_OFF);
+  this->add_toast_ = this->label_(bar, "", body, GREEN);
+  lv_obj_set_style_max_width(this->add_toast_, LV_PCT(35), 0);
+  lv_label_set_long_mode(this->add_toast_, LV_LABEL_LONG_DOT);
+  lv_obj_set_hidden(this->add_toast_, true);
+  this->add_mode_ = this->round_button_(bar, "", KIND_ADD_MODE, 56, this->accent_, 0xffffff, this->sheet_rows_);
+
+  this->add_grid_ = lv_obj_create(this->sheet_);
+  plain(this->add_grid_);
+  lv_obj_set_width(this->add_grid_, LV_PCT(100));
+  lv_obj_set_flex_grow(this->add_grid_, 1);
+  lv_obj_set_flex_flow(this->add_grid_, LV_FLEX_FLOW_ROW_WRAP);
+  lv_obj_set_style_pad_all(this->add_grid_, 12, 0);
+  lv_obj_set_style_pad_top(this->add_grid_, 0, 0);
+  lv_obj_set_style_pad_row(this->add_grid_, 10, 0);
+  lv_obj_set_style_pad_column(this->add_grid_, 10, 0);
+  lv_obj_set_scroll_dir(this->add_grid_, LV_DIR_VER);
+  lv_obj_set_scrollbar_mode(this->add_grid_, LV_SCROLLBAR_MODE_ACTIVE);
+
+  this->add_typing_ = lv_obj_create(this->sheet_);
+  plain(this->add_typing_);
+  lv_obj_set_scrollable(this->add_typing_, false);
+  lv_obj_set_width(this->add_typing_, LV_PCT(100));
+  lv_obj_set_flex_grow(this->add_typing_, 1);
+  lv_obj_set_flex_flow(this->add_typing_, LV_FLEX_FLOW_COLUMN);
+  lv_obj_set_style_pad_all(this->add_typing_, 12, 0);
+  lv_obj_set_style_pad_top(this->add_typing_, 0, 0);
+  lv_obj_set_style_pad_row(this->add_typing_, 12, 0);
+  lv_obj_set_hidden(this->add_typing_, true);
+
+  this->input_ = lv_textarea_create(this->add_typing_);
+  lv_textarea_set_one_line(this->input_, true);
+  lv_textarea_set_max_length(this->input_, MAX_ITEM_NAME);
+  lv_obj_set_width(this->input_, LV_PCT(100));
+  lv_obj_set_style_text_font(this->input_, large, 0);
+  lv_obj_set_style_text_color(this->input_, lv_color_hex(text), 0);
+  lv_obj_set_style_bg_color(this->input_, lv_color_hex(card), 0);
+  lv_obj_set_style_bg_opa(this->input_, LV_OPA_COVER, 0);
+  lv_obj_set_style_border_width(this->input_, 2, 0);
+  lv_obj_set_style_border_color(this->input_, lv_color_hex(this->accent_), 0);
+  lv_obj_set_style_radius(this->input_, 14, 0);
+  lv_obj_set_style_pad_all(this->input_, 14, 0);
+  lv_obj_set_style_text_color(this->input_, lv_color_hex(this->color_(0x6b7280, 0x9aa0a6)),
+                              LV_PART_TEXTAREA_PLACEHOLDER);
+  // the cursor: a thin line, not a block over the next letter
+  lv_obj_set_style_bg_opa(this->input_, LV_OPA_TRANSP, LV_PART_CURSOR | LV_STATE_FOCUSED);
+  lv_obj_set_style_border_side(this->input_, LV_BORDER_SIDE_LEFT, LV_PART_CURSOR | LV_STATE_FOCUSED);
+  lv_obj_set_style_border_width(this->input_, 3, LV_PART_CURSOR | LV_STATE_FOCUSED);
+  lv_obj_set_style_border_color(this->input_, lv_color_hex(this->accent_), LV_PART_CURSOR | LV_STATE_FOCUSED);
+  lv_obj_add_state(this->input_, LV_STATE_FOCUSED);  // shows the cursor
+
+  this->keys_ = lv_buttonmatrix_create(this->add_typing_);
+  lv_obj_set_width(this->keys_, LV_PCT(100));
+  lv_obj_set_flex_grow(this->keys_, 1);
+  lv_obj_set_style_bg_opa(this->keys_, LV_OPA_TRANSP, 0);
+  lv_obj_set_style_border_width(this->keys_, 0, 0);
+  lv_obj_set_style_pad_all(this->keys_, 0, 0);
+  lv_obj_set_style_pad_row(this->keys_, 8, 0);
+  lv_obj_set_style_pad_column(this->keys_, 8, 0);
+  lv_obj_set_style_text_font(this->keys_, large, LV_PART_ITEMS);
+  lv_obj_set_style_text_color(this->keys_, lv_color_hex(text), LV_PART_ITEMS);
+  lv_obj_set_style_bg_color(this->keys_, lv_color_hex(card), LV_PART_ITEMS);
+  lv_obj_set_style_bg_opa(this->keys_, LV_OPA_COVER, LV_PART_ITEMS);
+  lv_obj_set_style_radius(this->keys_, 12, LV_PART_ITEMS);
+  lv_obj_set_style_border_width(this->keys_, 1, LV_PART_ITEMS);
+  lv_obj_set_style_border_color(this->keys_, lv_color_hex(this->line_color_()), LV_PART_ITEMS);
+  lv_obj_set_style_shadow_width(this->keys_, 0, LV_PART_ITEMS);
+  lv_obj_set_style_bg_color(this->keys_, lv_color_hex(this->color_(0xe3e7ec, 0x2a2f35)),
+                            LV_PART_ITEMS | LV_STATE_PRESSED);
+  // the "put it on the list" key
+  lv_obj_set_style_bg_color(this->keys_, lv_color_hex(GREEN), LV_PART_ITEMS | LV_STATE_CHECKED);
+  lv_obj_set_style_text_color(this->keys_, lv_color_hex(0xffffff), LV_PART_ITEMS | LV_STATE_CHECKED);
+  lv_obj_add_event_cb(this->keys_, on_key, LV_EVENT_VALUE_CHANGED, this);
+  this->set_keyboard_(KB_UPPER);
+}
+
+void HubbubDisplay::set_keyboard_(int mode) {
+  bool german = this->keyboard_ == "de";
+  const char *const *source = KEYS_NUMBERS;
+  if (mode == KB_LOWER) {
+    source = german ? KEYS_DE : KEYS_EN;
+  } else if (mode == KB_UPPER) {
+    source = german ? KEYS_DE_UPPER : KEYS_EN_UPPER;
+  }
+  this->kb_mode_ = mode;
+  this->kb_buffer_ ^= 1;
+  auto &map = this->kb_map_[this->kb_buffer_];
+  map.clear();
+  for (size_t i = 0;; i++) {
+    const char *key = source[i];
+    if (key[0] == '\x01') {
+      key = this->kb_shift_;
+    } else if (key[0] == '\x02') {
+      key = this->kb_back_;
+    } else if (key[0] == '\x03') {
+      key = this->kb_ok_;
+    }
+    map.push_back(key);
+    if (source[i][0] == '\0')
+      break;
+  }
+  lv_buttonmatrix_set_map(this->keys_, map.data());
+  uint32_t button = 0;
+  for (const char *key : map) {
+    if (key[0] == '\0')
+      break;
+    if (key[0] == '\n')
+      continue;
+    uint8_t width = 2;
+    if (key == this->kb_shift_ || key == this->kb_back_) {
+      width = 3;
+    } else if (key == this->kb_ok_) {
+      width = 5;
+      lv_buttonmatrix_set_button_ctrl(this->keys_, button, LV_BUTTONMATRIX_CTRL_CHECKED);
+    } else if (strcmp(key, " ") == 0) {
+      width = 12;
+    } else if (strcmp(key, "123") == 0 || strcmp(key, "abc") == 0) {
+      width = 4;
+    }
+    lv_buttonmatrix_set_button_width(this->keys_, button, width);
+    if (key != this->kb_back_)
+      lv_buttonmatrix_set_button_ctrl(this->keys_, button, LV_BUTTONMATRIX_CTRL_NO_REPEAT);
+    button++;
+  }
+}
+
+void HubbubDisplay::key(const char *text) {
+  if (text == nullptr)
+    return;
+  if (text == this->kb_shift_) {
+    this->set_keyboard_(this->kb_mode_ == KB_UPPER ? KB_LOWER : KB_UPPER);
+  } else if (text == this->kb_back_) {
+    lv_textarea_delete_char(this->input_);
+    if (lv_textarea_get_text(this->input_)[0] == '\0' && this->kb_mode_ == KB_LOWER)
+      this->set_keyboard_(KB_UPPER);
+  } else if (text == this->kb_ok_) {
+    this->submit_();
+  } else if (strcmp(text, "123") == 0) {
+    this->set_keyboard_(KB_NUMBERS);
+  } else if (strcmp(text, "abc") == 0) {
+    this->set_keyboard_(KB_LOWER);
+  } else {
+    lv_textarea_add_text(this->input_, text);
+    // a capital to begin with, then small letters
+    if (this->kb_mode_ == KB_UPPER)
+      this->set_keyboard_(KB_LOWER);
+  }
+}
+
+void HubbubDisplay::submit_() {
+  std::string name = lv_textarea_get_text(this->input_);
+  size_t first = name.find_first_not_of(' '), last = name.find_last_not_of(' ');
+  if (first == std::string::npos)
+    return;
+  name = name.substr(first, last - first + 1);
+  ESP_LOGI(TAG, "Add: %s", name.c_str());
+  for (auto *trigger : this->on_add_item_)
+    trigger->trigger(this->add_list_id_, name);
+  this->toast_(name);
+  lv_textarea_set_text(this->input_, "");
+  this->set_keyboard_(KB_UPPER);
+}
+
+void HubbubDisplay::toast_(const std::string &text) {
+  lv_label_set_text(this->add_toast_, (text + " · " + this->label_text_("on_list")).c_str());
+  lv_obj_set_hidden(this->add_toast_, false);
+  this->toast_at_ = millis() | 1;  // never 0, which means "no toast"
+}
+
+void HubbubDisplay::open_add_(bool open) {
+  this->add_open_ = open;
+  lv_obj_set_hidden(this->sheet_, !open);
+  this->toast_at_ = 0;
+  lv_obj_set_hidden(this->add_toast_, true);
+  lv_textarea_set_text(this->input_, "");
+  if (open) {
+    this->typing_ = this->quick_.empty();
+    this->set_keyboard_(KB_UPPER);
+    lv_obj_scroll_to_y(this->add_grid_, 0, LV_ANIM_OFF);
+    this->dirty_ |= DIRTY_ADD;
+  }
+}
+
+void HubbubDisplay::render_add_() {
+  uint32_t card = this->color_(0xffffff, 0x1c1f23);
+  uint32_t text = this->color_(0x1b1f23, 0xe8eaed);
+  const lv_font_t *small = this->font_small_->get_lv_font();
+  const lv_font_t *body = this->font_body_->get_lv_font();
+  const lv_font_t *large = this->font_large_->get_lv_font();
+  const lv_font_t *icons = this->font_icons_ != nullptr ? this->font_icons_->get_lv_font() : nullptr;
+
+  int32_t scroll = lv_obj_get_scroll_y(this->add_grid_);
+  this->add_rows_.clear();
+  lv_obj_clean(this->add_chips_);
+  lv_obj_clean(this->add_grid_);
+
+  // which list: a choice only if there is more than one
+  for (size_t i = 0; i < this->add_lists_.size(); i++) {
+    const AddList &list = this->add_lists_[i];
+    if (this->add_lists_.size() == 1) {
+      this->label_(this->add_chips_, list.name, large, text);
+      break;
+    }
+    bool chosen = list.id == this->add_list_id_;
+    lv_obj_t *chip = lv_obj_create(this->add_chips_);
+    plain(chip);
+    lv_obj_set_clickable(chip, true);
+    lv_obj_set_scrollable(chip, false);
+    lv_obj_set_size(chip, LV_SIZE_CONTENT, 52);
+    lv_obj_set_style_pad_hor(chip, 18, 0);
+    lv_obj_set_style_radius(chip, 26, 0);
+    lv_obj_set_style_border_width(chip, 2, 0);
+    lv_obj_set_style_border_color(chip, lv_color_hex(chosen ? this->accent_ : this->line_color_()), 0);
+    lv_obj_set_style_bg_opa(chip, LV_OPA_COVER, 0);
+    lv_obj_set_style_bg_color(chip, lv_color_hex(chosen ? this->accent_ : card), 0);
+    lv_obj_t *label = this->label_(chip, list.name, body, chosen ? 0xffffff : text);
+    lv_obj_center(label);
+    this->add_rows_.push_back(std::unique_ptr<Row>(new Row{this, KIND_ADD_LIST, i, chip}));
+    lv_obj_add_event_cb(chip, on_click, LV_EVENT_CLICKED, this->add_rows_.back().get());
+  }
+
+  // pictures or keyboard; without pictures there is only the keyboard
+  if (this->quick_.empty())
+    this->typing_ = true;
+  lv_obj_set_hidden(this->add_mode_, this->quick_.empty());
+  lv_label_set_text(lv_obj_get_child(this->add_mode_, 0),
+                    this->typing_ ? this->symbol_(SYMBOL_PICTURES, "::") : this->symbol_(SYMBOL_KEYBOARD, "abc"));
+  lv_obj_set_hidden(this->add_grid_, this->typing_);
+  lv_obj_set_hidden(this->add_typing_, !this->typing_);
+  lv_textarea_set_placeholder_text(this->input_, this->label_text_("type_it").c_str());
+
+  // as many pictures in a row as fit, at least two
+  lv_obj_update_layout(this->sheet_);
+  int32_t width = lv_obj_get_content_width(this->add_grid_);
+  int32_t columns = std::max<int32_t>(2, (width + 10) / 150);
+  int32_t tile_width = (width - (columns - 1) * 10) / columns;
+  for (size_t i = 0; i < this->quick_.size(); i++) {
+    const Quick &quick = this->quick_[i];
+    lv_obj_t *tile = lv_obj_create(this->add_grid_);
+    plain(tile);
+    lv_obj_set_clickable(tile, true);
+    lv_obj_set_scrollable(tile, false);
+    lv_obj_set_size(tile, tile_width, 116);
+    lv_obj_set_style_bg_opa(tile, LV_OPA_COVER, 0);
+    lv_obj_set_style_bg_color(tile, lv_color_hex(card), 0);
+    lv_obj_set_style_bg_color(tile, lv_color_hex(this->color_(0xe3e7ec, 0x2a2f35)), LV_STATE_PRESSED);
+    lv_obj_set_style_radius(tile, 16, 0);
+    lv_obj_set_style_border_width(tile, 1, 0);
+    lv_obj_set_style_border_color(tile, lv_color_hex(this->line_color_()), 0);
+    lv_obj_set_style_border_width(tile, 3, LV_STATE_CHECKED);
+    lv_obj_set_style_border_color(tile, lv_color_hex(GREEN), LV_STATE_CHECKED);
+    lv_obj_set_style_pad_all(tile, 8, 0);
+    lv_obj_set_style_pad_row(tile, 4, 0);
+    lv_obj_set_flex_flow(tile, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_align(tile, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    if (has_glyph(icons, quick.icon.c_str())) {
+      this->label_(tile, quick.icon, icons, quick.color);
+    } else {
+      // no picture in this display's font: the first letter instead
+      size_t len = 1;
+      while (len < quick.name.size() && (quick.name[len] & 0xc0) == 0x80)
+        len++;
+      lv_obj_t *letter = this->dot_(tile, 48, quick.color);
+      lv_obj_center(this->label_(letter, quick.name.substr(0, len), body, 0xffffff));
+    }
+    lv_obj_t *name = this->label_(tile, quick.name, small, text);
+    lv_obj_set_width(name, LV_PCT(100));
+    lv_obj_set_style_text_align(name, LV_TEXT_ALIGN_CENTER, 0);
+    lv_label_set_long_mode(name, LV_LABEL_LONG_DOT);
+    // a green check in the corner once it is on the list (the last child: tapped() shows it)
+    lv_obj_t *badge = this->dot_(tile, 36, GREEN);
+    lv_obj_add_flag(badge, LV_OBJ_FLAG_FLOATING);
+    lv_obj_align(badge, LV_ALIGN_TOP_RIGHT, 2, -2);
+    lv_obj_t *check = lv_line_create(badge);
+    lv_line_set_points(check, CHECK_POINTS, 3);
+    lv_obj_set_style_line_width(check, 4, 0);
+    lv_obj_set_style_line_color(check, lv_color_hex(0xffffff), 0);
+    lv_obj_set_style_line_rounded(check, true, 0);
+    bool on = this->on_list_(quick);
+    lv_obj_set_hidden(badge, !on);
+    if (on)
+      lv_obj_add_state(tile, LV_STATE_CHECKED);
+    this->add_rows_.push_back(std::unique_ptr<Row>(new Row{this, KIND_QUICK, i, tile}));
+    lv_obj_add_event_cb(tile, on_click, LV_EVENT_CLICKED, this->add_rows_.back().get());
+  }
+  lv_obj_update_layout(this->add_grid_);
+  lv_obj_scroll_to_y(this->add_grid_, scroll, LV_ANIM_OFF);
 }
 
 }  // namespace esphome::hubbub_display

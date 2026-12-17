@@ -2,8 +2,8 @@
 
 The interface is built at runtime from ``sensor.hubbub_today`` (attribute
 ``display``), so it shows as many members, tasks and items as there are.
-Taps are handed to ``on_complete`` and ``on_check``; the package turns them
-into ``esphome.hubbub`` events for Home Assistant.
+Taps are handed to ``on_complete``, ``on_check`` and ``on_add_item``; the
+package turns them into ``esphome.hubbub`` events for Home Assistant.
 """
 
 import esphome.codegen as cg
@@ -24,11 +24,13 @@ CONF_LVGL_ID = "lvgl_id"
 CONF_FONT_SMALL = "font_small"
 CONF_FONT_BODY = "font_body"
 CONF_FONT_LARGE = "font_large"
+CONF_FONT_ICONS = "font_icons"
 CONF_DARK = "dark"
 CONF_ACCENT_COLOR = "accent_color"
 CONF_RESET_AFTER = "reset_after"
 CONF_ON_COMPLETE = "on_complete"
 CONF_ON_CHECK = "on_check"
+CONF_ON_ADD_ITEM = "on_add_item"
 
 hubbub_ns = cg.esphome_ns.namespace("hubbub_display")
 HubbubDisplay = hubbub_ns.class_("HubbubDisplay", cg.Component)
@@ -36,10 +38,13 @@ CompleteTrigger = hubbub_ns.class_(
     "CompleteTrigger", automation.Trigger.template(cg.std_string, cg.std_string, cg.std_string)
 )
 CheckTrigger = hubbub_ns.class_("CheckTrigger", automation.Trigger.template(cg.std_string))
+AddItemTrigger = hubbub_ns.class_(
+    "AddItemTrigger", automation.Trigger.template(cg.std_string, cg.std_string)
+)
 
 
 # LVGL parts the interface creates at runtime; ESPHome only compiles what is used.
-LV_USES = ("obj", "label", "button", "tabview", "line", "flex", "font")
+LV_USES = ("obj", "label", "button", "tabview", "line", "flex", "font", "buttonmatrix", "textarea")
 
 
 def _font(value):
@@ -74,6 +79,8 @@ CONFIG_SCHEMA = cv.All(
             cv.Required(CONF_FONT_SMALL): _font,
             cv.Required(CONF_FONT_BODY): _font,
             cv.Required(CONF_FONT_LARGE): _font,
+            # Pictures of things to buy (emoji); without it, items show a letter.
+            cv.Optional(CONF_FONT_ICONS): _font,
             cv.Optional(CONF_DARK, default=False): cv.boolean,
             cv.Optional(CONF_ACCENT_COLOR, default="#3f88c5"): _color,
             cv.Optional(CONF_RESET_AFTER, default="2min"): cv.positive_time_period_milliseconds,
@@ -82,6 +89,9 @@ CONFIG_SCHEMA = cv.All(
             ),
             cv.Optional(CONF_ON_CHECK): automation.validate_automation(
                 {cv.GenerateID(CONF_TRIGGER_ID): cv.declare_id(CheckTrigger)}
+            ),
+            cv.Optional(CONF_ON_ADD_ITEM): automation.validate_automation(
+                {cv.GenerateID(CONF_TRIGGER_ID): cv.declare_id(AddItemTrigger)}
             ),
         }
     ).extend(cv.COMPONENT_SCHEMA),
@@ -103,6 +113,8 @@ async def to_code(config):
             await cg.get_variable(config[CONF_FONT_LARGE]),
         )
     )
+    if CONF_FONT_ICONS in config:
+        cg.add(var.set_font_icons(await cg.get_variable(config[CONF_FONT_ICONS])))
     cg.add(var.set_dark(config[CONF_DARK]))
     cg.add(var.set_accent(config[CONF_ACCENT_COLOR]))
     cg.add(var.set_reset_after(config[CONF_RESET_AFTER]))
@@ -116,3 +128,8 @@ async def to_code(config):
     for conf in config.get(CONF_ON_CHECK, []):
         trigger = cg.new_Pvariable(conf[CONF_TRIGGER_ID], var)
         await automation.build_automation(trigger, [(cg.std_string, "item")], conf)
+    for conf in config.get(CONF_ON_ADD_ITEM, []):
+        trigger = cg.new_Pvariable(conf[CONF_TRIGGER_ID], var)
+        await automation.build_automation(
+            trigger, [(cg.std_string, "list"), (cg.std_string, "name")], conf
+        )

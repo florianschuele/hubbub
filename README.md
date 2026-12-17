@@ -11,7 +11,8 @@ Assistant itself.
 > tablet, dashboard cards, the phone app, notifications and ESP32 displays.
 > 1.0 had an independent security review, and upgrades from every earlier
 > version are tested. Hubbub is not in the HACS default list yet (see
-> Installation). The ESP32 display firmware has not run on real hardware yet.
+> Installation). The ESP32 display firmware runs on the Waveshare 7" board; the
+> Guition board's configuration has not been tried on the hardware yet.
 
 ## What works today
 
@@ -81,8 +82,9 @@ Assistant itself.
   upcoming: true    # also the next seven days
   ```
 - **ESP32 touch display** with ESPHome: today with its meals and notes,
-  everyone's tasks to check off and the shopping list, on a Waveshare 7" or Guition 4" board, or in a window
-  on your computer. It needs no permission to perform Home Assistant actions
+  everyone's tasks to check off and the shopping list to tick off and add to
+  (with pictures to tap for children), on a Waveshare 7" or Guition 4" board,
+  or in a window on your computer. It needs no permission to perform Home Assistant actions
   and cannot approve anything; see [docs/esp32-display.md](docs/esp32-display.md).
 - `sensor.hubbub_today` (today at a glance), `sensor.hubbub_meal_today`,
   `sensor.hubbub_<member>_points` and `sensor.hubbub_<member>_open_tasks`,
