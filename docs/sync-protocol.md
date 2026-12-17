@@ -72,8 +72,9 @@ Some collections have rules beyond field validation
   (`entity`, also when `source` is missing; needs `entity_id`), school or
   public holidays (`school_holidays`, `public_holidays`; need `region`, a
   country or subdivision code such as `DE` or `DE-BW`), or a subscribed .ics
-  address (`ics`; the address is private: only the server sees it). The
-  server copies their events into
+  address (`ics`; the address is private: only the server sees it, and
+  admins set it with `hubbub/calendars/subscribe`). The server copies their
+  events into
   `external_events`, which no client can write, and sets `error` when a
   source cannot be read (the previous copy stays). Record IDs are derived from
   the source event, so an unchanged copy produces no changes; removing a

@@ -181,6 +181,14 @@ export class HaAdmin {
       "hubbub/holidays/regions",
       country ? { country } : {},
     );
+  /** Show a calendar from an .ics address (the address stays on the server). */
+  subscribeCalendar = (data: {
+    url: string;
+    calendar_id?: string;
+    name?: string;
+    color?: string;
+    member_id?: string | null;
+  }) => this.call<{ calendar_id: string }>("hubbub/calendars/subscribe", data);
   selectWeather = (entityId: string | null) =>
     this.call<{ entity_id: string | null }>("hubbub/weather/select", { entity_id: entityId });
   notificationTimes = () => this.call<NotificationTimes>("hubbub/notifications/get");

@@ -41,6 +41,19 @@ Assistant, so a bug in it is a bug in Home Assistant.
   every member device like any other household data, so don't select a
   calendar the whole family should not see.
 - Hubbub's own calendar entities are never mirrored back into Hubbub.
+- Calendars from an .ics address (Google's "secret address in iCal format",
+  a school's feed): the address is a bearer secret, so it is kept in Home
+  Assistant's storage only. It is a server-only, private field: no client
+  can read or write it, it is never synced or logged (fetch errors log only
+  the error type), and the panel can only replace it. Only admins add
+  addresses; Home Assistant fetches them (http or https, no user name or
+  password in the address, at most 5 MB, 30 seconds) every half hour, and
+  their events go through the same parser limits (5000 events) and the same
+  expansion limits as the household's own. An admin can point Home Assistant
+  at any address its network reaches, which an admin can do anyway.
+- School and public holidays come from the OpenHolidays API. Home Assistant
+  sends it the country or region code and the language, once a day per
+  calendar; nothing about the household.
 - Repeat rules are limited to the regular forms the app and Home Assistant's
   calendar create: daily to yearly, by weekday, day of the month, nth weekday
   or month; no hours, minutes, seconds, week numbers or days of the year, no

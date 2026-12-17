@@ -33,7 +33,8 @@ from .domain.schema import FEATURES
 from .events import EVENT_PIN_LOCKED
 from .gateway.signature import b64url_encode
 from .gateway.state import CENTRAL_APP_ORIGIN
-from .sources import SourceError, fetch_regions
+from .ics import IcsError, calendar_name, parse
+from .sources import MAX_URL, SourceError, fetch_ics, fetch_regions, normalize_ics_url
 
 if TYPE_CHECKING:
     from homeassistant.auth.models import User
@@ -620,3 +621,39 @@ async def ws_holiday_regions(
             raise ValueError(err.code) from err
         cache[language, country] = regions
     return {"regions": cache[language, country], "country": hass.config.country}
+
+
+@_admin(
+    {
+        vol.Required("type"): "hubbub/calendars/subscribe",
+        vol.Required("url"): vol.All(str, vol.Length(max=MAX_URL + 16)),
+        vol.Optional("calendar_id"): str,
+        vol.Optional("name"): vol.Any(None, vol.All(str, vol.Length(max=60))),
+        vol.Optional("color"): vol.Any(None, str),
+        vol.Optional("member_id"): vol.Any(None, str),
+    }
+)
+async def ws_calendars_subscribe(
+    hass: HomeAssistant, entry: HubbubConfigEntry, msg: dict[str, Any]
+) -> Any:
+    """Show a calendar from an .ics address, or give a subscription a new address.
+
+    The address is read once here, so a wrong one is refused right away. It is
+    stored on the server only: clients see the calendar, never the address.
+    """
+    url = normalize_ics_url(msg["url"])
+    try:
+        text = await fetch_ics(async_get_clientsession(hass), url)
+        await hass.async_add_executor_job(parse, text)
+    except (SourceError, IcsError) as err:
+        raise ValueError(err.code) from err
+    values = {k: msg[k] for k in ("name", "color", "member_id") if k in msg}
+    if msg.get("calendar_id") is None and not values.get("name"):
+        values["name"] = calendar_name(text) or "iCal"
+    try:
+        calendar_id = entry.runtime_data.household.subscribe_calendar(
+            url, values, msg.get("calendar_id")
+        )
+    except Rejected as err:
+        raise ValueError(err.code) from err
+    return {"calendar_id": calendar_id}

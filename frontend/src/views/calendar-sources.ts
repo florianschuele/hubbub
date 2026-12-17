@@ -38,6 +38,9 @@ export class HubbubCalendarSources extends LitElement {
     country: { state: true },
     region: { state: true },
     regionsError: { state: true },
+    replacing: { state: true },
+    subscribing: { state: true },
+    subscribeError: { state: true },
   };
 
   declare replica: Replica;
@@ -51,6 +54,10 @@ export class HubbubCalendarSources extends LitElement {
   declare country: string;
   declare region: string;
   declare regionsError: boolean;
+  /** the subscription whose address is being replaced */
+  declare replacing: string | null;
+  declare subscribing: boolean;
+  declare subscribeError: string | null;
 
   constructor() {
     super();
@@ -61,6 +68,9 @@ export class HubbubCalendarSources extends LitElement {
     this.country = "";
     this.region = "";
     this.regionsError = false;
+    this.replacing = null;
+    this.subscribing = false;
+    this.subscribeError = null;
   }
 
   private calendars(): ExternalCalendar[] {
@@ -130,6 +140,32 @@ export class HubbubCalendarSources extends LitElement {
     });
   }
 
+  // ------------------------------------------------------- subscriptions
+
+  private async subscribe(form: HTMLFormElement) {
+    if (!this.admin || this.subscribing) return;
+    const data = new FormData(form);
+    const url = String(data.get("url") ?? "").trim();
+    const name = String(data.get("name") ?? "").trim();
+    if (!url) return;
+    this.subscribing = true;
+    this.subscribeError = null;
+    try {
+      await this.admin.subscribeCalendar(
+        this.replacing
+          ? { url, calendar_id: this.replacing }
+          : { url, color: this.nextColor(), ...(name ? { name } : {}) },
+      );
+      form.reset();
+      this.replacing = null;
+    } catch (err) {
+      const code = err && typeof err === "object" && "message" in err ? String(err.message) : "";
+      this.subscribeError = ERRORS.includes(code) ? code : "invalid";
+    } finally {
+      this.subscribing = false;
+    }
+  }
+
   // ------------------------------------------------------------ render
 
   override render() {
@@ -141,6 +177,8 @@ export class HubbubCalendarSources extends LitElement {
       <p class="empty">${t("calendar.sources_hint")}</p>
       <h3>${t("calendar.calendars")}</h3>
       ${this.renderHaCalendars()}
+      <h3>${t("calendar.subscriptions")}</h3>
+      ${this.renderRows(["ics"])} ${this.renderSubscribe()}
       <h3>${t("calendar.holidays")}</h3>
       ${this.renderRows(["school_holidays", "public_holidays"])} ${this.renderAddHolidays()}
     </details>`;
@@ -190,6 +228,15 @@ export class HubbubCalendarSources extends LitElement {
               : nothing}
           </span>
           ${this.renderSettings(c)}
+          ${sourceOf(c) === "ics" && this.admin
+            ? html`<button @click=${() => {
+                this.replacing = c.id;
+                this.subscribeError = null;
+                void this.updateComplete.then(() =>
+                  this.renderRoot.querySelector<HTMLInputElement>("form.subscribe input")?.focus(),
+                );
+              }}>${t("calendar.new_address")}</button>`
+            : nothing}
           <button class="danger" @click=${() => this.replica.delete("external_calendars", c.id)}>
             ${t("calendar.remove_calendar")}</button>
         </li>`,
@@ -215,6 +262,30 @@ export class HubbubCalendarSources extends LitElement {
             ${t("calendar.belongs_to")}: ${m.name}</option>`,
         )}
       </select>`;
+  }
+
+  private renderSubscribe() {
+    const t = this.localize;
+    if (!this.admin) return nothing;
+    const replacing = this.replacing ? this.replica.get("external_calendars", this.replacing) : null;
+    return html`<form class="add subscribe" @submit=${(e: Event) => {
+        e.preventDefault();
+        void this.subscribe(e.target as HTMLFormElement);
+      }}>
+        <input name="url" type="url" required autocomplete="off" spellcheck="false"
+          placeholder="https://… .ics" aria-label=${t("calendar.address")} />
+        ${replacing
+          ? html`<button class="primary" ?disabled=${this.subscribing}>
+                ${t("calendar.replace_address", { name: replacing.name ?? "" })}</button>
+              <button type="button" @click=${() => (this.replacing = null)}>${t("common.cancel")}</button>`
+          : html`<input name="name" maxlength="60" autocomplete="off"
+                placeholder=${t("calendar.subscription_name")} aria-label=${t("calendar.subscription_name")} />
+              <button class="primary" ?disabled=${this.subscribing}>${t("calendar.add_calendar")}</button>`}
+      </form>
+      ${this.subscribeError
+        ? html`<p class="error" role="alert">${t(`calendar.error.${this.subscribeError}` as Key)}</p>`
+        : nothing}
+      <p class="empty small">${t("calendar.subscriptions_hint")}</p>`;
   }
 
   private renderAddHolidays() {
@@ -289,6 +360,12 @@ export class HubbubCalendarSources extends LitElement {
       }
       .error {
         color: var(--error-color, #db4437);
+      }
+      .subscribe input[name="url"] {
+        flex: 2 1 280px;
+      }
+      .subscribe input[name="name"] {
+        flex: 1 1 140px;
       }
       .add {
         display: flex;

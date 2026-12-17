@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 from datetime import timedelta
+import json
+import logging
 from typing import Any
 
 from freezegun.api import FrozenDateTimeFactory
@@ -10,11 +12,14 @@ from homeassistant.core import HomeAssistant
 import pytest
 from pytest_homeassistant_custom_component.common import async_fire_time_changed
 from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClientMocker
+from yarl import URL
 
 from custom_components.hubbub.domain import new_ulid
 from custom_components.hubbub.sources import OPENHOLIDAYS
+from tests.device_signer import TestDevice
 
-from .test_gateway import Admin, put
+from .helpers import P, pair, signed
+from .test_gateway import HOST, Admin, put
 
 SCHOOL = f"{OPENHOLIDAYS}/SchoolHolidays"
 PUBLIC = f"{OPENHOLIDAYS}/PublicHolidays"
@@ -43,6 +48,7 @@ async def settle(hass: HomeAssistant, freezer: FrozenDateTimeFactory, delta: tim
 
 
 def requests(aioclient_mock: AiohttpClientMocker, url: str) -> list[Any]:
+    url = str(URL(url))  # as aiohttp spells it
     return [call for call in aioclient_mock.mock_calls if str(call[1]).startswith(url)]
 
 
@@ -178,3 +184,169 @@ async def test_holiday_regions(ws: Admin, aioclient_mock: AiohttpClientMocker) -
     await ws.call("hubbub/holidays/regions", country="DE")
     assert len(aioclient_mock.mock_calls) == 1
     assert await ws.error("hubbub/holidays/regions", country="de") == "invalid region"
+
+
+SECRET = "private-0123456789abcdef0123456789abcdef"
+GOOGLE = f"https://calendar.google.com/calendar/ical/anna%40example.com/{SECRET}/basic.ics"
+FEED = (
+    "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Google Inc//Google Calendar 70.9054//EN\r\n"
+    "X-WR-CALNAME:Anna\\, Arbeit\r\nX-WR-TIMEZONE:Europe/Berlin\r\n"
+    "BEGIN:VEVENT\r\nDTSTART;TZID=Europe/Berlin:20261218T090000\r\n"
+    "DTEND;TZID=Europe/Berlin:20261218T093000\r\nRRULE:FREQ=WEEKLY;COUNT=3\r\n"
+    "UID:standup@google.com\r\nSUMMARY:Standup\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+)
+
+
+async def test_subscribe_to_an_ics_address(
+    hass: HomeAssistant,
+    setup_hubbub,
+    ws: Admin,
+    aioclient_mock: AiohttpClientMocker,
+    freezer: FrozenDateTimeFactory,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.DEBUG)
+    freezer.move_to("2026-12-17T12:00:00+01:00")
+    household = setup_hubbub.runtime_data.household
+    aioclient_mock.get(GOOGLE, text=FEED)
+    # webcal:// is what calendar sites link
+    result = await ws.call(
+        "hubbub/calendars/subscribe", url=GOOGLE.replace("https://", "webcal://")
+    )
+    calendar_id = result["calendar_id"]
+    await settle(hass, freezer, timedelta(seconds=3))
+
+    calendar = household.get("external_calendars", calendar_id)
+    assert (calendar["source"], calendar["name"], calendar["url"], calendar["error"]) == (
+        "ics",
+        "Anna, Arbeit",
+        GOOGLE,
+        None,
+    )
+    assert [(r["summary"], r["start"]) for r in household.records("external_events")] == [
+        ("Standup", "2026-12-18T09:00:00+01:00"),
+        ("Standup", "2026-12-25T09:00:00+01:00"),
+        ("Standup", "2027-01-01T09:00:00+01:00"),
+    ]
+
+    # the address is the key to Anna's calendar: no client ever sees it
+    synced = await ws.call("hubbub/sync", cursor=None)
+    assert SECRET not in json.dumps(synced)
+    [record] = [c["record"] for c in synced["changes"] if c["record"]["id"] == calendar_id]
+    assert "url" not in record
+    # nor can one change it
+    result = await ws.call(
+        "hubbub/sync",
+        cursor=None,
+        ops=[put("external_calendars", calendar_id, url="https://evil.example/x.ics")],
+    )
+    assert result["results"][0]["error"] == "read_only:url"
+
+    # read again every half hour, not with every refresh
+    assert len(requests(aioclient_mock, GOOGLE)) == 2  # checked once, then mirrored
+    await settle(hass, freezer, timedelta(minutes=16))
+    await settle(hass, freezer, timedelta(seconds=3))
+    assert len(requests(aioclient_mock, GOOGLE)) == 2
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(GOOGLE, status=404)
+    await settle(hass, freezer, timedelta(minutes=16))
+    await settle(hass, freezer, timedelta(seconds=3))
+    assert len(requests(aioclient_mock, GOOGLE)) == 1
+    # Google answers 404 once the address is reset: the last copy stays
+    assert household.get("external_calendars", calendar_id)["error"] == "not_found"
+    assert len(household.records("external_events")) == 3
+
+    assert SECRET not in caplog.text
+
+
+async def test_a_subscription_gets_a_new_address(
+    hass: HomeAssistant,
+    setup_hubbub,
+    ws: Admin,
+    aioclient_mock: AiohttpClientMocker,
+    freezer: FrozenDateTimeFactory,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.DEBUG)
+    household = setup_hubbub.runtime_data.household
+    aioclient_mock.get(GOOGLE, text=FEED)
+    member_id = household.records("members")[0]["id"]
+    result = await ws.call(
+        "hubbub/calendars/subscribe", url=GOOGLE, name="Arbeit", member_id=member_id
+    )
+    calendar_id = result["calendar_id"]
+    await settle(hass, freezer, timedelta(seconds=3))
+    household.set_private_field("external_calendars", calendar_id, "error", "not_found")
+
+    # Google's "reset" makes a new address; owner, color and name stay
+    new_url = GOOGLE.replace(SECRET, "private-ffff")
+    aioclient_mock.get(new_url, text=FEED.replace("Standup", "Daily"))
+    await ws.call("hubbub/calendars/subscribe", url=new_url, calendar_id=calendar_id)
+    await settle(hass, freezer, timedelta(seconds=3))
+    calendar = household.get("external_calendars", calendar_id)
+    assert (calendar["name"], calendar["member_id"], calendar["url"], calendar["error"]) == (
+        "Arbeit",
+        member_id,
+        new_url,
+        None,
+    )
+    assert {r["summary"] for r in household.records("external_events")} == {"Daily"}
+    assert SECRET not in caplog.text
+    assert "private-ffff" not in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("url", "answer", "code"),
+    [
+        ("ftp://example.com/a.ics", None, "invalid_url"),
+        ("https://anna:secret@example.com/a.ics", None, "invalid_url"),
+        ("https://example.com/a.ics", {"text": "<html>Sign in</html>"}, "not_a_calendar"),
+        ("https://example.com/a.ics", {"text": FEED[:200]}, "not_a_calendar"),
+        ("https://example.com/a.ics", {"status": 404}, "not_found"),
+        ("https://example.com/a.ics", {"status": 401}, "not_found"),
+        ("https://example.com/a.ics", {"status": 502}, "unreachable"),
+    ],
+)
+async def test_a_wrong_address_is_refused_right_away(
+    setup_hubbub,
+    ws: Admin,
+    aioclient_mock: AiohttpClientMocker,
+    url: str,
+    answer: dict[str, Any] | None,
+    code: str,
+) -> None:
+    if answer is not None:
+        aioclient_mock.get(url, **answer)
+    assert await ws.error("hubbub/calendars/subscribe", url=url) == code
+    assert setup_hubbub.runtime_data.household.records("external_calendars") == []
+
+
+async def test_only_subscriptions_get_a_new_address(
+    setup_hubbub, ws: Admin, aioclient_mock: AiohttpClientMocker
+) -> None:
+    aioclient_mock.get(GOOGLE, text=FEED)
+    holidays = new_ulid()
+    await ws.call(
+        "hubbub/sync",
+        cursor=None,
+        ops=[put("external_calendars", holidays, source="public_holidays", region="DE")],
+    )
+    for calendar_id in (holidays, new_ulid()):
+        error = await ws.error("hubbub/calendars/subscribe", url=GOOGLE, calendar_id=calendar_id)
+        assert error == "not_found"
+    error = await ws.error("hubbub/calendars/subscribe", url=GOOGLE, member_id=new_ulid())
+    assert error == "invalid_ref:member_id"
+
+
+async def test_phones_never_see_the_address(
+    hass: HomeAssistant, enabled: Admin, client, setup_hubbub, aioclient_mock
+) -> None:
+    aioclient_mock.get(GOOGLE, text=FEED)
+    await enabled.call("hubbub/calendars/subscribe", url=GOOGLE, name="Arbeit")
+    device = TestDevice(HOST)
+    await pair(enabled, client, setup_hubbub, device)
+    resp = await signed(client, device, "POST", f"{P}/sync", {"cursor": None})
+    body = await resp.text()
+    assert resp.status == 200
+    assert "Arbeit" in body
+    assert SECRET not in body

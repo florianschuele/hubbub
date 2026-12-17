@@ -9,6 +9,11 @@ All notable changes are listed here. The project follows semantic versioning.
 - School and public holidays of a country or region, from the OpenHolidays
   API: an admin adds them under *Calendar → More calendars*; they sync to
   every device like other mirrored calendars and are fetched once a day.
+- Calendars from an iCal address, such as Google Calendar's secret address:
+  an admin pastes it under *Calendar → More calendars* and Hubbub reads it
+  every half hour (series, changed and cancelled occurrences, Outlook time
+  zones). The address is checked right away, stays in Home Assistant and can
+  be replaced without losing the calendar's color and owner.
 - Each device can switch every mirrored calendar on or off for itself, with a
   row of toggles above the calendar (also applied to the Today view, the wall
   and the dashboard cards).

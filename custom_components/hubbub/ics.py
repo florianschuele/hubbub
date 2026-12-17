@@ -15,6 +15,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from datetime import UTC, date, datetime, timedelta, tzinfo
+import re
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -41,6 +42,21 @@ class IcsError(ValueError):
     def __init__(self, code: str) -> None:
         super().__init__(code)
         self.code = code
+
+
+_CALNAME_RE = re.compile(r"^X-WR-CALNAME(?:;[^:\r\n]*)?:(.*)$", re.MULTILINE | re.IGNORECASE)
+
+
+def calendar_name(text: str) -> str | None:
+    """The calendar's own name (X-WR-CALNAME, as Google and Outlook set it)."""
+    match = _CALNAME_RE.search(text[:65536].replace("\r\n ", "").replace("\n ", ""))
+    if match is None:
+        return None
+    name = match.group(1).strip()
+    for escaped, plain in (("\\,", ","), ("\\;", ";"), ("\\n", " "), ("\\N", " ")):
+        name = name.replace(escaped, plain)
+    name = name.replace("\\\\", "\\").strip()
+    return name[:60] or None
 
 
 def parse(text: str) -> list[dict[str, Any]]:

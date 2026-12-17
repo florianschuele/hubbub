@@ -316,6 +316,36 @@ class Household:
             self._notify(changes)
         return bool(changes)
 
+    def subscribe_calendar(
+        self, url: str, values: Mapping[str, Any], calendar_id: str | None = None
+    ) -> str:
+        """Add a calendar read from an .ics address, or give one a new address.
+
+        The address stays on the server (it is the key to someone's calendar);
+        ``values`` may set ``name``, ``color`` and ``member_id``.
+        """
+        fields = COLLECTIONS["external_calendars"].fields
+        clean = {
+            name: fields[name].validate(name, values[name])
+            for name in ("name", "color", "member_id")
+            if name in values
+        }
+        member_id = clean.get("member_id")
+        if member_id is not None and self.get("members", member_id) is None:
+            raise Rejected("invalid_ref:member_id")
+        clean["url"] = fields["url"].validate("url", url)
+        changes: list[Change] = []
+        if calendar_id is None:
+            calendar_id = self.create("external_calendars", {**clean, "source": "ics"}, changes)
+        else:
+            record = self.get("external_calendars", calendar_id)
+            if record is None or record.get("source") != "ics":
+                raise Rejected("not_found")
+            self.update("external_calendars", calendar_id, {**clean, "error": None}, changes)
+        if changes:
+            self._notify(changes)
+        return calendar_id
+
     def mirror_weather(self, values: Mapping[str, Any] | None) -> bool:
         """Set (or with None remove) the household's weather record."""
         record_id = stable_ulid("weather")

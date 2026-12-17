@@ -162,3 +162,14 @@ def test_too_many_events(monkeypatch: pytest.MonkeyPatch) -> None:
     events = [f"UID:{n}\nDTSTART;VALUE=DATE:20261224\nSUMMARY:{n}" for n in range(3)]
     with pytest.raises(ics.IcsError, match="too_large"):
         ics.parse(calendar(*events))
+
+
+def test_calendar_name() -> None:
+    header = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\n"
+    assert ics.calendar_name(header + "X-WR-CALNAME:Schule\\, AG\r\n") == "Schule, AG"
+    # folded onto the next line, with a parameter
+    folded = header + "X-WR-CALNAME;VALUE=TEXT:Familie Schü\r\n le\r\n"
+    assert ics.calendar_name(folded) == "Familie Schüle"
+    assert ics.calendar_name(header + "X-WR-CALNAME:\r\n") is None
+    assert ics.calendar_name(header) is None
+    assert ics.calendar_name(header + "X-WR-CALNAME:" + "x" * 200 + "\r\n") == "x" * 60

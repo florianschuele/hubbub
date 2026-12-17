@@ -27,6 +27,10 @@ Assistant itself.
   the panel; everyone can switch each one off on their own device:
   - calendars from Home Assistant (Google, CalDAV, Local Calendar…), updated as
     soon as the source changes;
+  - **calendar addresses (iCal)**, such as Google Calendar's secret address,
+    a school's or a sports club's calendar: read every half hour, without
+    setting up an integration. The address stays in Home Assistant and is
+    never sent to the phones;
   - **school and public holidays** of a country or region, from the
     [OpenHolidays API](https://www.openholidaysapi.org) (data under the Open
     Database License). Home Assistant asks it once a day, sending only the
