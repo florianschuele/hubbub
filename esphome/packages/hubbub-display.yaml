@@ -54,15 +54,18 @@ text_sensor:
     attribute: display
     internal: true
 
+# bpp 4 smooths the edges of the letters; ESPHome's default draws them jagged.
 font:
   - file: gfonts://${hubbub_font}
     id: hubbub_font_small
     size: ${hubbub_font_small}
     glyphsets: [GF_Latin_Core]
+    bpp: 4
   - file: gfonts://${hubbub_font}
     id: hubbub_font_body
     size: ${hubbub_font_body}
     glyphsets: [GF_Latin_Core]
+    bpp: 4
   - file:
       type: gfonts
       family: ${hubbub_font}
@@ -70,6 +73,7 @@ font:
     id: hubbub_font_large
     size: ${hubbub_font_large}
     glyphsets: [GF_Latin_Core]
+    bpp: 4
 
 lvgl:
   default_font: hubbub_font_body

@@ -42,9 +42,16 @@ add-on) and Hubbub 0.7 or newer.
    `hubbub_display_api_key` (a random key; the Device Builder makes one for
    new devices, or run `openssl rand -base64 32`) and
    `hubbub_display_ota_password`.
-3. Install it: over USB the first time, wirelessly after that. The first build
-   takes a while.
-4. Home Assistant finds the new device: **Settings → Devices & services →
+3. Look up what Hubbub's "Today" sensor is called in your Home Assistant
+   (**Settings → Devices & services → Hubbub → Entities**). If it is not
+   `sensor.hubbub_today`, add its name to the `substitutions:` of the device
+   file as `hubbub_entity`. That happens when Home Assistant runs in another
+   language or the Hubbub device is in an area (for example
+   `sensor.kitchen_hubbub_heute`).
+4. Install it: over USB the first time, wirelessly after that. The first build
+   takes a while. On the Waveshare board use the USB-C socket labelled UART;
+   on the other one the board drops off the computer a second after it starts.
+5. Home Assistant finds the new device: **Settings → Devices & services →
    ESPHome → Add**, with the API key from step 2.
 
 That's all. The device does **not** need "Allow the device to perform Home
@@ -56,6 +63,7 @@ Set these in the `substitutions:` of your device file:
 
 | Substitution | Default | |
 |---|---|---|
+| `hubbub_entity` | `sensor.hubbub_today` | Hubbub's "Today" sensor in your Home Assistant (see step 3) |
 | `hubbub_dark` | `"false"` | dark colors |
 | `hubbub_accent` | `"#3f88c5"` | the accent color |
 | `hubbub_font` | `Roboto` | any Google font |
@@ -109,9 +117,13 @@ The other attributes of `sensor.hubbub_today` are handy in templates:
 ## Troubleshooting
 
 - **Nothing but "Hubbub" on the screen:** the display has no data yet. Check
-  that the device is added in Home Assistant and that `sensor.hubbub_today`
-  exists; the device's log says "Unexpected data" if Hubbub and the display
-  package do not fit together (update both).
+  that the device is added in Home Assistant and that the sensor it reads
+  exists under exactly that name (`hubbub_entity`, see step 3 above); the
+  device's log says "Unexpected data" if Hubbub and the display package do
+  not fit together (update both).
+- **No log over USB on the Waveshare board:** ESPHome logs on the board's
+  other USB socket by default. Add `hardware_uart: UART0` under `logger:` to
+  read the log on the socket labelled UART.
 - **Taps do nothing:** look at Home Assistant's log for "Ignoring
   esphome.hubbub": the device is disabled or not an ESPHome device.
 - **Boxes instead of letters:** the font lacks those characters; the examples

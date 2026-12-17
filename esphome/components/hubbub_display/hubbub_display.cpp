@@ -353,6 +353,8 @@ lv_obj_t *HubbubDisplay::card_(lv_obj_t *parent) {
   lv_obj_set_style_bg_opa(card, LV_OPA_COVER, 0);
   lv_obj_set_style_bg_color(card, lv_color_hex(this->color_(0xffffff, 0x1c1f23)), 0);
   lv_obj_set_style_radius(card, 16, 0);
+  lv_obj_set_style_border_width(card, 1, 0);
+  lv_obj_set_style_border_color(card, lv_color_hex(this->line_color_()), 0);
   lv_obj_set_style_pad_all(card, 14, 0);
   lv_obj_set_style_pad_row(card, 10, 0);
   lv_obj_set_flex_flow(card, LV_FLEX_FLOW_COLUMN);
@@ -375,6 +377,8 @@ lv_obj_t *HubbubDisplay::check_row_(lv_obj_t *parent, int kind, size_t index, bo
   lv_obj_set_style_bg_color(row, lv_color_hex(this->color_(0xffffff, 0x1c1f23)), 0);
   lv_obj_set_style_bg_color(row, lv_color_hex(this->color_(0xe3e7ec, 0x2a2f35)), LV_STATE_PRESSED);
   lv_obj_set_style_radius(row, 14, 0);
+  lv_obj_set_style_border_width(row, 1, 0);
+  lv_obj_set_style_border_color(row, lv_color_hex(this->line_color_()), 0);
   lv_obj_set_style_pad_hor(row, 14, 0);
   lv_obj_set_style_pad_ver(row, 10, 0);
   lv_obj_set_style_pad_column(row, 14, 0);
@@ -498,10 +502,15 @@ void HubbubDisplay::build_() {
   lv_obj_set_flex_grow(this->tabview_, 1);
   lv_obj_set_style_bg_color(this->tabview_, lv_color_hex(background), 0);
   lv_tabview_set_tab_bar_position(this->tabview_, LV_DIR_BOTTOM);
-  lv_tabview_set_tab_bar_size(this->tabview_, 64);
+  lv_tabview_set_tab_bar_size(this->tabview_, 72);
   lv_obj_t *bar = lv_tabview_get_tab_bar(this->tabview_);
   lv_obj_set_style_text_font(bar, body, 0);
   lv_obj_set_style_bg_color(bar, lv_color_hex(this->color_(0xffffff, 0x1c1f23)), 0);
+  lv_obj_set_style_border_side(bar, LV_BORDER_SIDE_TOP, 0);
+  lv_obj_set_style_border_width(bar, 1, 0);
+  lv_obj_set_style_border_color(bar, lv_color_hex(this->line_color_()), 0);
+  lv_obj_set_style_pad_all(bar, 8, 0);
+  lv_obj_set_style_pad_column(bar, 8, 0);
   this->today_tab_ = lv_tabview_add_tab(this->tabview_, "Today");
   this->tasks_tab_ = lv_tabview_add_tab(this->tabview_, "Tasks");
   this->shopping_tab_ = lv_tabview_add_tab(this->tabview_, "Shopping");
@@ -510,12 +519,21 @@ void HubbubDisplay::build_() {
     lv_obj_t *button = lv_obj_get_child(bar, i);
     lv_obj_set_style_text_color(button, lv_color_hex(this->color_(0x6b7280, 0x9aa0a6)), 0);
     lv_obj_set_style_text_color(button, lv_color_hex(this->accent_), LV_STATE_CHECKED);
+    lv_obj_set_style_radius(button, 14, 0);
+    lv_obj_set_style_border_width(button, 0, 0);
+    lv_obj_set_style_border_width(button, 0, LV_STATE_CHECKED);
+    lv_obj_set_style_bg_color(button, lv_color_hex(this->accent_), LV_STATE_CHECKED);
+    lv_obj_set_style_bg_opa(button, LV_OPA_20, LV_STATE_CHECKED);
+    lv_obj_set_style_bg_color(button, lv_color_hex(this->accent_), LV_STATE_PRESSED);
+    lv_obj_set_style_bg_opa(button, LV_OPA_10, LV_STATE_PRESSED);
   }
   for (lv_obj_t *tab : {this->today_tab_, this->tasks_tab_, this->shopping_tab_}) {
     lv_obj_set_style_pad_all(tab, 12, 0);
     lv_obj_set_style_pad_row(tab, 10, 0);
     lv_obj_set_style_pad_column(tab, 12, 0);
   }
+  for (lv_obj_t *tab : {this->today_tab_, this->shopping_tab_})
+    lv_obj_set_scrollbar_mode(tab, LV_SCROLLBAR_MODE_ACTIVE);
   lv_obj_set_flex_flow(this->today_tab_, LV_FLEX_FLOW_ROW_WRAP);
   lv_obj_set_flex_flow(this->shopping_tab_, LV_FLEX_FLOW_COLUMN);
 
@@ -537,6 +555,7 @@ void HubbubDisplay::build_() {
   lv_obj_set_flex_flow(this->task_list_, LV_FLEX_FLOW_COLUMN);
   lv_obj_set_style_pad_row(this->task_list_, 10, 0);
   lv_obj_set_scroll_dir(this->task_list_, LV_DIR_VER);
+  lv_obj_set_scrollbar_mode(this->task_list_, LV_SCROLLBAR_MODE_ACTIVE);
 }
 
 void HubbubDisplay::update_header_() {

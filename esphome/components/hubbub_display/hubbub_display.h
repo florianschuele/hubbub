@@ -115,6 +115,8 @@ class HubbubDisplay : public Component {
   lv_obj_t *check_row_(lv_obj_t *parent, int kind, size_t index, bool done);
   std::string label_text_(const char *key, int n = -1) const;
   uint32_t color_(uint32_t light, uint32_t dark) const { return this->dark_ ? dark : light; }
+  /// Outlines of cards and rows, and the line above the tab bar.
+  uint32_t line_color_() const { return this->color_(0xe3e6ea, 0x2a2f36); }
 
   lvgl::LvglComponent *lvgl_{nullptr};
   text_sensor::TextSensor *source_{nullptr};

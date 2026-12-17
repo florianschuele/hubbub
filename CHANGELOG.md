@@ -23,8 +23,17 @@ All notable changes are listed here. The project follows semantic versioning.
   and the dashboard cards).
 - Mirrored calendars show why they could not be refreshed.
 
+### Changed
+
+- The ESP32 display draws its text with smooth edges, shows the chosen tab as
+  a rounded button and outlines its cards; scrollbars appear only while
+  scrolling.
+
 ### Fixed
 
+- The display guide says how to point the display at the "Today" sensor when
+  Home Assistant names it differently (another language, or the Hubbub device
+  in an area); such a display showed nothing but "Hubbub".
 - Phones split large batches of changes into requests under the gateway's
   256 KB limit; a big batch could previously keep a phone from syncing.
 
