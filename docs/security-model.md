@@ -20,7 +20,7 @@ Assistant, so a bug in it is a bug in Home Assistant.
 | Layer | What is implemented |
 |---|---|
 | Edge | Path allowlist at the tunnel/proxy ([remote-access.md](remote-access.md)); exposure self-check with repair issue and `binary_sensor.hubbub_exposure_problem` |
-| Invisibility | Anything not a valid signed request (or a pairing request during an open window) gets the same bare `404: Not Found` as an unknown path, whatever the method (no `405`). Also while remote access is off. |
+| Invisibility | Anything not a valid signed request (or a pairing request during an open window, or a calendar feed's secret address) gets the same bare `404: Not Found` as an unknown path, whatever the method (no `405`). Also while remote access is off. |
 | Authentication | ECDSA P-256 signatures with non-extractable WebCrypto keys; signed over the configured public host, method, path, timestamp, nonce and body hash; ±5 min timestamp window; nonce cache against replay; since the cache is in memory, requests signed before the gateway (re)started are refused, and so is anything not newer than the newest request each phone had sent before (saved, for phones whose clock runs fast); unknown device IDs cost the same verification work |
 | Pairing | `/pair` exists only while an admin has a window open (10 min, one device); 128-bit secret in the QR link fragment; 8-character code for manual entry with 5 attempts per window, after which only the QR code works; the phone never sends either, only an HMAC of its public key with them (the code stretched with PBKDF2 first), and Home Assistant answers with a proof of its own, so whoever terminates TLS (a tunnel provider) cannot pair a key of their own; one registration per window even for requests that arrive at the same moment; four check digits derived from credential and public key, compared on phone and in HA before an admin confirms (against someone who photographed the QR code and was quicker); a phone not confirmed within 30 minutes is revoked |
 | Authorization | A device acts as exactly one adult member, with the `member` role: no member administration, no access to devices, settings or audit log |
@@ -28,9 +28,9 @@ Assistant, so a bug in it is a bug in Home Assistant.
 | Input | Body limit 256 KB, at most 500 operations, schema validation of every field, unknown fields rejected; at most 10,000 records per collection from clients (100,000 for history: completions, redemptions, meals), tombstones included; operation IDs are remembered for 90 days against applying one twice, at most 50,000, and malformed operations not at all |
 | Rate limits | A request naming a known device (IDs are unguessable) counts only against that device's budget, so strangers cannot use up a phone's share: not from the same address (carrier NAT, café Wi-Fi), not by flooding. Everything else (pairing, unknown IDs) counts per address (IPv6 by /64) and then globally; CORS preflights have a per-address budget of their own. The request body is read only after these checks; pairing 5/min per address; 20 failed authentications in 10 min lock a public address out for 15 min, for everything but known devices. Loopback and private addresses are never locked out: there they stand for a proxy that does not pass on client addresses, or for everyone at home. A *revoked* phone that still signs correctly does not count either, so a forgotten phone cannot lock out a household behind one NAT address |
 | CORS | Only the central app origin, if enabled; never a wildcard; no credentials. Hygiene, not authentication |
-| Storage | Public keys only; a leaked backup cannot impersonate a device |
+| Storage | Public keys and hashes of feed secrets only; a leaked backup can neither impersonate a device nor read a feed |
 | Visibility | Audit log (pairing, confirmation, revocation, failed authentication, replay, lockout, on/off) in the Devices tab, 500 entries; failed attempts and lockouts are dropped first, so a flood of them cannot push out who paired or revoked a phone; `hubbub_device_paired` and `hubbub_auth_lockout` events |
-| Hygiene | Devices unused for 180 days are revoked automatically; one-click revoke; deleting a member revokes their devices |
+| Hygiene | Devices unused for 180 days are revoked automatically; one-click revoke; deleting a member revokes their devices and ends their calendar feeds |
 | Kill switch | `switch.hubbub_remote_access` |
 
 ## Calendars
@@ -191,6 +191,34 @@ Assistant, so a bug in it is a bug in Home Assistant.
 - `sensor.hubbub_today` holds today's overview (events, meals, pinboard
   notes, members with points, open tasks, shopping lists). Like every entity it is visible to all Home
   Assistant users and devices; it is kept out of the recorder's history.
+
+## Calendar feeds
+
+A phone's own calendar app (iOS Calendar, ICSx⁵ on Android) cannot sign
+requests, so `GET /api/hubbub/v1/feed/<secret>.ics` is the gateway's one
+endpoint that a bearer secret opens:
+
+- The secret is 256 bits from `secrets.token_urlsafe`. Home Assistant keeps
+  only its SHA-256 and compares in constant time; the address is shown once,
+  when it is made (by an admin in the panel, or by a phone for its own
+  member), and can be ended there at any time, effective at once. Deleting a
+  member ends their feeds; switching remote access off stops all of them.
+- A feed is read-only and holds only the household's own events (for one
+  member: theirs and the family's, or everyone's, as chosen) and the
+  members' birthdays: no mirrored calendars, no tasks, points or devices.
+  Anyone who learns the address can read that until it is ended, which is
+  why the panel and the app say so when they show it.
+- Unknown addresses get the uniform 404 and count as failed attempts of the
+  address they come from; the audit log records `feed_unknown` without the
+  path, so the log never holds a secret or a guess at one. A valid feed is
+  read at most 30 times an hour (then `429`), and every request passes the
+  per-address and global limits first. Query strings are refused.
+- Phones make and end feeds only with signed requests, only for their own
+  member, five changes an hour; at most five feeds per member.
+- The secret ends up in the calendar app's settings and, if the app syncs its
+  subscriptions, in that app's cloud (iCloud for iOS subscriptions). That is
+  the trade-off for a calendar app reading it on its own; households that
+  mind it do not make feeds.
 
 ## The phone
 

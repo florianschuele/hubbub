@@ -2,6 +2,8 @@ import { css, html, LitElement, nothing, svg } from "lit";
 import { define } from "../components/define";
 import { encode } from "uqr";
 
+import { type FeedApi, panelFeeds } from "../data/feeds";
+import "./feeds";
 import type {
   AuditEntry,
   DeviceInfo,
@@ -42,6 +44,11 @@ export class HubbubDevicesView extends LitElement {
   declare tested: Record<string, string>;
 
   private unsubscribe?: () => Promise<void>;
+  private feedApiFor?: [HaAdmin, FeedApi];
+  private get feedApi(): FeedApi {
+    if (this.feedApiFor?.[0] !== this.admin) this.feedApiFor = [this.admin, panelFeeds(this.admin)];
+    return this.feedApiFor[1];
+  }
   private ticker?: ReturnType<typeof setInterval>;
 
   constructor() {
@@ -103,7 +110,12 @@ export class HubbubDevicesView extends LitElement {
       ${this.renderSettings(snapshot)}
       ${pending.map((d) => this.renderPending(d))}
       ${snapshot.settings.enabled ? this.renderPairing(snapshot) : nothing}
-      ${this.renderDevices(snapshot)} ${this.renderTimes()} ${this.renderAudit()}
+      ${this.renderDevices(snapshot)}
+      ${this.replica.supports("calendar_feeds")
+        ? html`<hubbub-feeds .api=${this.feedApi} .replica=${this.replica} .localize=${this.localize}
+            .revision=${this.revision}></hubbub-feeds>`
+        : nothing}
+      ${this.renderTimes()} ${this.renderAudit()}
     `;
   }
 

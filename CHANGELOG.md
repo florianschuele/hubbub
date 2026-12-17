@@ -18,6 +18,12 @@ All notable changes are listed here. The project follows semantic versioning.
   and on the phone: a preview shows the events with their repeats and
   changed dates; pick which and for whom. They become ordinary events;
   importing the same file again updates them instead of adding them twice.
+- Calendar on the phone: a private subscription address for the phone's own
+  calendar app and its widgets, made in the app under *More* (for oneself) or
+  by an admin in the panel under *Devices* (for anyone): one's own events and
+  the family's, or all of them, with repeats, skipped and moved dates and
+  birthdays. Shown once; Home Assistant keeps only a hash; can be ended at
+  any time.
 - Each device can switch every mirrored calendar on or off for itself, with a
   row of toggles above the calendar (also applied to the Today view, the wall
   and the dashboard cards).

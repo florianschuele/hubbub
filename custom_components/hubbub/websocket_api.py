@@ -32,7 +32,7 @@ from .domain.pin import hash_pin, valid_pin, verify_pin
 from .domain.schema import FEATURES
 from .events import EVENT_PIN_LOCKED
 from .gateway.signature import b64url_encode
-from .gateway.state import CENTRAL_APP_ORIGIN
+from .gateway.state import CENTRAL_APP_ORIGIN, FEED_SCOPES
 from .ics import MAX_IMPORT, IcsError, calendar_name, drafts, parse
 from .sources import MAX_URL, SourceError, fetch_ics, fetch_regions, normalize_ics_url
 
@@ -687,3 +687,47 @@ async def ws_calendars_subscribe(
     except Rejected as err:
         raise ValueError(err.code) from err
     return {"calendar_id": calendar_id}
+
+
+# ------------------------------------------------------------------ feeds
+
+
+def _feeds(entry: HubbubConfigEntry) -> list[dict[str, Any]]:
+    return [f.public() for f in entry.runtime_data.remote.state.feeds.values()]
+
+
+@_admin({vol.Required("type"): "hubbub/feeds/list"})
+async def ws_feeds_list(hass: HomeAssistant, entry: HubbubConfigEntry, msg: dict[str, Any]) -> Any:
+    """Calendar feeds of every member (without their addresses)."""
+    return {"feeds": _feeds(entry)}
+
+
+@_admin(
+    {
+        vol.Required("type"): "hubbub/feeds/create",
+        vol.Required("member_id"): str,
+        vol.Required("scope"): vol.In(FEED_SCOPES),
+        vol.Optional("name"): vol.Any(None, vol.All(str, vol.Length(max=60))),
+    }
+)
+async def ws_feeds_create(
+    hass: HomeAssistant, entry: HubbubConfigEntry, msg: dict[str, Any]
+) -> Any:
+    """A feed for a member; its address is in this answer only (only a hash is kept)."""
+    if entry.runtime_data.household.get("members", msg["member_id"]) is None:
+        raise ValueError("unknown_member")
+    remote = entry.runtime_data.remote
+    settings = remote.state.settings
+    if not settings.enabled or not settings.public_url:
+        raise ValueError("remote_access_off")  # phones reach feeds through the gateway
+    feed, token = remote.state.add_feed(msg["member_id"], msg["scope"], name=msg.get("name"))
+    return {"feed": feed.public(), "url": remote.gateway.feed_url(token), "feeds": _feeds(entry)}
+
+
+@_admin({vol.Required("type"): "hubbub/feeds/revoke", vol.Required("feed_id"): str})
+async def ws_feeds_revoke(
+    hass: HomeAssistant, entry: HubbubConfigEntry, msg: dict[str, Any]
+) -> Any:
+    """Stop a feed: its address answers 404 from now on."""
+    entry.runtime_data.remote.state.revoke_feed(msg["feed_id"])
+    return {"feeds": _feeds(entry)}

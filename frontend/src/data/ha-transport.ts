@@ -1,5 +1,6 @@
 /** Transport over Home Assistant's WebSocket (HA panel and wall tablet). */
 
+import type { CreatedFeed, Feed, FeedScope } from "./feeds";
 import type { IcsDrafts } from "./ics-import";
 import type { Op, OpResult, PointsEntry, SyncResponse, Transport } from "./types";
 
@@ -186,6 +187,15 @@ export class HaAdmin {
       "hubbub/holidays/regions",
       country ? { country } : {},
     );
+  feeds = () => this.call<{ feeds: Feed[] }>("hubbub/feeds/list");
+  createFeed = (memberId: string, scope: FeedScope, name?: string) =>
+    this.call<CreatedFeed & { feeds: Feed[] }>("hubbub/feeds/create", {
+      member_id: memberId,
+      scope,
+      ...(name ? { name } : {}),
+    });
+  revokeFeed = (feedId: string) =>
+    this.call<{ feeds: Feed[] }>("hubbub/feeds/revoke", { feed_id: feedId });
   /** Show a calendar from an .ics address (the address stays on the server). */
   subscribeCalendar = (data: {
     url: string;

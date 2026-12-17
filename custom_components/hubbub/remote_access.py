@@ -14,8 +14,9 @@ from typing import TYPE_CHECKING, Any
 from aiohttp import web
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.storage import Store
+from homeassistant.util import dt as dt_util
 
-from . import ics
+from . import feed, ics
 from .const import DOMAIN, SAVE_DELAY, STORAGE_VERSION
 from .domain import Change, Household
 from .gateway.facade import GatewayFacade
@@ -165,7 +166,19 @@ async def async_setup_remote_access(
     async def read_ics(text: str) -> dict[str, Any]:
         return await hass.async_add_executor_job(ics.drafts, text)
 
-    gateway = Gateway(GatewayFacade(household, household_name, emit, read_ics), state)
+    def write_feed(member_id: str, scope: str) -> str:
+        return feed.build(
+            household.records("events"),
+            household.records("members"),
+            member_id=member_id,
+            scope=scope,
+            tz_name=hass.config.time_zone,
+            name=household_name,
+            now=dt_util.utcnow(),
+        )
+
+    facade = GatewayFacade(household, household_name, emit, read_ics, write_feed)
+    gateway = Gateway(facade, state)
     remote = RemoteAccess(state=state, gateway=gateway, store=store)
 
     @callback
@@ -181,6 +194,7 @@ async def async_setup_remote_access(
             member = household.get("members", change.record_id)
             if member is None:
                 state.revoke_member_devices(change.record_id)
+                state.revoke_member_feeds(change.record_id)
             elif member.get("kind") != "adult":
                 # phones are for adults; a member who is no longer one loses theirs
                 state.revoke_member_devices(change.record_id, reason="not_adult")

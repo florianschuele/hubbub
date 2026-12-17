@@ -101,7 +101,7 @@ prediction with the server's records.
 
 `capabilities` names the features the server offers: `members`, `shopping`,
 `tasks`, `points`, `calendar`, `meals` (from 1.0), `pinboard` (from 1.0),
-`ics_import` (from 1.1), and `push` through the gateway.
+`ics_import` and `calendar_feeds` (from 1.1), and `push` through the gateway.
 
 ## Importing an .ics file
 
@@ -153,6 +153,17 @@ right away.
 delimited JSON over a streamed response) send `{"cursor": n}` whenever
 something changed; the client then runs a round trip. The stream ends after
 five minutes and the client reconnects with a fresh signature.
+
+## Calendar feeds
+
+`GET /api/hubbub/v1/feeds` (signed) lists the phone's member's feeds
+(`{"feeds": [{"id", "member_id", "scope", "created_at", "device_id", "name",
+"last_used"}]}`); `POST` with `{"scope": "mine" | "family", "name": ...}`
+makes one and answers `{"feed": {...}, "url": "https://.../feed/<secret>.ics"}`
+(the only time the address is shown); `DELETE` with `{"id": ...}` ends one.
+Admins use `hubbub/feeds/list`, `hubbub/feeds/create` (with `member_id`) and
+`hubbub/feeds/revoke` over the WebSocket. Calendar apps read the address
+itself without a signature (see [security-model.md](security-model.md)).
 
 ## Push subscriptions
 

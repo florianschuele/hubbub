@@ -16,6 +16,7 @@ CAPABILITIES = [*FEATURES, "push"]
 
 EventSink = Callable[[str, dict[str, Any]], None]
 IcsReader = Callable[[str], Awaitable[dict[str, Any]]]
+FeedWriter = Callable[[str, str], str]  # (member_id, scope) -> .ics text
 
 
 class GatewayFacade:
@@ -27,17 +28,29 @@ class GatewayFacade:
         household_name: str,
         emit: EventSink,
         read_ics: IcsReader | None = None,
+        write_feed: FeedWriter | None = None,
     ) -> None:
         """Wrap a household."""
         self._household = household
         self._emit = emit
         self._read_ics = read_ics
+        self._write_feed = write_feed
         self.household_name = household_name
 
     @property
     def cursor(self) -> int:
         """The household's current sequence number."""
         return self._household.seq
+
+    def member_exists(self, member_id: str) -> bool:
+        """Whether the member still exists (feeds also belong to children)."""
+        return self._household.get("members", member_id) is not None
+
+    def feed_ics(self, member_id: str, scope: str) -> str:
+        """The calendar feed of a member (written by feed.build)."""
+        if self._write_feed is None:
+            raise RuntimeError("no feed writer")
+        return self._write_feed(member_id, scope)
 
     def is_adult_member(self, member_id: str) -> bool:
         """Devices may only belong to adult members."""

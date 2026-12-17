@@ -50,6 +50,7 @@ ALLOWED_METHODS = "GET, POST, DELETE"
 
 _NONCE_RE = re.compile(r"^[A-Za-z0-9_-]{16,64}$")
 _ID_RE = re.compile(r"^[0-9A-HJKMNP-TV-Z]{26}$")
+_FEED_TOKEN_RE = re.compile(r"^[A-Za-z0-9_-]{43}$")
 _BASE_HEADERS = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"}
 
 Handler = Callable[[web.Request], Awaitable[web.StreamResponse]]
@@ -97,6 +98,9 @@ class Gateway:
         self._pair_per_ip = RateLimiter(rate=5, per=60, burst=5, clock=monotonic)
         # reading a file is work for Home Assistant: a few files at a time
         self._imports_per_device = RateLimiter(rate=10, per=600, burst=5, clock=monotonic)
+        # calendar apps read a feed every 15 minutes to a few hours
+        self._reads_per_feed = RateLimiter(rate=30, per=3600, burst=10, clock=monotonic)
+        self._feed_changes_per_device = RateLimiter(rate=5, per=3600, burst=5, clock=monotonic)
         self._lockout = Lockout(max_failures=20, period=600, duration=900, clock=monotonic)
         self._failure_logged: RateLimiter = RateLimiter(rate=1, per=60, burst=1, clock=monotonic)
 
@@ -110,6 +114,10 @@ class Gateway:
             ("GET", f"{PREFIX}/pair/status", "pair_status"),
             ("POST", f"{PREFIX}/sync", "sync"),
             ("POST", f"{PREFIX}/calendar/read", "read_ics"),
+            ("GET", f"{PREFIX}/feed/{{name}}", "feed"),
+            ("GET", f"{PREFIX}/feeds", "feeds_list"),
+            ("POST", f"{PREFIX}/feeds", "feeds_create"),
+            ("DELETE", f"{PREFIX}/feeds", "feeds_revoke"),
             ("GET", f"{PREFIX}/stream", "stream"),
             ("DELETE", f"{PREFIX}/device", "sign_out"),
             ("GET", f"{PREFIX}/push/subscribe", "push_get"),
@@ -118,6 +126,7 @@ class Gateway:
             ("OPTIONS", f"{PREFIX}/pair/status", "preflight"),
             ("OPTIONS", f"{PREFIX}/sync", "preflight"),
             ("OPTIONS", f"{PREFIX}/calendar/read", "preflight"),
+            ("OPTIONS", f"{PREFIX}/feeds", "preflight"),
             ("OPTIONS", f"{PREFIX}/stream", "preflight"),
             ("OPTIONS", f"{PREFIX}/device", "preflight"),
             ("OPTIONS", f"{PREFIX}/push/subscribe", "preflight"),
@@ -271,6 +280,75 @@ class Gateway:
             return self._json(request, await self.facade.read_ics(text))
         except ValueError as err:
             return self._json(request, {"error": str(err)}, status=400)
+
+    # ------------------------------------------------------------------ feeds
+
+    async def _handle_feed(self, request: web.Request) -> web.StreamResponse:
+        """A calendar app reads a feed: the secret in the address is the credential.
+
+        Calendar apps cannot sign requests or send headers, so this is the one
+        endpoint without a signature: unknown addresses count as failures
+        against the address they come from, like a bad signature.
+        """
+        self._check_enabled(request)
+        ip = self._check_ip(request)
+        name = request.match_info.get("name", "")
+        token = name.removesuffix(".ics")
+        feed = (
+            self.state.feed_for(token)
+            if name.endswith(".ics") and _FEED_TOKEN_RE.fullmatch(token)
+            else None
+        )
+        if feed is None or not self.facade.member_exists(feed.member_id):
+            # the path holds the secret (or a guess at one): not into the log
+            self._failure(request, ip, None, "feed_unknown", detail=f"{PREFIX}/feed")
+            raise NotFound
+        if not self._reads_per_feed.allow(feed.id):
+            return web.Response(status=429, headers={**_BASE_HEADERS, "Retry-After": "600"})
+        self.state.feed_used(feed)
+        return web.Response(
+            body=self.facade.feed_ics(feed.member_id, feed.scope).encode(),
+            content_type="text/calendar",
+            charset="utf-8",
+            headers={
+                **_BASE_HEADERS,
+                "Content-Disposition": 'inline; filename="hubbub.ics"',
+                "Referrer-Policy": "no-referrer",
+            },
+        )
+
+    def feed_url(self, token: str) -> str:
+        """The address of a feed (with its secret)."""
+        return f"{self.state.settings.public_url}{PREFIX}/feed/{token}.ics"
+
+    async def _handle_feeds_list(self, request: web.Request) -> web.StreamResponse:
+        device, _ = await self._authenticate(request, {DEVICE_ACTIVE})
+        feeds = [f.public() for f in self.state.feeds.values() if f.member_id == device.member_id]
+        return self._json(request, {"feeds": feeds})
+
+    async def _handle_feeds_create(self, request: web.Request) -> web.StreamResponse:
+        """A feed for the phone's own member; its address is in this answer only."""
+        device, body = await self._authenticate(request, {DEVICE_ACTIVE})
+        payload = _json_object(body)
+        scope, name = payload.get("scope", "mine"), payload.get("name")
+        if not isinstance(scope, str) or not (name is None or isinstance(name, str)):
+            return self._json(request, {"error": "invalid_request"}, status=400)
+        if not self._feed_changes_per_device.allow(device.id):
+            return self._json(request, {"error": "too_many_requests"}, status=429)
+        try:
+            feed, token = self.state.add_feed(device.member_id, scope, device.id, name)
+        except ValueError as err:
+            return self._json(request, {"error": str(err)}, status=400)
+        return self._json(request, {"feed": feed.public(), "url": self.feed_url(token)})
+
+    async def _handle_feeds_revoke(self, request: web.Request) -> web.StreamResponse:
+        device, body = await self._authenticate(request, {DEVICE_ACTIVE})
+        feed_id = _json_object(body).get("id")
+        feed = self.state.feeds.get(feed_id) if isinstance(feed_id, str) else None
+        if feed is None or feed.member_id != device.member_id:
+            return self._json(request, {"error": "unknown_feed"}, status=400)
+        self.state.revoke_feed(feed.id, device_id=device.id)
+        return web.Response(status=204, headers={**_BASE_HEADERS, **self._cors(request)})
 
     async def _handle_stream(self, request: web.Request) -> web.StreamResponse:
         device, _ = await self._authenticate(request, {DEVICE_ACTIVE})
@@ -488,13 +566,22 @@ class Gateway:
         self.state.accepted(device, int(timestamp))
         return device, body
 
-    def _failure(self, request: web.Request, ip: str, device_id: str | None, kind: str) -> None:
+    def _failure(
+        self,
+        request: web.Request,
+        ip: str,
+        device_id: str | None,
+        kind: str,
+        detail: str | None = None,
+    ) -> None:
         # Behind a proxy that does not pass on the client's address, every phone
         # shares one address: locking it out would lock out the family. Guessing
         # gains nothing there anyway (signatures, five codes per pairing window).
         if shared_address(request.remote):
             if self._failure_logged.allow(ip):
-                self.state.log(kind, device_id=device_id, source_ip=ip, detail=request.path)
+                self.state.log(
+                    kind, device_id=device_id, source_ip=ip, detail=detail or request.path
+                )
                 self.state.changed()
             return
         if self._lockout.fail(ip):
@@ -502,7 +589,7 @@ class Gateway:
             self.state.changed()
             self.facade.emit("hubbub_auth_lockout", {"source_ip": ip})
         elif self._failure_logged.allow(ip):
-            self.state.log(kind, device_id=device_id, source_ip=ip, detail=request.path)
+            self.state.log(kind, device_id=device_id, source_ip=ip, detail=detail or request.path)
             self.state.changed()
 
 

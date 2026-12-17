@@ -38,6 +38,10 @@ Assistant itself.
     [OpenHolidays API](https://www.openholidaysapi.org) (data under the Open
     Database License). Home Assistant asks it once a day, sending only the
     region and the language.
+- **Calendar on the phone:** a private subscription address per person for
+  the phone's own calendar app and its widgets (iPhone Calendar, ICSx⁵ on
+  Android): their events and the family's, or everyone's, read-only, through
+  the same remote access as the app
 - `calendar.hubbub_family` and one `calendar.hubbub_<member>` per person, so
   Hubbub events work with HA's calendar page, calendar triggers and the
   `calendar.*` actions; events created or changed there (including "only this

@@ -1,7 +1,8 @@
-"""Gateway state: settings, paired devices and the audit log.
+"""Gateway state: settings, paired devices, calendar feeds and the audit log.
 
-Persisted separately from planner data. The server keeps only public keys,
-so a leaked backup cannot be used to impersonate a device.
+Persisted separately from planner data. The server keeps only public keys
+and the hashes of feed addresses, so a leaked backup cannot be used to
+impersonate a device or to read a feed.
 """
 
 from __future__ import annotations
@@ -9,7 +10,9 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from dataclasses import asdict, dataclass, field, fields
 from datetime import UTC, datetime, timedelta
+import hashlib
 import logging
+import secrets
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -19,7 +22,7 @@ from .pairing import PENDING_FOR
 _LOGGER = logging.getLogger(__name__)
 
 CENTRAL_APP_ORIGIN = "https://hubbub.schuele-embedded.de"
-_NOISE = frozenset({"auth_failed", "replay", "pairing_failed", "lockout"})
+_NOISE = frozenset({"auth_failed", "replay", "pairing_failed", "lockout", "feed_unknown"})
 AUDIT_LIMIT = 500
 INACTIVE_AFTER = timedelta(days=180)
 
@@ -160,6 +163,40 @@ def push_service(endpoint: str) -> str:
     return host
 
 
+FEED_SCOPES = ("mine", "family")
+FEEDS_PER_MEMBER = 5
+FEED_SEEN_EVERY = timedelta(hours=1)  # how often last_used is saved
+
+
+def feed_hash(token: str) -> str:
+    """What is stored of a feed address's secret."""
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+@dataclass
+class Feed:
+    """A calendar subscription address: a phone's calendar app reads it.
+
+    The address carries a secret (it is the only credential a calendar app
+    can send); only its hash is stored, so the address is shown once.
+    """
+
+    id: str
+    member_id: str
+    scope: str  # "mine": their events and the family's; "family": everyone's
+    token_hash: str
+    created_at: str
+    device_id: str | None = None  # the phone that asked for it; None: the panel
+    name: str | None = None
+    last_used: str | None = None
+
+    def public(self) -> dict[str, Any]:
+        """Representation for the panel and the phone (no hash)."""
+        data = asdict(self)
+        del data["token_hash"]
+        return data
+
+
 @dataclass
 class AuditEntry:
     """Something security-relevant happened."""
@@ -184,6 +221,7 @@ class GatewayState:
 
     settings: Settings = field(default_factory=Settings)
     devices: dict[str, Device] = field(default_factory=dict)
+    feeds: dict[str, Feed] = field(default_factory=dict)
     audit: list[AuditEntry] = field(default_factory=list)
     # the application server key for Web Push (private value, base64url)
     vapid_key: str | None = None
@@ -200,6 +238,7 @@ class GatewayState:
         state = cls(
             settings=_known(Settings, data.get("settings", {})),
             devices={d["id"]: _known(Device, d) for d in data.get("devices", [])},
+            feeds={f["id"]: _known(Feed, f) for f in data.get("feeds", [])},
             audit=[_known(AuditEntry, a) for a in data.get("audit", [])],
             vapid_key=data.get("vapid_key"),
         )
@@ -212,6 +251,7 @@ class GatewayState:
         return {
             "settings": asdict(self.settings),
             "devices": [asdict(d) for d in self.devices.values()],
+            "feeds": [asdict(f) for f in self.feeds.values()],
             "audit": [asdict(a) for a in self.audit],
             "vapid_key": self.vapid_key,
         }
@@ -407,6 +447,65 @@ class GatewayState:
         for device in list(self.devices.values()):
             if device.member_id == member_id and device.status != DEVICE_REVOKED:
                 self.revoke_device(device.id, reason=reason)
+
+    # ------------------------------------------------------------------ feeds
+
+    def add_feed(
+        self,
+        member_id: str,
+        scope: str,
+        device_id: str | None = None,
+        name: str | None = None,
+    ) -> tuple[Feed, str]:
+        """A new feed and the secret for its address (shown once, then only hashed)."""
+        if scope not in FEED_SCOPES:
+            raise ValueError("invalid_scope")
+        if sum(f.member_id == member_id for f in self.feeds.values()) >= FEEDS_PER_MEMBER:
+            raise ValueError("too_many_feeds")
+        token = secrets.token_urlsafe(32)
+        feed = Feed(
+            id=new_ulid(),
+            member_id=member_id,
+            scope=scope,
+            token_hash=feed_hash(token),
+            created_at=iso(self.now()),
+            device_id=device_id,
+            name=name[:60] if name else None,
+        )
+        self.feeds[feed.id] = feed
+        self.log("feed_created", device_id=device_id, detail=feed.id)
+        self.changed()
+        return feed, token
+
+    def feed_for(self, token: str) -> Feed | None:
+        """The feed whose address carries this secret."""
+        wanted = feed_hash(token)
+        return next(
+            (f for f in self.feeds.values() if secrets.compare_digest(f.token_hash, wanted)),
+            None,
+        )
+
+    def feed_used(self, feed: Feed) -> None:
+        """A calendar app read the feed (saved at most hourly)."""
+        now = self.now()
+        if feed.last_used is None or now - datetime.fromisoformat(feed.last_used) >= (
+            FEED_SEEN_EVERY
+        ):
+            feed.last_used = iso(now)
+            for saver in list(self._savers):
+                saver()
+
+    def revoke_feed(self, feed_id: str, device_id: str | None = None) -> None:
+        """Forget a feed: its address stops working at once."""
+        if self.feeds.pop(feed_id, None) is None:
+            raise KeyError("unknown_feed")
+        self.log("feed_revoked", device_id=device_id, detail=feed_id)
+        self.changed()
+
+    def revoke_member_feeds(self, member_id: str) -> None:
+        """A member was deleted: their feeds go too."""
+        for feed in [f for f in self.feeds.values() if f.member_id == member_id]:
+            self.revoke_feed(feed.id)
 
     # ------------------------------------------------------------------ audit
 

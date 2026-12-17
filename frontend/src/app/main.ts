@@ -37,7 +37,9 @@ import "../views/today-view";
 import "../views/shopping-view";
 import "../views/tasks-view";
 import { normalizeGatewayUrl, type PairingInvite, parsePairingFragment } from "./pairing-link";
+import { phoneFeeds } from "../data/feeds";
 import type { IcsDrafts } from "../data/ics-import";
+import "../views/feeds";
 
 const SUSPECT_RETRY_MS = 15 * 60 * 1000;
 
@@ -547,6 +549,11 @@ export class HubbubApp extends LitElement {
       ${this.identity
         ? html`<hubbub-push-settings .identity=${this.identity}
             .localize=${this.localize}></hubbub-push-settings>`
+        : nothing}
+      ${this.identity && this.replica?.supports("calendar_feeds")
+        ? html`<hubbub-feeds .api=${phoneFeeds(this.identity)} .replica=${this.replica}
+            .localize=${this.localize} .revision=${this.revision}
+            .memberId=${this.identity.memberId}></hubbub-feeds>`
         : nothing}
       <section class="card">
         <dl>
