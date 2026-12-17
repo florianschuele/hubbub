@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any
 
 from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 import voluptuous as vol
 
@@ -32,6 +33,7 @@ from .domain.schema import FEATURES
 from .events import EVENT_PIN_LOCKED
 from .gateway.signature import b64url_encode
 from .gateway.state import CENTRAL_APP_ORIGIN
+from .sources import SourceError, fetch_regions
 
 if TYPE_CHECKING:
     from homeassistant.auth.models import User
@@ -591,3 +593,30 @@ async def ws_notifications_test(
     )
     push = state.devices[device.id].push
     return {"sent": bool(sent), "error": push.get("last_error") if push else "push_expired"}
+
+
+_REGIONS_CACHE = f"{DOMAIN}_holiday_regions"
+
+
+@_admin(
+    {
+        vol.Required("type"): "hubbub/holidays/regions",
+        vol.Optional("country"): vol.All(str, vol.Length(max=2)),
+    }
+)
+async def ws_holiday_regions(
+    hass: HomeAssistant, entry: HubbubConfigEntry, msg: dict[str, Any]
+) -> Any:
+    """Countries, or a country's regions, for adding school or public holidays."""
+    language = (hass.config.language or "en").split("-")[0]
+    country = msg.get("country")
+    cache: dict[tuple[str, str | None], list[dict[str, str]]] = hass.data.setdefault(
+        _REGIONS_CACHE, {}
+    )
+    if (language, country) not in cache:
+        try:
+            regions = await fetch_regions(async_get_clientsession(hass), language, country)
+        except SourceError as err:
+            raise ValueError(err.code) from err
+        cache[language, country] = regions
+    return {"regions": cache[language, country], "country": hass.config.country}

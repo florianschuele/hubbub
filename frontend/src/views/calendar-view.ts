@@ -16,18 +16,18 @@ import {
   type Occurrence,
   wallOf,
 } from "../data/agenda";
+import type { HaAdmin } from "../data/ha-transport";
+import { hiddenCalendars, setCalendarHidden } from "../data/hidden-calendars";
 import type { Replica } from "../data/replica";
 import { concerns, occurrencesBetween } from "../data/today";
+import type { HaCalendar } from "./calendar-sources";
+import "./calendar-sources";
 import type { Member } from "../data/types";
 import type { Key, Localize } from "../localize";
 
 export type CalendarMode = "agenda" | "day" | "week" | "month";
 
-/** A calendar entity offered to admins for mirroring. */
-export interface HaCalendar {
-  entity_id: string;
-  name: string;
-}
+export type { HaCalendar } from "./calendar-sources";
 
 const REPEATS = [
   ["", "calendar.repeat.none"],
@@ -39,7 +39,6 @@ const REPEATS = [
 ] as const;
 const REMINDERS = [0, 10, 30, 60, 1440];
 const AGENDA_DAYS = 30;
-const PALETTE = ["#3f88c5", "#e94f37", "#44af69", "#f6ae2d", "#8e5ea2", "#2ec4b6", "#ff6f91"];
 
 /** Split a stored rule into the base rule and an optional UNTIL date. */
 export function splitRule(rule: string | null): { base: string; until: string } {
@@ -81,6 +80,8 @@ export class HubbubCalendarView extends LitElement {
     me: { attribute: false },
     isAdmin: { type: Boolean },
     haCalendars: { attribute: false },
+    admin: { attribute: false },
+    hiddenLayers: { state: true },
     mode: { state: true },
     anchor: { state: true },
     filter: { state: true },
@@ -96,6 +97,9 @@ export class HubbubCalendarView extends LitElement {
   declare me: string | null;
   declare isAdmin: boolean;
   declare haCalendars: HaCalendar[];
+  declare admin: HaAdmin | undefined;
+  /** external calendars hidden on this device */
+  declare hiddenLayers: Set<string>;
   declare mode: CalendarMode;
   declare anchor: string;
   declare filter: string;
@@ -109,6 +113,7 @@ export class HubbubCalendarView extends LitElement {
     this.me = null;
     this.isAdmin = false;
     this.haCalendars = [];
+    this.hiddenLayers = hiddenCalendars();
     this.mode = (localStorage.getItem("hubbub.calendar.mode") as CalendarMode | null) ?? "agenda";
     this.anchor = localDay(new Date());
     this.filter = "all";
@@ -122,7 +127,7 @@ export class HubbubCalendarView extends LitElement {
 
   /** Everything that overlaps [from, to), filtered by member. */
   private occurrences(from: Date, to: Date): Occurrence[] {
-    const all = occurrencesBetween(this.replica, from, to);
+    const all = occurrencesBetween(this.replica, from, to, this.hiddenLayers);
     return this.filter === "all" ? all : all.filter((o) => concerns(o, this.filter));
   }
 
@@ -163,12 +168,17 @@ export class HubbubCalendarView extends LitElement {
             @click=${() => (this.filter = m.id)}>${avatar(m)} ${m.name}</button>`,
         )}
       </div>
+      ${this.renderLayers()}
       ${this.editing ? this.renderEditor(this.editing) : nothing}
       ${this.mode === "agenda" ? this.renderAgenda() : nothing}
       ${this.mode === "day" ? this.renderDay() : nothing}
       ${this.mode === "week" ? this.renderWeek() : nothing}
       ${this.mode === "month" ? this.renderMonth() : nothing}
-      ${this.isAdmin ? this.renderCalendars() : nothing}
+      ${this.isAdmin
+        ? html`<hubbub-calendar-sources .replica=${this.replica} .localize=${this.localize}
+            .revision=${this.revision} .haCalendars=${this.haCalendars}
+            .admin=${this.admin}></hubbub-calendar-sources>`
+        : nothing}
     `;
   }
 
@@ -292,7 +302,7 @@ export class HubbubCalendarView extends LitElement {
     const meta = [
       o.event?.category,
       o.location,
-      o.calendar ? t("calendar.external", { name: o.calendar.name || o.calendar.entity_id }) : null,
+      o.calendar ? t("calendar.external", { name: o.calendar.name || o.calendar.entity_id || "" }) : null,
       o.event?.rrule || o.event?.recurrence_of ? `↻ ${t("calendar.repeats")}` : null,
     ].filter(Boolean);
     return html`<li @click=${() => this.open(o)} class=${o.kind}>
@@ -330,50 +340,23 @@ export class HubbubCalendarView extends LitElement {
     return text;
   }
 
-  // ------------------------------------------------------------- admin
+  // ------------------------------------------------------------ layers
 
-  private renderCalendars() {
-    const t = this.localize;
-    const selected = new Map(this.replica.list("external_calendars").map((c) => [c.entity_id, c]));
-    return html`<details class="card calendars">
-      <summary><h2>${t("calendar.calendars")}</h2></summary>
-      <p class="empty">${t("calendar.calendars_hint")}</p>
-      ${this.haCalendars.length === 0 ? html`<p class="empty">${t("calendar.no_calendars")}</p>` : nothing}
-      <ul>
-        ${this.haCalendars.map((cal, i) => {
-          const record = selected.get(cal.entity_id);
-          return html`<li class="calendar-row">
-            <label>
-              <input type="checkbox" .checked=${!!record} @change=${(e: Event) =>
-                (e.target as HTMLInputElement).checked
-                  ? this.replica.create("external_calendars", {
-                      entity_id: cal.entity_id,
-                      name: cal.name,
-                      color: PALETTE[i % PALETTE.length],
-                    })
-                  : record && this.replica.delete("external_calendars", record.id)} />
-              ${cal.name}
-            </label>
-            ${record
-              ? html`<input type="color" .value=${record.color ?? "#3f88c5"} @change=${(e: Event) =>
-                    this.replica.put("external_calendars", record.id, {
-                      color: (e.target as HTMLInputElement).value,
-                    })} />
-                  <select @change=${(e: Event) =>
-                    this.replica.put("external_calendars", record.id, {
-                      member_id: (e.target as HTMLSelectElement).value || null,
-                    })}>
-                    <option value="">${t("calendar.belongs_to")}: ${t("calendar.nobody")}</option>
-                    ${this.members().map(
-                      (m) => html`<option value=${m.id} ?selected=${record.member_id === m.id}>
-                        ${t("calendar.belongs_to")}: ${m.name}</option>`,
-                    )}
-                  </select>`
-              : nothing}
-          </li>`;
-        })}
-      </ul>
-    </details>`;
+  /** Switch each external calendar on or off on this device. */
+  private renderLayers() {
+    const calendars = this.replica
+      .list("external_calendars")
+      .sort((a, b) => a.created_at.localeCompare(b.created_at));
+    if (!calendars.length) return nothing;
+    return html`<div class="chips layers" role="group" aria-label=${this.localize("calendar.layers")}>
+      ${calendars.map((c) => {
+        const shown = !this.hiddenLayers.has(c.id);
+        return html`<button class="chip ${shown ? "active" : ""}" aria-pressed=${shown}
+          @click=${() => (this.hiddenLayers = setCalendarHidden(c.id, shown))}>
+          <span class="dot" style=${styleMap({ background: c.color ?? "var(--primary-color)" })}></span>
+          ${c.name || c.entity_id || c.region}</button>`;
+      })}
+    </div>`;
   }
 
   // ------------------------------------------------------------ editor
@@ -876,27 +859,15 @@ export class HubbubCalendarView extends LitElement {
       .notes {
         white-space: pre-wrap;
       }
-      .calendars summary {
-        cursor: pointer;
-        list-style: none;
+      .layers .dot {
+        display: inline-block;
+        width: 10px;
+        height: 10px;
+        border-radius: 50%;
+        margin-right: 4px;
       }
-      .calendars summary h2 {
-        display: inline;
-      }
-      .calendar-row {
-        cursor: default;
-        gap: 12px;
-        flex-wrap: wrap;
-      }
-      .calendar-row label {
-        flex: 1;
-        display: flex;
-        align-items: center;
-        gap: 8px;
-      }
-      input[type="color"] {
-        width: 40px;
-        padding: 2px;
+      .layers .chip:not(.active) .dot {
+        opacity: 0.35;
       }
       @media (max-width: 600px) {
         .week {

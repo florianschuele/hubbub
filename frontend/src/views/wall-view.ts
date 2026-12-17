@@ -12,6 +12,7 @@ import { localToday } from "../data/recurrence";
 import type { Replica } from "../data/replica";
 import type { SyncStatus } from "../data/sync-engine";
 import { occurrencesBetween, weatherOf } from "../data/today";
+import { hiddenCalendars } from "../data/hidden-calendars";
 import type { Member, Op, Task } from "../data/types";
 import { ulid } from "../data/ulid";
 import {
@@ -237,7 +238,7 @@ export class HubbubWallView extends LitElement {
   private renderWeek() {
     const t = this.localize;
     const first = localDay(this.now);
-    const all = occurrencesBetween(this.replica, dayStart(first), dayStart(addDays(first, 7)));
+    const all = occurrencesBetween(this.replica, dayStart(first), dayStart(addDays(first, 7)), hiddenCalendars());
     const days = Array.from({ length: 7 }, (_, i) => addDays(first, i));
     return html`<section class="card week">
       <h2>${t("wall.week")}</h2>
@@ -394,7 +395,7 @@ export class HubbubWallView extends LitElement {
 
   private renderMyDay(memberId: string) {
     const day = localDay(this.now);
-    const items = occurrencesBetween(this.replica, this.now, dayStart(addDays(day, 1))).filter(
+    const items = occurrencesBetween(this.replica, this.now, dayStart(addDays(day, 1)), hiddenCalendars()).filter(
       (o) => o.members.includes(memberId) || (o.members.length === 0 && o.kind !== "external"),
     );
     if (!items.length) return nothing;

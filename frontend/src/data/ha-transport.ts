@@ -150,6 +150,12 @@ export interface AuditEntry {
   detail: string | null;
 }
 
+/** A country or one of its regions, as offered for school and public holidays. */
+export interface HolidayRegion {
+  code: string;
+  name: string;
+}
+
 export class HaAdmin {
   constructor(private readonly connection: HaConnection) {}
 
@@ -169,6 +175,12 @@ export class HaAdmin {
   audit = () => this.call<AuditEntry[]>("hubbub/audit");
   setPin = (memberId: string, pin: string | null) =>
     this.call<null>("hubbub/member/set_pin", { member_id: memberId, pin });
+  /** Countries, or the regions of one; `country` is Home Assistant's own. */
+  holidayRegions = (country?: string) =>
+    this.call<{ regions: HolidayRegion[]; country: string | null }>(
+      "hubbub/holidays/regions",
+      country ? { country } : {},
+    );
   selectWeather = (entityId: string | null) =>
     this.call<{ entity_id: string | null }>("hubbub/weather/select", { entity_id: entityId });
   notificationTimes = () => this.call<NotificationTimes>("hubbub/notifications/get");

@@ -10,6 +10,7 @@ import { mealsOn, slotOf } from "../data/meals";
 import type { HaAdmin } from "../data/ha-transport";
 import type { Replica } from "../data/replica";
 import { partOfDay, todaySummary, weatherIcon, weatherOf } from "../data/today";
+import { hiddenCalendars } from "../data/hidden-calendars";
 import type { Task, Weather } from "../data/types";
 import type { Key, Localize } from "../localize";
 import "./pinboard";
@@ -163,7 +164,7 @@ export class HubbubTodayView extends LitElement {
 
   override render() {
     const t = this.localize;
-    const summary = todaySummary(this.replica, this.now, this.me);
+    const summary = todaySummary(this.replica, this.now, this.me, hiddenCalendars());
     const me = this.me ? this.replica.get("members", this.me) : undefined;
     const greeting = t(`today.greeting.${partOfDay(this.now)}` as Key);
     const waiting = pendingCompletions(this.replica).length +

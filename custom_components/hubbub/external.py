@@ -1,17 +1,24 @@
-"""Mirror selected Home Assistant calendars into the household (read-only).
+"""Mirror external calendars into the household (read-only).
 
 Phones never talk to Home Assistant itself, so they cannot read its calendars.
 Instead, the calendars an admin picks are copied into the ``external_events``
 collection for a window around today, and sync to every device like
-everything else. The copy is refreshed when one of the calendars reports a
-change, when the selection changes, and every 15 minutes as a fallback.
+everything else. Sources:
+
+- a Home Assistant calendar entity: refreshed when it reports a change, when
+  the selection changes, and every 15 minutes as a fallback;
+- a subscribed .ics address (for example Google's private address): fetched
+  every 30 minutes;
+- school or public holidays of a region (OpenHolidays API): fetched daily.
+
+A source that cannot be read keeps its last copy, and its record says why.
 """
 
 from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable
-from datetime import timedelta
+from datetime import datetime, timedelta
 import logging
 from typing import Any
 
@@ -19,6 +26,7 @@ from homeassistant.components.calendar import DATA_COMPONENT, CalendarEntity
 from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.event import (
     async_call_later,
     async_track_state_change_event,
@@ -26,8 +34,10 @@ from homeassistant.helpers.event import (
 )
 from homeassistant.util import dt as dt_util
 
+from . import ics
 from .const import DOMAIN
 from .domain import Change, Household
+from .sources import SourceError, fetch_holidays, fetch_ics
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -35,6 +45,13 @@ REFRESH_INTERVAL = timedelta(minutes=15)
 PAST = timedelta(days=14)
 FUTURE = timedelta(days=180)
 DEBOUNCE_SECONDS = 2.0
+# how often Hubbub fetches the sources it reads itself
+FETCH_EVERY = {
+    "ics": timedelta(minutes=30),
+    "school_holidays": timedelta(hours=24),
+    "public_holidays": timedelta(hours=24),
+}
+RETRY_AFTER = timedelta(minutes=30)
 
 
 class ExternalMirror:
@@ -51,6 +68,8 @@ class ExternalMirror:
         self._pending: CALLBACK_TYPE | None = None
         # entity_id -> (entity, unsubscribe) for change notifications
         self._watching: dict[str, tuple[CalendarEntity, CALLBACK_TYPE]] = {}
+        # calendar id -> (what was fetched, when, whether it worked)
+        self._fetched: dict[str, tuple[str, datetime, bool]] = {}
 
     @callback
     def async_start(self) -> None:
@@ -102,7 +121,11 @@ class ExternalMirror:
 
     @callback
     def _follow_states(self) -> None:
-        entity_ids = frozenset(c["entity_id"] for c in self.household.records("external_calendars"))
+        entity_ids = frozenset(
+            c["entity_id"]
+            for c in self.household.records("external_calendars")
+            if (c.get("source") or "entity") == "entity" and c.get("entity_id")
+        )
         self._watch_entities(entity_ids)
         if entity_ids == self._tracked:
             return
@@ -164,13 +187,58 @@ class ExternalMirror:
             now = dt_util.now()
             start = dt_util.start_of_local_day(now) - PAST
             end = dt_util.start_of_local_day(now) + FUTURE
-            for calendar in self.household.records("external_calendars"):
-                entity_id = calendar["entity_id"]
+            calendars = self.household.records("external_calendars")
+            for calendar in calendars:
+                source = calendar.get("source") or "entity"
+                if source != "entity":
+                    await self._fetch_source(calendar, source, now, start, end)
+                    continue
+                entity_id = calendar.get("entity_id") or ""
                 if self._is_own(entity_id):
                     continue  # never mirror Hubbub's own calendars
                 events = await self._fetch(entity_id, start, end)
                 if events is not None:
                     self.household.mirror_external(calendar["id"], events)
+            current = {c["id"] for c in calendars}
+            for calendar_id in self._fetched.keys() - current:
+                del self._fetched[calendar_id]
+
+    async def _fetch_source(
+        self, calendar: dict[str, Any], source: str, now: datetime, start: Any, end: Any
+    ) -> None:
+        """Fetch a holiday calendar or an .ics address when it is due."""
+        calendar_id = calendar["id"]
+        key = "\0".join((source, calendar.get("region") or "", calendar.get("url") or ""))
+        last = self._fetched.get(calendar_id)
+        if last is not None and last[0] == key:
+            wait = FETCH_EVERY[source] if last[2] else RETRY_AFTER
+            if now - last[1] < wait:
+                return
+        session = async_get_clientsession(self.hass)
+        error: str | None = None
+        items: list[dict[str, Any]] | None = None
+        try:
+            if source == "ics":
+                if not calendar.get("url"):
+                    raise SourceError("no_url")
+                text = await fetch_ics(session, calendar["url"])
+                items = await self.hass.async_add_executor_job(
+                    _read_ics, text, start, end, dt_util.get_default_time_zone()
+                )
+            else:
+                language = (self.hass.config.language or "en").split("-")[0]
+                items = await fetch_holidays(
+                    session, source, calendar.get("region") or "", language, now.date()
+                )
+        except (SourceError, ics.IcsError) as err:
+            error = err.code
+        except ValueError:
+            error = "invalid"
+        self._fetched[calendar_id] = (key, now, error is None)
+        if items is not None:
+            self.household.mirror_external(calendar_id, items)
+        if calendar.get("error") != error and self.household.get("external_calendars", calendar_id):
+            self.household.set_private_field("external_calendars", calendar_id, "error", error)
 
     async def _fetch(self, entity_id: str, start: Any, end: Any) -> list[dict[str, Any]] | None:
         """Events of one calendar, or None if it cannot be read right now."""
@@ -192,3 +260,8 @@ class ExternalMirror:
         if not isinstance(result, dict) or not isinstance(result.get("events"), list):
             return None
         return [e for e in result["events"] if isinstance(e, dict) and "start" in e and "end" in e]
+
+
+def _read_ics(text: str, start: datetime, end: datetime, tz: Any) -> list[dict[str, Any]]:
+    """Parse and expand in one executor job."""
+    return ics.occurrences(ics.parse(text), start, end, tz)

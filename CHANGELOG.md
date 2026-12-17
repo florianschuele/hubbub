@@ -4,6 +4,16 @@ All notable changes are listed here. The project follows semantic versioning.
 
 ## [Unreleased]
 
+### Added
+
+- School and public holidays of a country or region, from the OpenHolidays
+  API: an admin adds them under *Calendar → More calendars*; they sync to
+  every device like other mirrored calendars and are fetched once a day.
+- Each device can switch every mirrored calendar on or off for itself, with a
+  row of toggles above the calendar (also applied to the Today view, the wall
+  and the dashboard cards).
+- Mirrored calendars show why they could not be refreshed.
+
 ### Fixed
 
 - Remote access: the public address can no longer be set to the phone app's

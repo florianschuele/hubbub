@@ -225,7 +225,7 @@ export class HubbubPanel extends LitElement {
       case "calendar":
         return html`<hubbub-calendar-view .replica=${this.replica} .localize=${this.localize}
           .revision=${this.revision} .me=${this.info!.member_id} .isAdmin=${this.info!.is_admin}
-          .haCalendars=${this.haCalendars()}></hubbub-calendar-view>`;
+          .haCalendars=${this.haCalendars()} .admin=${this.admin}></hubbub-calendar-view>`;
       case "rewards":
         return html`<hubbub-rewards-view .replica=${this.replica} .localize=${this.localize}
           .revision=${this.revision} .me=${this.info!.member_id} .isAdult=${this.info!.is_adult}

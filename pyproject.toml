@@ -28,6 +28,7 @@ python_version = "3.14"
 strict = true
 ignore_missing_imports = true
 packages = ["custom_components.hubbub.domain", "custom_components.hubbub.gateway"]
+modules = ["custom_components.hubbub.ics", "custom_components.hubbub.sources"]
 
 # Strict typing for the HA-free layers; the HA glue is checked by tests and hassfest.
 [[tool.mypy.overrides]]
@@ -40,5 +41,7 @@ module = [
   "custom_components.hubbub.domain.*",
   "custom_components.hubbub.gateway",
   "custom_components.hubbub.gateway.*",
+  "custom_components.hubbub.ics",
+  "custom_components.hubbub.sources",
 ]
 ignore_errors = false

@@ -15,8 +15,16 @@ import type { Replica } from "./replica";
 import type { Task, Weather } from "./types";
 
 /** Own events, mirrored calendars and birthdays overlapping [from, to). */
-export function occurrencesBetween(replica: Replica, from: Date, to: Date): Occurrence[] {
-  const calendars = new Map(replica.list("external_calendars").map((c) => [c.id, c]));
+/** Everything in [from, to), without the external calendars hidden on this device. */
+export function occurrencesBetween(
+  replica: Replica,
+  from: Date,
+  to: Date,
+  hidden: ReadonlySet<string> = new Set(),
+): Occurrence[] {
+  const calendars = new Map(
+    replica.list("external_calendars").filter((c) => !hidden.has(c.id)).map((c) => [c.id, c]),
+  );
   return [
     ...expandEvents(replica.list("events"), from, to),
     ...externalOccurrences(replica.list("external_events"), calendars, from, to),
@@ -52,10 +60,15 @@ export interface TodaySummary {
   birthdays: Occurrence[];
 }
 
-export function todaySummary(replica: Replica, now: Date, memberId: string | null): TodaySummary {
+export function todaySummary(
+  replica: Replica,
+  now: Date,
+  memberId: string | null,
+  hidden: ReadonlySet<string> = new Set(),
+): TodaySummary {
   const day = localDay(now);
   const tomorrow = addDays(day, 1);
-  const all = occurrencesBetween(replica, dayStart(day), dayStart(addDays(day, 2))).filter((o) =>
+  const all = occurrencesBetween(replica, dayStart(day), dayStart(addDays(day, 2)), hidden).filter((o) =>
     concerns(o, memberId),
   );
   // everything here overlaps [today, the day after tomorrow)

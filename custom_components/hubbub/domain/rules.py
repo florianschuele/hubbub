@@ -494,7 +494,30 @@ class RedemptionRules(Rules):
         raise Rejected("forbidden")
 
 
+class ExternalCalendarRules(Rules):
+    """Each source needs its own key: an entity, a region, or (set by the server) a URL."""
+
+    def check_put(
+        self,
+        household: Household,
+        existing: Mapping[str, Any] | None,
+        values: dict[str, Any],
+        principal: Principal,
+    ) -> dict[str, Any]:
+        source = _merged(existing, values, "source") or "entity"
+        if source == "entity":
+            entity_id = _merged(existing, values, "entity_id")
+            if not isinstance(entity_id, str) or not entity_id.startswith("calendar."):
+                raise Rejected("invalid:entity_id")
+        elif source in ("school_holidays", "public_holidays") and not _merged(
+            existing, values, "region"
+        ):
+            raise Rejected("invalid:region")
+        return values
+
+
 RULES: dict[str, Rules] = {
+    "external_calendars": ExternalCalendarRules(),
     "members": MemberRules(),
     "rewards": RewardRules(),
     "events": EventRules(),

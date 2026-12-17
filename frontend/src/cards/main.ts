@@ -12,6 +12,7 @@ import type { HaConnection } from "../data/ha-transport";
 import { mealsOn, slotOf } from "../data/meals";
 import type { Task } from "../data/types";
 import { concerns, dueTasks, occurrencesBetween } from "../data/today";
+import { hiddenCalendars } from "../data/hidden-calendars";
 import { type Key, type Localize, localizer } from "../localize";
 import { parseItem } from "../views/shopping-view";
 import "../views/today-view";
@@ -185,7 +186,7 @@ class AgendaCard extends HubbubCard {
     const days = Math.min(Math.max(Number(this.config.days) || 5, 1), 31);
     const first = localDay(new Date());
     const member = this.member();
-    const all = occurrencesBetween(store.replica, new Date(), dayStart(addDays(first, days))).filter((o) =>
+    const all = occurrencesBetween(store.replica, new Date(), dayStart(addDays(first, days)), hiddenCalendars()).filter((o) =>
       concerns(o, member),
     );
     const sections = Array.from({ length: days }, (_, i) => addDays(first, i))

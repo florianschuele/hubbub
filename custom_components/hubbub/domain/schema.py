@@ -377,13 +377,33 @@ EVENTS = Collection(
     },
 )
 
+# Where an external calendar comes from (no source: a Home Assistant entity).
+CALENDAR_SOURCES = ("entity", "ics", "school_holidays", "public_holidays")
+_REGION_RE = re.compile(r"^[A-Z]{2}(-[A-Z0-9]{1,4}){0,2}$")
+
+
+def validate_region(value: str) -> str:
+    """A country or subdivision code as OpenHolidays uses it (DE, DE-BW, DE-BY-AU)."""
+    if not _REGION_RE.match(value):
+        raise ValueError("invalid region")
+    return value
+
+
 EXTERNAL_CALENDARS = Collection(
     name="external_calendars",
     write_roles=ADMIN_ROLES,
     cascade={"external_events": "calendar_id"},
     fields={
-        # a calendar entity in Home Assistant, mirrored read-only
-        "entity_id": Field(Kind.STR, required=True, max_len=255),
+        "source": Field(Kind.ENUM, choices=CALENDAR_SOURCES),
+        # source "entity": a calendar entity in Home Assistant, mirrored read-only
+        "entity_id": Field(Kind.STR, max_len=255),
+        # source "school_holidays" / "public_holidays": country or subdivision
+        "region": Field(Kind.STR, max_len=16, check=validate_region),
+        # source "ics": the subscribed address; it can be a secret (Google's
+        # private address), so only the server knows it
+        "url": Field(Kind.STR, max_len=2048, server_only=True, private=True),
+        # why the last refresh failed (the previous copy stays), or None
+        "error": Field(Kind.STR, max_len=40, server_only=True),
         "name": Field(Kind.STR, max_len=60),
         "color": Field(Kind.COLOR),
         "member_id": Field(Kind.REF, ref="members"),

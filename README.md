@@ -22,10 +22,15 @@ Assistant itself.
   person: all-day and multi-day events, repeating events (RFC 5545 rules, with
   single occurrences skipped or moved), participants, location, notes and
   categories. Birthdays come from the members' details.
-- **Other calendars from Home Assistant** (Google, CalDAV, Local Calendar,
-  school holidays…) can be shown to the whole family, phones included: an
-  admin picks them in the panel and Hubbub keeps a read-only copy from two
-  weeks ago to six months ahead, updated as soon as the source changes
+- **Other calendars** can be shown to the whole family, phones included, as a
+  read-only copy from two weeks ago to six months ahead. An admin adds them in
+  the panel; everyone can switch each one off on their own device:
+  - calendars from Home Assistant (Google, CalDAV, Local Calendar…), updated as
+    soon as the source changes;
+  - **school and public holidays** of a country or region, from the
+    [OpenHolidays API](https://www.openholidaysapi.org) (data under the Open
+    Database License). Home Assistant asks it once a day, sending only the
+    region and the language.
 - `calendar.hubbub_family` and one `calendar.hubbub_<member>` per person, so
   Hubbub events work with HA's calendar page, calendar triggers and the
   `calendar.*` actions; events created or changed there (including "only this

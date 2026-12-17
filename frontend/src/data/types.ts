@@ -127,8 +127,16 @@ export interface CalendarEvent extends BaseRecord {
   created_by: string | null;
 }
 
+export type CalendarSource = "entity" | "ics" | "school_holidays" | "public_holidays";
+
 export interface ExternalCalendar extends BaseRecord {
-  entity_id: string;
+  /** null: a Home Assistant entity (calendars from before 1.1) */
+  source: CalendarSource | null;
+  entity_id: string | null;
+  /** holidays: a country or subdivision code (DE, DE-BW) */
+  region: string | null;
+  /** why the last refresh failed (the previous copy stays), or null */
+  error: string | null;
   name: string | null;
   color: string | null;
   member_id: string | null;

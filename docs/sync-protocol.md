@@ -67,10 +67,18 @@ Some collections have rules beyond field validation
   its changed occurrences. Clients and the server expand with the same rules
   (python-dateutil and rrule.js, checked against
   `tests/fixtures/rrule_vectors.json`).
-- `external_calendars` (admins only) selects Home Assistant calendar
-  entities. The server copies their events into `external_events`, which no
-  client can write. Record IDs are derived from the source event, so an
-  unchanged copy produces no changes; deselecting a calendar deletes its copy.
+- `external_calendars` (admins only) are other calendars shown read-only.
+  `source` says where they come from: a Home Assistant calendar entity
+  (`entity`, also when `source` is missing; needs `entity_id`), school or
+  public holidays (`school_holidays`, `public_holidays`; need `region`, a
+  country or subdivision code such as `DE` or `DE-BW`), or a subscribed .ics
+  address (`ics`; the address is private: only the server sees it). The
+  server copies their events into
+  `external_events`, which no client can write, and sets `error` when a
+  source cannot be read (the previous copy stays). Record IDs are derived from
+  the source event, so an unchanged copy produces no changes; removing a
+  calendar deletes its copy. Which calendars a device shows is the device's
+  own choice and not synced.
 - `weather` holds at most one record, written only by the server: the
   current conditions and a five-day forecast of the `weather` entity an admin
   picked (`hubbub/weather/select`). It changes only when the values change.

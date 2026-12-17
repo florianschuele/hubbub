@@ -145,7 +145,7 @@ describe("exceptions and all-day", () => {
 
 describe("other sources", () => {
   it("shows mirrored and birthday occurrences", () => {
-    const calendar: ExternalCalendar = { ...base, id: "C", entity_id: "calendar.school", name: "School", color: "#44af69", member_id: "K" };
+    const calendar: ExternalCalendar = { ...base, id: "C", source: null, entity_id: "calendar.school", region: null, error: null, name: "School", color: "#44af69", member_id: "K" };
     const ext: ExternalEvent[] = [
       { ...base, id: "1", calendar_id: "C", summary: "Parents' evening", description: null, location: null, start: "2027-01-12T19:00:00+01:00", end: "2027-01-12T21:00:00+01:00" },
       { ...base, id: "2", calendar_id: "gone", summary: "Orphan", description: null, location: null, start: "2027-01-12", end: "2027-01-13" },
