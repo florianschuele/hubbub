@@ -15,6 +15,10 @@ All notable changes are listed here. The project follows semantic versioning.
 - The ESP32 display has a Week tab: today and the six days after it, each
   with its events and birthdays. The tabs carry symbols (on narrow screens
   only the symbols), so children find their way without reading.
+- The ESP32 display shows a picture next to a chore whose title has a word it
+  knows, in English or German (a toothbrush for "Zähne putzen", a bin for
+  "Take out the trash"; 24 pictures), and its Tasks tab asks "Who are you?"
+  with a big colored circle for every member.
 
 ## [1.1.0] - 2026-12-17
 

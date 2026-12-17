@@ -14,6 +14,15 @@ included; planning happens in the app.
 - Every tab has a symbol next to its name, so children find their way without
   reading; on screens narrower than 700 pixels the tabs show the symbol only.
 - The week needs Hubbub 1.2 or newer; with an older one the tab is not shown.
+- The Tasks tab asks "Who are you?" with a big colored circle for every
+  member, so a child finds itself by color and first letter.
+- Chores get a picture when their title has a word Hubbub knows, in English
+  or German: a toothbrush for "Zähne putzen" or "Brush your teeth", a bin for
+  "Müll rausbringen", books for "Hausaufgaben". There are 24 pictures: teeth,
+  trash, laundry, bed, table and dishes, school bag, homework, instrument,
+  dog, cat, rabbit, fish, plants, sweeping, tidying, shower, bath, washing
+  hands, getting dressed, shoes, medicine, mail, shopping, cooking. A task
+  without such a word has no picture. Needs Hubbub 1.2 or newer.
 - **+** on the shopping tab opens pictures of things a family buys often:
   children who cannot read yet tap the banana. The keyboard button next to
   them is for everything else. Something that is already on the list is

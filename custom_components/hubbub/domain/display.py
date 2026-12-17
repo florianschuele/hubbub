@@ -23,6 +23,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from datetime import date, datetime, time, timedelta
 import json
+import re
 from typing import Any
 
 from . import agenda, meals
@@ -143,6 +144,59 @@ QUICK_ITEMS: tuple[tuple[str, str, str, str], ...] = (
     ("🪥", "Toothpaste", "Zahnpasta", "#3f88c5"),
 )
 # Any of the names, in either language, finds the picture ("milch" -> 🥛).
+# Pictures for chores, for children who cannot read yet: (emoji, color, words). A task
+# gets the first picture one of whose words is a word of its title, in either language
+# ("Zähne putzen", "Brush your teeth"); a word ending in * stands for every word that
+# begins so ("wäsche*" for "Wäschekorb"). More particular pictures come first: "Zimmer
+# saugen" is a broom, "Zimmer aufräumen" a teddy. Whole words, because "table" is not
+# "tablet". The emoji must be in the display's icon font (the package's glyph list,
+# checked by a test).
+TASK_PICTURES: tuple[tuple[str, str, str], ...] = (
+    ("🪥", "#8ecae6", "zähne* zahnputz* zahnseide teeth tooth*"),
+    (
+        "🗑",
+        "#9aa0a6",
+        "müll mülleimer mülltonne müllbeutel biomüll restmüll papiermüll plastikmüll "
+        "altpapier altglas tonne tonnen trash garbage rubbish bin bins recycling",
+    ),
+    ("🧺", "#f6ae2d", "wäsche* bettwäsche laundry"),
+    ("🛏", "#b388eb", "bett betten bed beds"),
+    (
+        "🍽",
+        "#e8eaed",
+        "tisch geschirr* spülmaschine* abwasch* abspülen abtrocknen table dishes dishwasher",
+    ),
+    ("🎒", "#e94f37", "ranzen schulranzen schultasche rucksack backpack schoolbag"),
+    ("📚", "#3f88c5", "hausaufgabe* lernen lesen vokabeln homework study studying read reading"),
+    (
+        "🎵",
+        "#b388eb",
+        "klavier* flöte* gitarre* geige* instrument musik* piano guitar violin music",
+    ),
+    ("🐶", "#c68b59", "hund hunde hundefutter gassi dog dogs"),
+    ("🐱", "#f6ae2d", "katze* kater cat cats litter"),
+    ("🐰", "#e8eaed", "hase hasen* kaninchen* hamster* meerschweinchen* rabbit* bunny guinea"),
+    ("🐟", "#8ecae6", "fische aquarium fish"),
+    ("🌱", "#44af69", "blumen* pflanzen* gießen garten* plants flowers watering garden"),
+    (
+        "🧹",
+        "#e0a458",
+        "kehren fegen saugen staubsaugen wischen putzen sweep vacuum hoover mop clean cleaning",
+    ),
+    ("🧸", "#c68b59", "aufräumen zimmer kinderzimmer spielzeug spielsachen tidy room toys"),
+    ("🚿", "#8ecae6", "duschen dusche shower"),
+    ("🛁", "#8ecae6", "baden badewanne bath"),
+    ("🧼", "#f4a6c0", "hände händewaschen waschen hands wash"),
+    ("👕", "#3f88c5", "anziehen umziehen kleidung dressed dress clothes"),
+    ("👟", "#44af69", "schuhe shoes"),
+    ("💊", "#e94f37", "medizin tablette tabletten vitamine medicine pill pills vitamins"),
+    ("📬", "#3f88c5", "post briefkasten mail mailbox letterbox"),
+    ("🛒", "#44af69", "einkaufen einkauf shopping groceries"),
+    ("🍳", "#f6ae2d", "kochen frühstück cook cooking breakfast"),
+)
+
+_WORD = re.compile(r"\w+")
+
 _ICONS = {name.casefold(): emoji for emoji, en, de, _color in QUICK_ITEMS for name in (en, de)}
 _WEEKDAYS = {
     "en": ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"),
@@ -282,6 +336,19 @@ def _events(
     return [item for _sort, item in entries]
 
 
+def task_picture(title: str) -> tuple[str, str] | None:
+    """The (emoji, color) for a chore of this title, if one of the pictures fits."""
+    words = _WORD.findall(title.casefold())
+    for emoji, color, keys in TASK_PICTURES:
+        for key in keys.split():
+            if key.endswith("*"):
+                if any(word.startswith(key[:-1]) for word in words):
+                    return emoji, color
+            elif key in words:
+                return emoji, color
+    return None
+
+
 def icon(name: str) -> str:
     """The picture for a shopping item, or "" if there is none for that name."""
     return _ICONS.get(name.strip().casefold(), "")
@@ -311,17 +378,18 @@ def overview(household: Household, now: datetime, language: str = "en") -> dict[
         open_for = [index[m["id"]] for m in members if responsible(task, m["id"])]
         if not open_for:
             continue
-        tasks.append(
-            {
-                "id": task["id"],
-                "s": task["title"],
-                "d": task["due"] or "",
-                "p": task["points"] or 0,
-                "r": 1 if task["needs_approval"] else 0,
-                "o": 1 if task["due"] is not None and task["due"] < today else 0,
-                "f": open_for,
-            }
-        )
+        entry = {
+            "id": task["id"],
+            "s": task["title"],
+            "d": task["due"] or "",
+            "p": task["points"] or 0,
+            "r": 1 if task["needs_approval"] else 0,
+            "o": 1 if task["due"] is not None and task["due"] < today else 0,
+            "f": open_for,
+        }
+        if picture := task_picture(task["title"]):
+            entry["e"], entry["k"] = picture
+        tasks.append(entry)
     tasks.sort(key=lambda t: (t["d"] == "", t["d"], t["s"].casefold()))
 
     # ---- shopping: unchecked items, list by list

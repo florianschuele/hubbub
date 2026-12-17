@@ -103,8 +103,10 @@ def test_today_for_a_display() -> None:
         ("Trash", 1, [0, 1, 2]),
         ("Dishes", 0, [mia]),
     ]
+    # (a chore with a picture carries it and its color)
     assert data["t"][1] == {
-        "id": dishes, "s": "Dishes", "d": "2026-12-15", "p": 5, "r": 1, "o": 0, "f": [mia]
+        "id": dishes, "s": "Dishes", "d": "2026-12-15", "p": 5, "r": 1, "o": 0, "f": [mia],
+        "e": "🍽", "k": "#e8eaed",
     }  # fmt: skip
     # lists with something to buy, in their order; items in theirs
     # (things with a picture to tap carry it)
@@ -329,9 +331,47 @@ def test_pictures() -> None:
     # the display's icon font must hold every picture Hubbub can send
     package = (Path(__file__).parents[2] / "esphome/packages/hubbub-display.yaml").read_text()
     glyphs = package.split("# pictures:start", 1)[1].split("# pictures:end", 1)[0]
-    assert set("".join(re.findall(r'"([^"]+)"', glyphs))) == set(emoji)
+    chores = [e for e, _color, _words in display.TASK_PICTURES]
+    assert len(set(chores)) == len(chores)
+    assert set("".join(re.findall(r'"([^"]+)"', glyphs))) == set(emoji) | set(chores)
     # one glyph each: no joined or colored variants, which the font could not draw
-    assert all(len(e) == 1 for e in emoji)
+    assert all(len(e) == 1 for e in emoji + chores)
+    assert all(re.fullmatch("#[0-9a-f]{6}", color) for _e, color, _words in display.TASK_PICTURES)
+
+
+def test_task_pictures() -> None:
+    picture = display.task_picture
+    # whole words in either language, whatever the capitals
+    assert picture("Zähne putzen") == picture("Brush your TEETH") == ("🪥", "#8ecae6")
+    assert picture("Müll rausbringen")[0] == picture("Take out the trash")[0] == "🗑"
+    assert picture("Mülleimer leeren")[0] == "🗑"
+    # a word with * stands for every word that begins so
+    assert picture("Hausaufgabenheft einpacken")[0] == "📚"
+    assert picture("Katzenklo")[0] == "🐱"
+    # the more particular picture wins
+    assert picture("Zimmer saugen")[0] == "🧹"
+    assert picture("Zimmer aufräumen")[0] == "🧸"
+    assert picture("Bettwäsche wechseln")[0] == "🧺"
+    assert picture("Bett machen")[0] == "🛏"
+    # no guessing from parts of words
+    assert picture("Tablet time") is None  # not a table
+    assert picture("Tischtennis") is None
+    assert picture("Hundert Schritte") is None  # not a dog
+    assert picture("Steuererklärung") is None
+    assert picture("") is None
+
+    hh, ids = family()
+    teeth, taxes = new_ulid(), new_ulid()
+    hh.apply(
+        [
+            put("tasks", teeth, title="Zähne putzen", assignees=[ids["mia"]]),
+            put("tasks", taxes, title="Steuererklärung", assignees=[ids["anna"]]),
+        ],
+        ADMIN,
+    )
+    shown = {t["id"]: t for t in overview(hh)["t"]}
+    assert (shown[teeth]["e"], shown[teeth]["k"]) == ("🪥", "#8ecae6")
+    assert "e" not in shown[taxes] and "k" not in shown[taxes]
 
 
 def test_limits() -> None:

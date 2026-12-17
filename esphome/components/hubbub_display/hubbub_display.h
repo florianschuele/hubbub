@@ -53,6 +53,8 @@ struct Task {
   bool approval{false}, overdue{false};
   bool ghost{false};  // already gone in Home Assistant, still shown as done for a moment
   std::vector<int> open_for;
+  std::string icon;  // an emoji, if Hubbub has a picture for this chore
+  uint32_t icon_color{0};
 };
 
 struct Item {
@@ -131,6 +133,7 @@ class HubbubDisplay : public Component {
   void render_header_();
   void render_today_();
   void render_week_();
+  lv_obj_t *avatar_(lv_obj_t *parent, const Member &member, int size, const lv_font_t *font);
   void event_row_(lv_obj_t *parent, uint32_t color, const std::string &when, const std::string &title);
   std::string tab_text_(const char *symbol, const char *key) const;
   void render_tasks_();
@@ -147,6 +150,7 @@ class HubbubDisplay : public Component {
   bool can_add_() const { return !this->add_lists_.empty() && !this->on_add_item_.empty(); }
   bool on_list_(const Quick &quick) const;
   uint32_t icon_color_(const std::string &icon) const;
+  uint32_t picture_color_(uint32_t color) const;
   const char *symbol_(const char *symbol, const char *fallback) const;
   lv_obj_t *round_button_(lv_obj_t *parent, const char *text, int kind, int size, uint32_t background, uint32_t color,
                           std::vector<std::unique_ptr<Row>> &rows);

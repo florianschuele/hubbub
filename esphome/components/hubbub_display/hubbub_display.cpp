@@ -335,6 +335,8 @@ void HubbubDisplay::parse_(const std::string &text) {
     task.points = t["p"] | 0;
     task.approval = (t["r"] | 0) != 0;
     task.overdue = (t["o"] | 0) != 0;
+    task.icon = t["e"] | "";
+    task.icon_color = parse_color(t["k"] | "", this->accent_);
     JsonArray open_for = t["f"];
     for (JsonVariant f : open_for)
       task.open_for.push_back(f.as<int>());
@@ -588,11 +590,18 @@ lv_obj_t *HubbubDisplay::check_row_(lv_obj_t *parent, int kind, size_t index, bo
     lv_obj_set_style_line_rounded(check, true, 0);
   }
 
-  if (kind == KIND_ITEM && this->font_icons_ != nullptr) {
-    const Item &item = this->lists_[index / ITEM_STRIDE].items[index % ITEM_STRIDE];
+  if (this->font_icons_ != nullptr) {
+    // a picture next to the name, for whoever cannot read it yet
     const lv_font_t *icons = this->font_icons_->get_lv_font();
-    if (has_glyph(icons, item.icon.c_str()))
-      this->label_(row, item.icon, icons, this->icon_color_(item.icon));
+    if (kind == KIND_ITEM) {
+      const Item &item = this->lists_[index / ITEM_STRIDE].items[index % ITEM_STRIDE];
+      if (has_glyph(icons, item.icon.c_str()))
+        this->label_(row, item.icon, icons, this->picture_color_(this->icon_color_(item.icon)));
+    } else if (kind == KIND_TASK) {
+      const Task &task = this->tasks_[index];
+      if (has_glyph(icons, task.icon.c_str()))
+        this->label_(row, task.icon, icons, this->picture_color_(task.icon_color));
+    }
   }
 
   lv_obj_t *column = lv_obj_create(row);
@@ -911,16 +920,7 @@ void HubbubDisplay::render_today_() {
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_column(row, 12, 0);
-    lv_obj_t *avatar = this->dot_(row, 40, member.color);
-    lv_obj_t *initial = this->label_(avatar, member.name.substr(0, member.name.empty() ? 0 : 1), body, 0xffffff);
-    if (!member.name.empty() && (member.name[0] & 0x80)) {
-      // a multi-byte first letter: take the whole UTF-8 sequence
-      size_t len = 1;
-      while (len < member.name.size() && (member.name[len] & 0xc0) == 0x80)
-        len++;
-      lv_label_set_text(initial, member.name.substr(0, len).c_str());
-    }
-    lv_obj_center(initial);
+    this->avatar_(row, member, 40, body);
     lv_obj_t *column = lv_obj_create(row);
     plain(column);
     lv_obj_set_scrollable(column, false);
@@ -936,6 +936,17 @@ void HubbubDisplay::render_today_() {
     rows.push_back(std::unique_ptr<Row>(new Row{this, KIND_MEMBER, i, row}));
     lv_obj_add_event_cb(row, on_click, LV_EVENT_CLICKED, rows.back().get());
   }
+}
+
+lv_obj_t *HubbubDisplay::avatar_(lv_obj_t *parent, const Member &member, int size, const lv_font_t *font) {
+  lv_obj_t *avatar = this->dot_(parent, size, member.color);
+  // the first letter; a multi-byte one as its whole UTF-8 sequence
+  size_t len = member.name.empty() ? 0 : 1;
+  while (len > 0 && len < member.name.size() && (member.name[len] & 0xc0) == 0x80)
+    len++;
+  lv_obj_t *initial = this->label_(avatar, member.name.substr(0, len), font, 0xffffff);
+  lv_obj_center(initial);
+  return avatar;
 }
 
 void HubbubDisplay::event_row_(lv_obj_t *parent, uint32_t color, const std::string &when,
@@ -1028,11 +1039,43 @@ void HubbubDisplay::render_tasks_() {
     lv_obj_add_event_cb(chip, on_click, LV_EVENT_CLICKED, rows.back().get());
   }
 
+  // Nobody chosen yet: instead of the small names at the top, a big face for everyone.
+  // A child finds its own color and letter without reading.
+  lv_obj_set_hidden(this->picker_, this->selected_ < 0);
   if (this->selected_ < 0) {
     lv_obj_t *prompt = this->label_(this->task_list_, this->label_text_("who"), large, muted);
-    lv_obj_set_style_pad_top(prompt, 40, 0);
     lv_obj_set_width(prompt, LV_PCT(100));
     lv_obj_set_style_text_align(prompt, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_t *faces = lv_obj_create(this->task_list_);
+    plain(faces);
+    lv_obj_set_scrollable(faces, false);
+    lv_obj_set_size(faces, LV_PCT(100), LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(faces, LV_FLEX_FLOW_ROW_WRAP);
+    lv_obj_set_flex_align(faces, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+    lv_obj_set_style_pad_column(faces, 12, 0);
+    lv_obj_set_style_pad_row(faces, 12, 0);
+    lv_obj_set_style_pad_top(faces, 8, 0);
+    for (size_t i = 0; i < this->members_.size(); i++) {
+      const Member &member = this->members_[i];
+      lv_obj_t *face = this->card_(faces);
+      lv_obj_set_clickable(face, true);
+      lv_obj_set_size(face, 176, LV_SIZE_CONTENT);
+      lv_obj_set_style_pad_ver(face, 16, 0);
+      lv_obj_set_style_pad_row(face, 8, 0);
+      lv_obj_set_style_bg_color(face, lv_color_hex(this->color_(0xe3e7ec, 0x2a2f35)), LV_STATE_PRESSED);
+      lv_obj_set_flex_flow(face, LV_FLEX_FLOW_COLUMN);
+      lv_obj_set_flex_align(face, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+      lv_obj_remove_flag(this->avatar_(face, member, 88, large), LV_OBJ_FLAG_CLICKABLE);
+      lv_obj_t *name = this->label_(face, member.name, body, text);
+      lv_obj_set_width(name, LV_PCT(100));
+      lv_obj_set_style_text_align(name, LV_TEXT_ALIGN_CENTER, 0);
+      lv_label_set_long_mode(name, LV_LABEL_LONG_DOT);
+      this->label_(face, member.open > 0 ? this->label_text_("todo", member.open) : " ",
+                   this->font_small_->get_lv_font(), muted);
+      auto &rows = this->rows_[TAB_TASKS];
+      rows.push_back(std::unique_ptr<Row>(new Row{this, KIND_PICK, i, face}));
+      lv_obj_add_event_cb(face, on_click, LV_EVENT_CLICKED, rows.back().get());
+    }
     return;
   }
   bool any = false;
@@ -1098,6 +1141,15 @@ void HubbubDisplay::render_shopping_() {
 
 const char *HubbubDisplay::symbol_(const char *symbol, const char *fallback) const {
   return has_glyph(this->font_large_->get_lv_font(), symbol) ? symbol : fallback;
+}
+
+uint32_t HubbubDisplay::picture_color_(uint32_t color) const {
+  if (this->dark_)
+    return color;
+  // The colors are chosen for a dark background; on white, milk and eggs would hardly
+  // show. Seven tenths of each channel keeps the hue and gives them an outline.
+  uint32_t r = ((color >> 16) & 0xff) * 7 / 10, g = ((color >> 8) & 0xff) * 7 / 10, b = (color & 0xff) * 7 / 10;
+  return (r << 16) | (g << 8) | b;
 }
 
 uint32_t HubbubDisplay::icon_color_(const std::string &icon) const {
@@ -1431,7 +1483,7 @@ void HubbubDisplay::render_add_() {
     lv_obj_set_flex_flow(tile, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(tile, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     if (has_glyph(icons, quick.icon.c_str())) {
-      this->label_(tile, quick.icon, icons, quick.color);
+      this->label_(tile, quick.icon, icons, this->picture_color_(quick.color));
     } else {
       // no picture in this display's font: the first letter instead
       size_t len = 1;
