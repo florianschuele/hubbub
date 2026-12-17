@@ -12,6 +12,11 @@ All notable changes are listed here. The project follows semantic versioning.
   address belongs there and explains wrong entries instead of showing error
   codes.
 
+### Documentation
+
+- Remote access: a tested recipe for Home Assistant OS with the Tailscale app
+  (Funnel for `/api/hubbub/v1` only), and a check that requests reach Hubbub.
+
 ## [1.0.0] - 2026-12-16
 
 The first release. Everything below, from 0.1 on, was developed toward it.

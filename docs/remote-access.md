@@ -23,9 +23,11 @@ red warning. You can switch remote access off instantly with
 | Works behind DS-Lite / CGNAT | yes | yes | usually not over IPv4 |
 | Where TLS ends | on your machine | at Cloudflare | on your machine |
 
-> **Status:** the recipes below follow the vendors' documentation but have not
-> yet been tested end to end by the maintainers. Run the checks at the end of
-> each recipe, and keep an eye on the self-check result in the Devices tab.
+> **Status:** Tailscale Funnel on Home Assistant OS with the Tailscale app was
+> tested end to end (Home Assistant 2026.12, app 0.32.1). The other recipes
+> follow the vendors' documentation but have not been tested by the
+> maintainers. Run the checks at the end, and keep an eye on the self-check
+> result in the Devices tab.
 
 ## Before you start
 
@@ -64,6 +66,40 @@ Do **not** create a mount at `/`, and do not use a Tailscale add-on option
 that funnels the whole Home Assistant: that publishes everything.
 
 Public address for Hubbub: `https://<machine>.<tailnet>.ts.net`
+
+### On Home Assistant OS with the Tailscale app
+
+The community Tailscale app (add-on) can only funnel all of Home Assistant
+(`share_homeassistant: funnel`). Leave that option `disabled` and set the
+mount by hand, once; the app keeps it across restarts.
+
+1. Let Home Assistant accept the forwarded requests: *Settings → System →
+   Network → HTTP server → Reverse proxy*, turn on *Trust X-Forwarded-For* and
+   add `127.0.0.1` as the only trusted proxy (or the `http:` block from
+   *Before you start*). The app connects from there; without this, Home
+   Assistant answers every forwarded request with 400.
+2. In the Tailscale admin console:
+   - give the machine its final name (*Machines → … → Edit machine name*).
+     The address goes into the pairing code; if it changes later, phones
+     have to be paired again;
+   - disable key expiry for it, or remote access stops when the key expires;
+   - enable HTTPS certificates (*DNS*);
+   - make sure the policy grants Funnel:
+     `"nodeAttrs": [{"target": ["autogroup:member"], "attr": ["funnel"]}]`.
+3. Run the command inside the app's container. From the *Advanced SSH & Web
+   Terminal* app, switch its protection mode off for this and back on
+   afterwards:
+
+   ```bash
+   sudo docker exec app_a0d7b954_tailscale /opt/tailscale funnel --bg \
+     --set-path=/api/hubbub/v1 http://127.0.0.1:8123/api/hubbub/v1
+   sudo docker exec app_a0d7b954_tailscale /opt/tailscale funnel status
+   ```
+
+   Older versions of Home Assistant name the container
+   `addon_a0d7b954_tailscale`. `funnel status` must list `/api/hubbub/v1`
+   and nothing else. The public DNS name can take up to ten minutes to
+   appear.
 
 ## Recipe 2: Cloudflare Tunnel
 
@@ -131,6 +167,14 @@ done
 Every line must say `404`. The gateway path answers 404 too, because unsigned
 requests are refused without revealing that Hubbub exists. Then press
 *Check now* in the Devices tab.
+
+With remote access on, a preflight from the phone app shows that requests get
+through to Hubbub (`204`; a 400 means Home Assistant does not trust the proxy):
+
+```bash
+curl -s -o /dev/null -w '%{http_code}\n' -X OPTIONS https://home.example.org/api/hubbub/v1/sync \
+  -H 'Origin: https://hubbub.schuele-embedded.de' -H 'Access-Control-Request-Method: POST'
+```
 
 ## Home-only mode
 
