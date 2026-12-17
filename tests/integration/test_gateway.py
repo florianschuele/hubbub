@@ -49,6 +49,11 @@ async def test_enabling_requires_public_url(hass, admin) -> None:
     assert await admin.error("hubbub/gateway/update", public_url="http://example.org") == (
         "https_required"
     )
+    # the phone app's address is a common mix-up
+    assert (
+        await admin.error("hubbub/gateway/update", public_url="https://hubbub.schuele-embedded.de")
+        == "app_address"
+    )
 
 
 async def test_pair_confirm_and_sync(hass, enabled, client, setup_hubbub) -> None:

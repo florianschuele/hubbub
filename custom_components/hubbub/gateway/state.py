@@ -57,7 +57,11 @@ def normalize_public_url(value: str) -> str:
     # the default port is left out, as browsers do: requests are signed for the host
     default = 443 if parts.scheme == "https" else 80
     port = f":{parts.port}" if parts.port and parts.port != default else ""
-    return f"{parts.scheme}://{host}{port}"
+    url = f"{parts.scheme}://{host}{port}"
+    if url == CENTRAL_APP_ORIGIN:
+        # the phone app's own address, not this Home Assistant's: an easy mix-up
+        raise ValueError("app_address")
+    return url
 
 
 @dataclass

@@ -4,6 +4,14 @@ All notable changes are listed here. The project follows semantic versioning.
 
 ## [Unreleased]
 
+### Fixed
+
+- Remote access: the public address can no longer be set to the phone app's
+  own address (hubbub.schuele-embedded.de); phones would have synced with the
+  app's web host instead of Home Assistant. The Devices tab now says which
+  address belongs there and explains wrong entries instead of showing error
+  codes.
+
 ## [1.0.0] - 2026-12-16
 
 The first release. Everything below, from 0.1 on, was developed toward it.

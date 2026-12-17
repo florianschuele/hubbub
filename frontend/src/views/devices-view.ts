@@ -10,7 +10,7 @@ import type {
   NotificationTimes,
 } from "../data/ha-transport";
 import type { Replica } from "../data/replica";
-import type { Localize } from "../localize";
+import type { Key, Localize } from "../localize";
 import { sharedStyles } from "../components/styles";
 
 /** Remote access, pairing and device management (HA admins only). */
@@ -86,7 +86,9 @@ export class HubbubDevicesView extends LitElement {
       this.snapshot = await action();
       this.audit = await this.admin.audit();
     } catch (err) {
-      this.error = errorMessage(err);
+      const code = errorMessage(err);
+      const known = SETTING_ERRORS[code];
+      this.error = known ? this.localize(known) : code;
     } finally {
       this.busy = false;
     }
@@ -119,10 +121,11 @@ export class HubbubDevicesView extends LitElement {
         }}>
           <label class="grow">${t("devices.public_url")}
             <input name="url" .value=${s.public_url ?? ""} placeholder="https://home.example.org"
-              inputmode="url" />
+              inputmode="url" aria-describedby="public-url-hint" />
           </label>
           <button class="primary" ?disabled=${this.busy}>${t("common.save")}</button>
         </form>
+        <p id="public-url-hint" class="muted small">${t("devices.public_url_hint")}</p>
         <label class="check">
           <input type="checkbox" .checked=${s.enabled} ?disabled=${!s.public_url || this.busy}
             @change=${(e: Event) => this.run(() =>
@@ -519,6 +522,14 @@ function qr(text: string) {
 function formatTime(iso: string): string {
   return new Date(iso).toLocaleString([], { dateStyle: "short", timeStyle: "short" });
 }
+
+/** Errors of the remote access settings that have their own explanation. */
+const SETTING_ERRORS: Partial<Record<string, Key>> = {
+  app_address: "devices.error.app_address",
+  https_required: "devices.error.https_required",
+  invalid_url: "devices.error.invalid_url",
+  public_url_required: "devices.error.public_url_required",
+};
 
 function errorMessage(err: unknown): string {
   if (err && typeof err === "object" && "message" in err) return String(err.message);

@@ -162,6 +162,14 @@ def test_public_url_rejected(value: str) -> None:
         normalize_public_url(value)
 
 
+@pytest.mark.parametrize(
+    "value", ["https://hubbub.schuele-embedded.de", "https://HUBBUB.schuele-embedded.de:443/"]
+)
+def test_public_url_is_not_the_apps_address(value: str) -> None:
+    with pytest.raises(ValueError, match="app_address"):
+        normalize_public_url(value)
+
+
 def test_state_round_trip_and_hygiene() -> None:
     now = [datetime(2026, 1, 1, tzinfo=UTC)]
     state = GatewayState.from_data(None, now=lambda: now[0])

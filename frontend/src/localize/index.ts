@@ -109,6 +109,13 @@ const en = {
   "devices.remote_access_text":
     "Phones sync through a small gateway at /api/hubbub/v1/. Only that path may be reachable from the internet – see the remote access guide.",
   "devices.public_url": "Public address",
+  "devices.public_url_hint":
+    "Where this Home Assistant is reachable from the internet, e.g. https://homeassistant.tail1234.ts.net – not the address of the app.",
+  "devices.error.app_address":
+    "That is the address of the phone app. Enter the address where this Home Assistant is reachable from the internet.",
+  "devices.error.https_required": "The address must start with https://.",
+  "devices.error.invalid_url": "Enter only the address, like https://home.example.org – without a path.",
+  "devices.error.public_url_required": "Enter the public address first.",
   "devices.enabled": "Remote access on",
   "devices.allow_central": "Allow the app from {origin}",
   "devices.serve_local": "Also serve the app from this Home Assistant (/hubbub-app/)",
@@ -496,6 +503,13 @@ const de: Record<Key, string> = {
   "devices.remote_access_text":
     "Handys synchronisieren über ein kleines Gateway unter /api/hubbub/v1/. Nur dieser Pfad darf aus dem Internet erreichbar sein – siehe Anleitung zum Fernzugriff.",
   "devices.public_url": "Öffentliche Adresse",
+  "devices.public_url_hint":
+    "Wo dieser Home Assistant aus dem Internet erreichbar ist, z. B. https://homeassistant.tail1234.ts.net – nicht die Adresse der App.",
+  "devices.error.app_address":
+    "Das ist die Adresse der Handy-App. Gib die Adresse ein, unter der dieser Home Assistant aus dem Internet erreichbar ist.",
+  "devices.error.https_required": "Die Adresse muss mit https:// beginnen.",
+  "devices.error.invalid_url": "Gib nur die Adresse ein, z. B. https://home.example.org – ohne Pfad.",
+  "devices.error.public_url_required": "Gib zuerst die öffentliche Adresse ein.",
   "devices.enabled": "Fernzugriff an",
   "devices.allow_central": "App von {origin} zulassen",
   "devices.serve_local": "App zusätzlich von diesem Home Assistant ausliefern (/hubbub-app/)",
