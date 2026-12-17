@@ -4,6 +4,8 @@ All notable changes are listed here. The project follows semantic versioning.
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-17
+
 ### Added
 
 - School and public holidays of a country or region, from the OpenHolidays
@@ -42,7 +44,6 @@ All notable changes are listed here. The project follows semantic versioning.
   in an area); such a display showed nothing but "Hubbub".
 - Phones split large batches of changes into requests under the gateway's
   256 KB limit; a big batch could previously keep a phone from syncing.
-
 - Remote access: the public address can no longer be set to the phone app's
   own address (hubbub.schuele-embedded.de); phones would have synced with the
   app's web host instead of Home Assistant. The Devices tab now says which
