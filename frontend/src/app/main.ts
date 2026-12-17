@@ -37,6 +37,7 @@ import "../views/today-view";
 import "../views/shopping-view";
 import "../views/tasks-view";
 import { normalizeGatewayUrl, type PairingInvite, parsePairingFragment } from "./pairing-link";
+import type { IcsDrafts } from "../data/ics-import";
 
 const SUSPECT_RETRY_MS = 15 * 60 * 1000;
 
@@ -90,6 +91,7 @@ export class HubbubApp extends LitElement {
   private localize = localizer(navigator.language);
   private replica?: Replica;
   private engine?: SyncEngine;
+  private readIcs?: (text: string) => Promise<IcsDrafts>;
   private pollTimer?: ReturnType<typeof setTimeout>;
   private scanStream?: MediaStream;
 
@@ -239,7 +241,9 @@ export class HubbubApp extends LitElement {
       this.error = this.localize("error.rejected", { error: first.error });
     });
     this.replica = replica;
-    const engine = new SyncEngine(replica, new GatewayTransport(identity));
+    const transport = new GatewayTransport(identity);
+    this.readIcs = (text: string) => transport.readIcs(text);
+    const engine = new SyncEngine(replica, transport);
     engine.addEventListener("status", () => {
       this.requestUpdate();
       if (engine.status === "offline") void this.checkStillPaired(identity);
@@ -518,7 +522,8 @@ export class HubbubApp extends LitElement {
           .revision=${this.revision} .me=${me} .isAdult=${true}></hubbub-tasks-view>`;
       case "calendar":
         return html`<hubbub-calendar-view .replica=${this.replica} .localize=${this.localize}
-          .revision=${this.revision} .me=${me}></hubbub-calendar-view>`;
+          .revision=${this.revision} .me=${me} .readIcs=${this.readIcs}
+          .maxImportBytes=${240_000}></hubbub-calendar-view>`;
       case "meals":
         return html`<hubbub-meals-view .replica=${this.replica} .localize=${this.localize}
           .revision=${this.revision}></hubbub-meals-view>`;

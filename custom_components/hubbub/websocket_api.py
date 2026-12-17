@@ -33,7 +33,7 @@ from .domain.schema import FEATURES
 from .events import EVENT_PIN_LOCKED
 from .gateway.signature import b64url_encode
 from .gateway.state import CENTRAL_APP_ORIGIN
-from .ics import IcsError, calendar_name, parse
+from .ics import MAX_IMPORT, IcsError, calendar_name, drafts, parse
 from .sources import MAX_URL, SourceError, fetch_ics, fetch_regions, normalize_ics_url
 
 if TYPE_CHECKING:
@@ -52,6 +52,7 @@ def async_setup(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_sync)
     websocket_api.async_register_command(hass, ws_subscribe)
     websocket_api.async_register_command(hass, ws_users)
+    websocket_api.async_register_command(hass, ws_read_ics)
     websocket_api.async_register_command(hass, ws_gateway_subscribe)
     websocket_api.async_register_command(hass, ws_wall_unlock)
     websocket_api.async_register_command(hass, ws_wall_act)
@@ -144,6 +145,35 @@ def ws_subscribe(
     connection.subscriptions[msg["id"]] = async_dispatcher_connect(hass, SIGNAL_CHANGED, nudge)
     connection.send_result(msg["id"])
     nudge(entry.runtime_data.household.seq)
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "hubbub/calendar/read_ics",
+        vol.Required("text"): vol.All(str, vol.Length(max=MAX_IMPORT)),
+    }
+)
+@websocket_api.async_response
+async def ws_read_ics(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """The events of an .ics file, to import; nothing is written here.
+
+    The client shows them, the user picks, and the client writes them as
+    ordinary events, with the same checks as every other change.
+    """
+    if (entry := _entry(hass)) is None:
+        _not_loaded(connection, msg)
+        return
+    household = entry.runtime_data.household
+    try:
+        result = await hass.async_add_executor_job(drafts, msg["text"])
+    except IcsError as err:
+        connection.send_error(msg["id"], "invalid", err.code)
+        return
+    for draft in result["events"]:  # back on the loop: the household is not thread-safe
+        draft["known"] = household.known("events", draft["id"])
+    connection.send_result(msg["id"], result)
 
 
 @websocket_api.websocket_command({vol.Required("type"): "hubbub/users"})

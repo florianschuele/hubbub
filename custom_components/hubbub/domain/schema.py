@@ -484,7 +484,17 @@ NOTES = Collection(
 # What a server offers, sent with every sync response as "capabilities": an
 # app shows only features its server has (the central app serves every
 # version). Add a name with every new feature; never remove one.
-FEATURES = ("members", "shopping", "tasks", "points", "calendar", "meals", "pinboard")
+# What clients may offer; "ics_import" (1.1): .ics files are read for importing.
+FEATURES = (
+    "members",
+    "shopping",
+    "tasks",
+    "points",
+    "calendar",
+    "meals",
+    "pinboard",
+    "ics_import",
+)
 
 COLLECTIONS: dict[str, Collection] = {
     c.name: c

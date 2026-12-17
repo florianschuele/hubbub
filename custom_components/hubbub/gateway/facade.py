@@ -6,7 +6,7 @@ here: sync planner data as one member, learn about changes, and report events.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from typing import Any
 
 from ..domain import Change, Household, Principal, RequestError, Role
@@ -15,15 +15,23 @@ from ..domain.schema import FEATURES
 CAPABILITIES = [*FEATURES, "push"]
 
 EventSink = Callable[[str, dict[str, Any]], None]
+IcsReader = Callable[[str], Awaitable[dict[str, Any]]]
 
 
 class GatewayFacade:
     """Planner access scoped to paired devices."""
 
-    def __init__(self, household: Household, household_name: str, emit: EventSink) -> None:
+    def __init__(
+        self,
+        household: Household,
+        household_name: str,
+        emit: EventSink,
+        read_ics: IcsReader | None = None,
+    ) -> None:
         """Wrap a household."""
         self._household = household
         self._emit = emit
+        self._read_ics = read_ics
         self.household_name = household_name
 
     @property
@@ -48,6 +56,18 @@ class GatewayFacade:
             raise RequestError("too_many_ops")
         results = self._household.apply(ops, Principal(Role.MEMBER, member_id))
         return {"results": [r.as_dict() for r in results]}
+
+    async def read_ics(self, text: str) -> dict[str, Any]:
+        """The events of an .ics file, to import (see ics.drafts); writes nothing.
+
+        Raises ValueError with a code when the text is not a calendar.
+        """
+        if self._read_ics is None:
+            raise ValueError("unavailable")
+        result = await self._read_ics(text)
+        for draft in result["events"]:
+            draft["known"] = self._household.known("events", draft["id"])
+        return result
 
     def subscribe(self, listener: Callable[[int], None]) -> Callable[[], None]:
         """Call listener with the new cursor after every change."""

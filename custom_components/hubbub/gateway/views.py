@@ -95,6 +95,8 @@ class Gateway:
         # for phones while strangers use up the shared limits
         self._preflight_per_ip = RateLimiter(rate=120, per=60, burst=60, clock=monotonic)
         self._pair_per_ip = RateLimiter(rate=5, per=60, burst=5, clock=monotonic)
+        # reading a file is work for Home Assistant: a few files at a time
+        self._imports_per_device = RateLimiter(rate=10, per=600, burst=5, clock=monotonic)
         self._lockout = Lockout(max_failures=20, period=600, duration=900, clock=monotonic)
         self._failure_logged: RateLimiter = RateLimiter(rate=1, per=60, burst=1, clock=monotonic)
 
@@ -107,6 +109,7 @@ class Gateway:
             ("POST", f"{PREFIX}/pair", "pair"),
             ("GET", f"{PREFIX}/pair/status", "pair_status"),
             ("POST", f"{PREFIX}/sync", "sync"),
+            ("POST", f"{PREFIX}/calendar/read", "read_ics"),
             ("GET", f"{PREFIX}/stream", "stream"),
             ("DELETE", f"{PREFIX}/device", "sign_out"),
             ("GET", f"{PREFIX}/push/subscribe", "push_get"),
@@ -114,6 +117,7 @@ class Gateway:
             ("OPTIONS", f"{PREFIX}/pair", "preflight"),
             ("OPTIONS", f"{PREFIX}/pair/status", "preflight"),
             ("OPTIONS", f"{PREFIX}/sync", "preflight"),
+            ("OPTIONS", f"{PREFIX}/calendar/read", "preflight"),
             ("OPTIONS", f"{PREFIX}/stream", "preflight"),
             ("OPTIONS", f"{PREFIX}/device", "preflight"),
             ("OPTIONS", f"{PREFIX}/push/subscribe", "preflight"),
@@ -250,6 +254,23 @@ class Gateway:
         except RequestError as err:
             return self._json(request, {"error": str(err)}, status=400)
         return self._json(request, response)
+
+    async def _handle_read_ics(self, request: web.Request) -> web.StreamResponse:
+        """The events of an .ics file the phone is about to import (nothing is written)."""
+        device, body = await self._authenticate(request, {DEVICE_ACTIVE})
+        if not self._imports_per_device.allow(device.id):
+            return self._json(request, {"error": "too_many_requests"}, status=429)
+        try:
+            payload = json.loads(body)
+        except ValueError, RecursionError:
+            return self._json(request, {"error": "invalid_json"}, status=400)
+        text = payload.get("text") if isinstance(payload, dict) else None
+        if not isinstance(text, str):
+            return self._json(request, {"error": "invalid_request"}, status=400)
+        try:
+            return self._json(request, await self.facade.read_ics(text))
+        except ValueError as err:
+            return self._json(request, {"error": str(err)}, status=400)
 
     async def _handle_stream(self, request: web.Request) -> web.StreamResponse:
         device, _ = await self._authenticate(request, {DEVICE_ACTIVE})

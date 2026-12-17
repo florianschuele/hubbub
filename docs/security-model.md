@@ -51,6 +51,11 @@ Assistant, so a bug in it is a bug in Home Assistant.
   their events go through the same parser limits (5000 events) and the same
   expansion limits as the household's own. An admin can point Home Assistant
   at any address its network reaches, which an admin can do anyway.
+- Importing an .ics file: Home Assistant only reads it and answers with
+  drafts; the client writes them as ordinary events, so the same permissions
+  and checks apply as to every other change. Phones send at most 256 KB a
+  request and five files at once, then one a minute; the panel up to 1 MB.
+  Parsing runs in an executor with the same event limit as subscriptions.
 - School and public holidays come from the OpenHolidays API. Home Assistant
   sends it the country or region code and the language, once a day per
   calendar; nothing about the household.

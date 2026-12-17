@@ -18,7 +18,7 @@ from custom_components.hubbub.domain import new_ulid
 from custom_components.hubbub.sources import OPENHOLIDAYS
 from tests.device_signer import TestDevice
 
-from .helpers import P, pair, signed
+from .helpers import P, delete, pair, signed
 from .test_gateway import HOST, Admin, put
 
 SCHOOL = f"{OPENHOLIDAYS}/SchoolHolidays"
@@ -350,3 +350,56 @@ async def test_phones_never_see_the_address(
     assert resp.status == 200
     assert "Arbeit" in body
     assert SECRET not in body
+
+
+async def test_read_an_ics_file_to_import(setup_hubbub, ws: Admin) -> None:
+    household = setup_hubbub.runtime_data.household
+    result = await ws.call("hubbub/calendar/read_ics", text=FEED)
+    [standup] = result["events"]
+    assert (standup["summary"], standup["rrule"], standup["tz"]) == (
+        "Standup",
+        "FREQ=WEEKLY;COUNT=3",
+        "Europe/Berlin",
+    )
+    assert household.records("events") == []  # reading writes nothing
+    # the client writes the drafts as ordinary events
+    fields = {
+        k: v
+        for k, v in standup.items()
+        if k not in ("id", "rule_dropped", "known") and v is not None
+    }
+    synced = await ws.call("hubbub/sync", cursor=None, ops=[put("events", standup["id"], **fields)])
+    assert synced["results"][0]["status"] == "applied"
+    assert household.get("events", standup["id"])["summary"] == "Standup"
+    # read again: the household has it; deleted, writing that ID would be ignored
+    [again] = (await ws.call("hubbub/calendar/read_ics", text=FEED))["events"]
+    assert again["known"] == "live"
+    await ws.call("hubbub/sync", cursor=None, ops=[delete("events", standup["id"])])
+    [again] = (await ws.call("hubbub/calendar/read_ics", text=FEED))["events"]
+    assert again["known"] == "deleted"
+    assert await ws.error("hubbub/calendar/read_ics", text="<html></html>") == "not_a_calendar"
+
+
+async def test_phones_read_ics_files(
+    hass: HomeAssistant, enabled: Admin, client, setup_hubbub
+) -> None:
+    device = TestDevice(HOST)
+    await pair(enabled, client, setup_hubbub, device)
+    resp = await signed(client, device, "POST", f"{P}/calendar/read", {"text": FEED})
+    assert resp.status == 200
+    assert [(e["summary"], e["known"]) for e in (await resp.json())["events"]] == [
+        ("Standup", None)
+    ]
+    resp = await signed(client, device, "POST", f"{P}/calendar/read", {"text": "nope"})
+    assert (resp.status, await resp.json()) == (400, {"error": "not_a_calendar"})
+    resp = await signed(client, device, "POST", f"{P}/calendar/read", {"file": FEED})
+    assert resp.status == 400
+    # a handful at a time
+    statuses = [
+        (await signed(client, device, "POST", f"{P}/calendar/read", {"text": FEED})).status
+        for _ in range(4)
+    ]
+    assert statuses[-1] == 429
+    # only for paired phones
+    resp = await client.post(f"{P}/calendar/read", json={"text": FEED})
+    assert resp.status == 404

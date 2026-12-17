@@ -15,6 +15,7 @@ from aiohttp import web
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.storage import Store
 
+from . import ics
 from .const import DOMAIN, SAVE_DELAY, STORAGE_VERSION
 from .domain import Change, Household
 from .gateway.facade import GatewayFacade
@@ -161,7 +162,10 @@ async def async_setup_remote_access(
     def emit(event: str, data: dict[str, Any]) -> None:
         hass.bus.async_fire(event, data)
 
-    gateway = Gateway(GatewayFacade(household, household_name, emit), state)
+    async def read_ics(text: str) -> dict[str, Any]:
+        return await hass.async_add_executor_job(ics.drafts, text)
+
+    gateway = Gateway(GatewayFacade(household, household_name, emit, read_ics), state)
     remote = RemoteAccess(state=state, gateway=gateway, store=store)
 
     @callback

@@ -25,6 +25,10 @@ def put(collection: str, record_id: str, **fields: Any) -> dict[str, Any]:
     }
 
 
+def delete(collection: str, record_id: str) -> dict[str, Any]:
+    return {"id": new_ulid(), "type": "delete", "collection": collection, "record_id": record_id}
+
+
 class Admin:
     """The HA panel, over the WebSocket."""
 

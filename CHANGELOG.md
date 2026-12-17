@@ -14,12 +14,19 @@ All notable changes are listed here. The project follows semantic versioning.
   every half hour (series, changed and cancelled occurrences, Outlook time
   zones). The address is checked right away, stays in Home Assistant and can
   be replaced without losing the calendar's color and owner.
+- Import an .ics file once (an invitation, a school's dates), in the panel
+  and on the phone: a preview shows the events with their repeats and
+  changed dates; pick which and for whom. They become ordinary events;
+  importing the same file again updates them instead of adding them twice.
 - Each device can switch every mirrored calendar on or off for itself, with a
   row of toggles above the calendar (also applied to the Today view, the wall
   and the dashboard cards).
 - Mirrored calendars show why they could not be refreshed.
 
 ### Fixed
+
+- Phones split large batches of changes into requests under the gateway's
+  256 KB limit; a big batch could previously keep a phone from syncing.
 
 - Remote access: the public address can no longer be set to the phone app's
   own address (hubbub.schuele-embedded.de); phones would have synced with the

@@ -173,3 +173,54 @@ def test_calendar_name() -> None:
     assert ics.calendar_name(header + "X-WR-CALNAME:\r\n") is None
     assert ics.calendar_name(header) is None
     assert ics.calendar_name(header + "X-WR-CALNAME:" + "x" * 200 + "\r\n") == "x" * 60
+
+
+def test_drafts_for_importing() -> None:
+    hourly = """UID:pills
+DTSTART;TZID=Europe/Berlin:20261207T080000
+DTEND;TZID=Europe/Berlin:20261207T081000
+RRULE:FREQ=HOURLY;COUNT=3
+SUMMARY:Pills"""
+    hourly_moved = """UID:pills
+RECURRENCE-ID;TZID=Europe/Berlin:20261207T090000
+DTSTART;TZID=Europe/Berlin:20261207T091500
+DTEND;TZID=Europe/Berlin:20261207T092500
+SUMMARY:Pills later"""
+    long = f"""UID:long
+DTSTART;VALUE=DATE:20261224
+SUMMARY:{"Christmas " * 40}
+DESCRIPTION:{"x" * 5000}"""
+    untitled = """UID:untitled
+DTSTART:20261210T120000Z
+DTEND:20261210T130000Z"""
+    result = ics.drafts(calendar(FOOTBALL, MOVED, hourly, hourly_moved, long, untitled))
+    events = by_summary(result["events"])
+    football, moved = events["Football"], events["Football (Tuesday)"]
+    assert (football["rrule"], football["rule_dropped"]) == (
+        "FREQ=WEEKLY;UNTIL=20270301T160000Z;BYDAY=MO;WKST=SU",
+        False,
+    )
+    assert (moved["recurrence_of"], moved["recurrence_id"]) == (
+        football["id"],
+        "2026-12-14T17:00:00",
+    )
+    # an hourly rule is not Hubbub's: the first one stays, the changed one has no series
+    pills = events["Pills"]
+    assert (pills["rrule"], pills["rule_dropped"], pills["start"]) == (
+        None,
+        True,
+        "2026-12-07T08:00:00",
+    )
+    assert "Pills later" not in events
+    assert result["skipped"] == 1
+    # cut to the field limits
+    [christmas] = [e for e in result["events"] if e["summary"].startswith("Christmas")]
+    assert 190 < len(christmas["summary"]) <= 200
+    assert len(christmas["description"]) == 4000
+    assert (christmas["start"], christmas["end"]) == ("2026-12-24", "2026-12-25")
+    assert events["-"]["start"] == "2026-12-10T12:00:00"
+    # importing the same file again gives the same IDs
+    assert [e["id"] for e in ics.drafts(calendar(FOOTBALL, MOVED))["events"]] == [
+        football["id"],
+        moved["id"],
+    ]

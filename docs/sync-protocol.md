@@ -100,8 +100,24 @@ prediction with the server's records.
 ```
 
 `capabilities` names the features the server offers: `members`, `shopping`,
-`tasks`, `points`, `calendar`, `meals` (from 1.0), `pinboard` (from 1.0), and
-`push` through the gateway.
+`tasks`, `points`, `calendar`, `meals` (from 1.0), `pinboard` (from 1.0),
+`ics_import` (from 1.1), and `push` through the gateway.
+
+## Importing an .ics file
+
+The server reads the file; the client writes the events. `POST
+/api/hubbub/v1/calendar/read` (signed, `{"text": "<the file>"}`, at most the
+gateway's 256 KB a request, five files at once and then one a minute per
+phone) or the WebSocket command `hubbub/calendar/read_ics` (up to 1 MB)
+answers `{"events": [<draft>, ...], "skipped": n}` and writes nothing. Each
+draft has the fields of an `events` record that pass its checks (texts
+shortened, a repeat rule outside the grammar dropped with `rule_dropped`), an
+`id` derived from the event's UID and `known`: `live` (the household has it:
+writing it updates it), `deleted` (writing that ID would be ignored, so take a
+new one) or `null`. Changed occurrences come after their series and point at
+its draft `id`. Errors: `not_a_calendar`, `too_large`, and over the gateway
+`too_many_requests` (429). Clients split big imports so that a sync request
+stays under 256 KB.
 
 ## Versions
 

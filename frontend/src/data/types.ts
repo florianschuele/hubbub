@@ -1,5 +1,7 @@
 /** Shapes of the sync protocol (shared by the HA WebSocket and the phone gateway). */
 
+import type { IcsDrafts } from "./ics-import";
+
 export type CollectionName =
   | "members"
   | "shopping_lists"
@@ -258,4 +260,6 @@ export interface Transport {
   subscribe(onNudge: (cursor: number) => void): Promise<() => void>;
   /** Calls back after the connection was re-established, if the transport knows. */
   onReconnect?(callback: () => void): () => void;
+  /** Have Home Assistant read an .ics file to import (nothing is written). */
+  readIcs?(text: string): Promise<IcsDrafts>;
 }

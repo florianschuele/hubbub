@@ -19,6 +19,8 @@ import type {
 } from "./types";
 import { ulid } from "./ulid";
 
+const encoder = new TextEncoder();
+
 export const COLLECTIONS: CollectionName[] = [
   "members",
   "shopping_lists",
@@ -110,6 +112,11 @@ export class Replica extends EventTarget {
     return record && !record.deleted ? (record as RecordTypes[C]) : undefined;
   }
 
+  /** Whether this device knows the record was deleted. */
+  isDeleted(collection: CollectionName, id: string): boolean {
+    return this.view[collection][id]?.deleted === true;
+  }
+
   list<C extends CollectionName>(collection: C): RecordTypes[C][] {
     return Object.values(this.view[collection]).filter((r) => !r.deleted) as RecordTypes[C][];
   }
@@ -127,6 +134,17 @@ export class Replica extends EventTarget {
 
   put<C extends CollectionName>(collection: C, recordId: string, fields: Fields): void {
     this.enqueue({ id: ulid(), type: "put", collection, record_id: recordId, fields });
+  }
+
+  /** Several puts at once (an import): one rebuild, one save. */
+  putMany<C extends CollectionName>(collection: C, records: [string, Fields][]): void {
+    if (!records.length) return;
+    for (const [recordId, fields] of records) {
+      this.outbox.push({ id: ulid(), type: "put", collection, record_id: recordId, fields });
+    }
+    this.rebuild();
+    void this.persist();
+    this.dispatchEvent(new Event("local-change"));
   }
 
   create<C extends CollectionName>(collection: C, fields: Fields): string {
@@ -148,9 +166,21 @@ export class Replica extends EventTarget {
 
   // ---------------------------------------------------------------- sync
 
-  /** Operations to send in the next round trip (a snapshot of the outbox). */
-  takeOutbox(limit = 500): Op[] {
-    return this.outbox.slice(0, limit);
+  /**
+   * Operations to send in the next round trip (a snapshot of the outbox): at
+   * most `limit` and about `maxBytes` of JSON, so a big import still fits the
+   * gateway's request limit (256 KB); the rest goes in the next round trip.
+   */
+  takeOutbox(limit = 500, maxBytes = 160 * 1024): Op[] {
+    const ops: Op[] = [];
+    let bytes = 0;
+    for (const op of this.outbox) {
+      if (ops.length >= limit) break;
+      bytes += encoder.encode(JSON.stringify(op)).length + 1;
+      if (ops.length && bytes > maxBytes) break;
+      ops.push(op);
+    }
+    return ops;
   }
 
   /** Apply the server's answer to a round trip that sent `sent`. */

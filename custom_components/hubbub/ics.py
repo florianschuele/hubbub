@@ -26,6 +26,7 @@ from ical.event import EventStatus
 from ical.exceptions import CalendarParseError
 
 from .domain import agenda
+from .domain.schema import EVENTS
 
 try:  # Windows zone names (Outlook, Exchange); internal to ical, so optional
     from ical.tzif.extended_timezones import EXTENDED_TIMEZONES
@@ -33,6 +34,7 @@ except ImportError:  # pragma: no cover
     EXTENDED_TIMEZONES = {}
 
 MAX_EVENTS = 5000  # VEVENTs in one calendar
+MAX_IMPORT = 1_000_000  # characters of a file imported once
 _ID_PREFIX = "ics\0"
 
 
@@ -134,6 +136,65 @@ def parse(text: str) -> list[dict[str, Any]]:
         for _event, record in singles
         if not record.pop("cancelled", False) and record.get("recurrence_of") not in cancelled
     ]
+
+
+def drafts(text: str) -> dict[str, Any]:
+    """The events of an .ics file, ready to become the household's own.
+
+    Every draft passes the checks for ``events`` records, so the client can
+    write it unchanged: texts are shortened to the field limits, a repeat rule
+    outside Hubbub's grammar is dropped (the first date stays and
+    ``rule_dropped`` says so), and changed occurrences follow their series.
+    Returns ``{"events": [...], "skipped": n}``. ``id`` is stable per UID;
+    the caller sets ``known`` to whether the household has that event
+    (``live``), had it (``deleted``: writing that ID again would be ignored)
+    or not (None).
+    """
+    fields = EVENTS.fields
+    result: list[dict[str, Any]] = []
+    series: dict[str, str] = {}  # id -> start of the series kept with its rule
+    skipped = 0
+    for event in parse(text):
+        draft: dict[str, Any] = {
+            "summary": " ".join((event.get("summary") or "").split())[:200] or "-",
+            "description": (event.get("description") or "")[:4000] or None,
+            "location": " ".join((event.get("location") or "").split())[:200] or None,
+            "start": event["start"],
+            "end": event["end"],
+            "tz": event.get("tz"),
+            "rrule": event.get("rrule"),
+            "exdates": (event.get("exdates") or [])[: fields["exdates"].max_items] or None,
+            "recurrence_of": event.get("recurrence_of"),
+            "recurrence_id": event.get("recurrence_id"),
+        }
+        dropped = False
+        if draft["rrule"] and not _rule_kept(draft):
+            draft["rrule"] = draft["exdates"] = None
+            dropped = True
+        parent_start = series.get(draft["recurrence_of"] or "")
+        if draft["recurrence_of"] and (
+            parent_start is None
+            or agenda.is_all_day(draft["recurrence_id"]) != agenda.is_all_day(parent_start)
+        ):
+            skipped += 1  # its series was left out or lost its rule
+            continue
+        try:
+            clean = {name: fields[name].validate(name, value) for name, value in draft.items()}
+        except ValueError:
+            skipped += 1
+            continue
+        if clean["rrule"]:
+            series[event["id"]] = clean["start"]
+        result.append({"id": event["id"], **clean, "rule_dropped": dropped, "known": None})
+    return {"events": result, "skipped": skipped}
+
+
+def _rule_kept(draft: dict[str, Any]) -> bool:
+    try:
+        EVENTS.fields["rrule"].validate("rrule", draft["rrule"])
+    except ValueError:
+        return False
+    return agenda.FIRST_YEAR <= int(draft["start"][:4]) <= agenda.LAST_YEAR
 
 
 def occurrences(

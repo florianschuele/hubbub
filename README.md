@@ -21,7 +21,10 @@ Assistant itself.
 - **Family calendar** with list, day, week and month views and a filter per
   person: all-day and multi-day events, repeating events (RFC 5545 rules, with
   single occurrences skipped or moved), participants, location, notes and
-  categories. Birthdays come from the members' details.
+  categories. Birthdays come from the members' details. **.ics files** (an
+  invitation, a school's dates) can be imported once, on the phone too: pick
+  which events and for whom; importing the same file again updates them
+  instead of adding them twice.
 - **Other calendars** can be shown to the whole family, phones included, as a
   read-only copy from two weeks ago to six months ahead. An admin adds them in
   the panel; everyone can switch each one off on their own device:

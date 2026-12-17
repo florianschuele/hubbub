@@ -29,6 +29,7 @@ import "../views/tasks-view";
 import "../views/today-view";
 import type { HaWeatherEntity } from "../views/today-view";
 import "../views/wall-view";
+import type { IcsDrafts } from "../data/ics-import";
 
 interface Hass {
   connection: HaConnection;
@@ -76,6 +77,7 @@ export class HubbubPanel extends LitElement {
 
   private replica?: Replica;
   private engine?: SyncEngine;
+  private readIcs?: (text: string) => Promise<IcsDrafts>;
   private admin?: HaAdmin;
   private wall?: HaWall;
   private localize: Localize = localizer(undefined);
@@ -113,6 +115,7 @@ export class HubbubPanel extends LitElement {
   private async startSync() {
     if (!this.hass || !this.connected) return;
     const transport = new HaTransport(this.hass.connection);
+    this.readIcs = (text: string) => transport.readIcs(text);
     this.admin = new HaAdmin(this.hass.connection);
     this.wall = new HaWall(this.hass.connection);
     const replica = new Replica();
@@ -225,7 +228,8 @@ export class HubbubPanel extends LitElement {
       case "calendar":
         return html`<hubbub-calendar-view .replica=${this.replica} .localize=${this.localize}
           .revision=${this.revision} .me=${this.info!.member_id} .isAdmin=${this.info!.is_admin}
-          .haCalendars=${this.haCalendars()} .admin=${this.admin}></hubbub-calendar-view>`;
+          .haCalendars=${this.haCalendars()} .admin=${this.admin}
+          .readIcs=${this.readIcs}></hubbub-calendar-view>`;
       case "rewards":
         return html`<hubbub-rewards-view .replica=${this.replica} .localize=${this.localize}
           .revision=${this.revision} .me=${this.info!.member_id} .isAdult=${this.info!.is_adult}

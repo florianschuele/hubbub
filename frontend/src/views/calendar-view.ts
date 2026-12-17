@@ -20,8 +20,16 @@ import type { HaAdmin } from "../data/ha-transport";
 import { hiddenCalendars, setCalendarHidden } from "../data/hidden-calendars";
 import type { Replica } from "../data/replica";
 import { concerns, occurrencesBetween } from "../data/today";
+import type { IcsDrafts } from "../data/ics-import";
 import type { HaCalendar } from "./calendar-sources";
 import "./calendar-sources";
+import "./ics-import";
+
+const IMPORT_ERRORS: Record<string, Key> = {
+  not_a_calendar: "calendar.error.not_a_calendar",
+  too_large: "calendar.import_too_large",
+  too_many_requests: "calendar.import_busy",
+};
 import type { Member } from "../data/types";
 import type { Key, Localize } from "../localize";
 
@@ -81,6 +89,10 @@ export class HubbubCalendarView extends LitElement {
     isAdmin: { type: Boolean },
     haCalendars: { attribute: false },
     admin: { attribute: false },
+    readIcs: { attribute: false },
+    maxImportBytes: { type: Number },
+    importing: { state: true },
+    importNote: { state: true },
     hiddenLayers: { state: true },
     mode: { state: true },
     anchor: { state: true },
@@ -98,6 +110,12 @@ export class HubbubCalendarView extends LitElement {
   declare isAdmin: boolean;
   declare haCalendars: HaCalendar[];
   declare admin: HaAdmin | undefined;
+  /** reads an .ics file in Home Assistant; without it there is no import */
+  declare readIcs: ((text: string) => Promise<IcsDrafts>) | undefined;
+  /** the largest file the transport takes (the phone gateway: 256 KB a request) */
+  declare maxImportBytes: number;
+  declare importing: IcsDrafts | undefined;
+  declare importNote: { text: string; error: boolean } | null;
   /** external calendars hidden on this device */
   declare hiddenLayers: Set<string>;
   declare mode: CalendarMode;
@@ -114,6 +132,8 @@ export class HubbubCalendarView extends LitElement {
     this.isAdmin = false;
     this.haCalendars = [];
     this.hiddenLayers = hiddenCalendars();
+    this.maxImportBytes = 1_000_000;
+    this.importNote = null;
     this.mode = (localStorage.getItem("hubbub.calendar.mode") as CalendarMode | null) ?? "agenda";
     this.anchor = localDay(new Date());
     this.filter = "all";
@@ -157,8 +177,17 @@ export class HubbubCalendarView extends LitElement {
           <button class="icon" aria-label=${t("calendar.next")} @click=${() => this.move(1)}>›</button>
           <span class="period">${this.period()}</span>
         </div>
-        <button class="primary" @click=${() => this.edit({ day: this.anchor })}>
-          + ${t("calendar.add")}</button>
+        <div class="add">
+          ${this.readIcs && this.replica.supports("ics_import")
+            ? html`<button class="text" @click=${() =>
+                  this.renderRoot.querySelector<HTMLInputElement>("input.ics-file")?.click()}>
+                  ${t("calendar.import")}</button>
+                <input class="ics-file" type="file" hidden accept=".ics,.ical,.ifb,.icalendar,text/calendar"
+                  @change=${(e: Event) => void this.pickFile(e.target as HTMLInputElement)} />`
+            : nothing}
+          <button class="primary" @click=${() => this.edit({ day: this.anchor })}>
+            + ${t("calendar.add")}</button>
+        </div>
       </div>
       <div class="chips">
         <button class="chip ${this.filter === "all" ? "active" : ""}"
@@ -169,6 +198,16 @@ export class HubbubCalendarView extends LitElement {
         )}
       </div>
       ${this.renderLayers()}
+      ${this.importNote
+        ? html`<p class="import-note ${this.importNote.error ? "error" : ""}"
+            role=${this.importNote.error ? "alert" : "status"}>${this.importNote.text}</p>`
+        : nothing}
+      ${this.importing
+        ? html`<hubbub-ics-import .replica=${this.replica} .localize=${this.localize}
+            .revision=${this.revision} .drafts=${this.importing}
+            @done=${(e: CustomEvent<{ count: number; day?: string }>) => this.imported(e.detail)}>
+          </hubbub-ics-import>`
+        : nothing}
       ${this.editing ? this.renderEditor(this.editing) : nothing}
       ${this.mode === "agenda" ? this.renderAgenda() : nothing}
       ${this.mode === "day" ? this.renderDay() : nothing}
@@ -338,6 +377,35 @@ export class HubbubCalendarView extends LitElement {
     if (day === today) return `${t("tasks.today")} · ${text}`;
     if (day === addDays(today, 1)) return `${t("tasks.tomorrow")} · ${text}`;
     return text;
+  }
+
+  // ------------------------------------------------------------ import
+
+  private async pickFile(input: HTMLInputElement) {
+    const file = input.files?.[0];
+    input.value = ""; // the same file can be picked again
+    if (!file || !this.readIcs) return;
+    this.importNote = null;
+    if (file.size > this.maxImportBytes) {
+      const size = `${Math.round(this.maxImportBytes / 1000)} kB`;
+      this.importNote = { text: this.localize("calendar.import_too_large", { size }), error: true };
+      return;
+    }
+    try {
+      this.importing = await this.readIcs(await file.text());
+    } catch (err) {
+      const code = err && typeof err === "object" && "message" in err ? String(err.message) : "";
+      const key = IMPORT_ERRORS[code] ?? "calendar.import_failed";
+      const size = `${Math.round(this.maxImportBytes / 1000)} kB`;
+      this.importNote = { text: this.localize(key, { size }), error: true };
+    }
+  }
+
+  private imported({ count, day }: { count: number; day?: string }) {
+    this.importing = undefined;
+    if (!count) return;
+    if (day) this.anchor = day;
+    this.importNote = { text: this.localize("calendar.imported", { n: String(count) }), error: false };
   }
 
   // ------------------------------------------------------------ layers
@@ -858,6 +926,20 @@ export class HubbubCalendarView extends LitElement {
       }
       .notes {
         white-space: pre-wrap;
+      }
+      .toolbar .add {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+      }
+      .import-note {
+        margin: 0 0 12px;
+        padding: 8px 12px;
+        border-radius: 8px;
+        background: var(--secondary-background-color, #f2f2f2);
+      }
+      .import-note.error {
+        color: var(--error-color, #db4437);
       }
       .layers .dot {
         display: inline-block;

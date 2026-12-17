@@ -1,5 +1,6 @@
 /** Transport over Home Assistant's WebSocket (HA panel and wall tablet). */
 
+import type { IcsDrafts } from "./ics-import";
 import type { Op, OpResult, PointsEntry, SyncResponse, Transport } from "./types";
 
 /** The part of home-assistant-js-websocket's Connection we use. */
@@ -88,6 +89,10 @@ export class HaTransport implements Transport {
 
   users(): Promise<HaUser[]> {
     return this.connection.sendMessagePromise<HaUser[]>({ type: "hubbub/users" });
+  }
+
+  readIcs(text: string): Promise<IcsDrafts> {
+    return this.connection.sendMessagePromise<IcsDrafts>({ type: "hubbub/calendar/read_ics", text });
   }
 }
 

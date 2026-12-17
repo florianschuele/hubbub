@@ -2,14 +2,19 @@
 
 import type { Identity, PairingVia } from "./identity";
 import { pairingKey, phoneProof, serverProof, signRequest } from "./identity";
+import type { IcsDrafts } from "./ics-import";
 import type { Op, SyncResponse, Transport } from "./types";
 
 const PREFIX = "/api/hubbub/v1";
 const encoder = new TextEncoder();
 
 export class GatewayError extends Error {
-  constructor(readonly status: number) {
-    super(`gateway answered ${status}`);
+  constructor(
+    readonly status: number,
+    /** what the gateway said went wrong (400, 429), if it said */
+    readonly code: string | null = null,
+  ) {
+    super(code ?? `gateway answered ${status}`);
   }
 }
 
@@ -35,7 +40,14 @@ export async function signedFetch(
     referrerPolicy: "no-referrer",
     signal,
   });
-  if (!response.ok) throw new GatewayError(response.status);
+  if (!response.ok) {
+    let code: string | null = null;
+    if (response.status === 400 || response.status === 429) {
+      const answer: unknown = await response.json().catch(() => null);
+      if (answer && typeof answer === "object" && "error" in answer) code = String(answer.error);
+    }
+    throw new GatewayError(response.status, code);
+  }
   return response;
 }
 
@@ -92,6 +104,11 @@ export class GatewayTransport implements Transport {
   async sync(cursor: number | null, ops: Op[]): Promise<SyncResponse> {
     const response = await signedFetch(this.identity, "POST", "/sync", { cursor, ops });
     return (await response.json()) as SyncResponse;
+  }
+
+  async readIcs(text: string): Promise<IcsDrafts> {
+    const response = await signedFetch(this.identity, "POST", "/calendar/read", { text });
+    return (await response.json()) as IcsDrafts;
   }
 
   /** Live nudges over a streamed fetch (EventSource cannot send signed headers). */

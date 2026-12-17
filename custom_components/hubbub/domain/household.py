@@ -142,6 +142,13 @@ class Household:
             return None
         return record
 
+    def known(self, collection: str, record_id: str) -> str | None:
+        """``live``, ``deleted`` (a put would be ignored) or None (never seen)."""
+        record = self._records[collection].get(record_id)
+        if record is None:
+            return None
+        return "deleted" if record["deleted"] else "live"
+
     def records(self, collection: str) -> list[dict[str, Any]]:
         """Return all live records of a collection, ordered by creation."""
         return [r for r in self._records[collection].values() if not r["deleted"]]
