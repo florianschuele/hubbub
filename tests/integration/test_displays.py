@@ -184,5 +184,7 @@ async def test_today_follows_the_language(hass: HomeAssistant, setup_hubbub, ws)
     await apply(ws, put("tasks", new_ulid(), title="Müll", assignment="open"))
     data = shown(hass)
     assert data["l"]["tasks"] == "Aufgaben"
+    assert [day["l"] for day in data["w"]][:2] == ["Heute", "Morgen"]
+    assert len(data["w"]) == 7
     assert data["t"][0]["s"] == "Müll"
     assert "Müll" in hass.states.get(TODAY).attributes["display"]

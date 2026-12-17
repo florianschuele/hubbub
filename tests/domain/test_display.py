@@ -128,6 +128,51 @@ def test_today_for_a_display() -> None:
     assert '": ' not in encoded and '", "' not in encoded  # compact
 
 
+def test_the_week_ahead() -> None:
+    hh, ids = family()
+    # Saturday 12 December 2026; Tom's birthday is on Monday
+    add(hh, summary="Today", start="2026-12-12T10:00:00", end="2026-12-12T11:00:00")
+    add(hh, summary="Swimming", start="2026-12-13T16:30:00", end="2026-12-13T17:30:00",
+        participants=[ids["mia"]])  # fmt: skip
+    add(hh, summary="Trip", start="2026-12-13", end="2026-12-16")  # Sunday to Tuesday
+    add(hh, summary="Next week", start="2026-12-19T08:00:00", end="2026-12-19T09:00:00")
+    for hour in range(8, 15):
+        add(hh, summary=f"Lesson {hour}", start=f"2026-12-17T{hour:02d}:00:00",
+            end=f"2026-12-17T{hour:02d}:45:00")  # fmt: skip
+
+    data = overview(hh, "2026-12-12T07:00")
+    week = data["w"]
+    assert [d["l"] for d in week] == [
+        "Today", "Tomorrow", "Mon 12/14", "Tue 12/15", "Wed 12/16", "Thu 12/17", "Fri 12/18"
+    ]  # fmt: skip
+    # today's entry is the Today tab's list without the participants
+    assert week[0]["e"] == [{"t": "10:00 AM", "s": "Today", "c": ""}]
+    assert [e["s"] for e in data["e"]] == ["Today"]
+    # all-day first; an event over several days is on each of them
+    mia = data["m"][2]
+    assert week[1]["e"] == [
+        {"t": "", "s": "Trip", "c": ""},
+        {"t": "4:30 PM", "s": "Swimming", "c": mia["c"]},
+    ]
+    assert [e["s"] for e in week[2]["e"]] == ["Trip"]
+    assert [e["s"] for e in week[3]["e"]] == ["Trip"]
+    assert week[4]["e"] == []
+    assert (week[2]["b"], week[3]["b"]) == (["Tom turns 36"], [])
+    # a full day shows the first few and says how many more there are
+    assert [e["s"] for e in week[5]["e"]] == [f"Lesson {hour}" for hour in range(8, 13)]
+    assert week[5]["more"] == 2
+    assert all(d["more"] == 0 for d in week[:5])
+    # the seventh day is the last: Saturday week is not shown
+    assert week[6]["e"] == []
+
+    german = overview(hh, "2026-12-12T07:00", "de")["w"]
+    assert [d["l"] for d in german][:3] == ["Heute", "Morgen", "Mo 14.12."]
+    assert german[1]["e"][1]["t"] == "16:30"
+    assert german[2]["b"] == ["Tom wird 36"]
+    british = overview(hh, "2026-12-12T07:00", "en-GB")["w"]
+    assert british[2]["l"] == "Mon 14/12"
+
+
 def test_language() -> None:
     hh, _ids = family()
     add(hh, summary="Swimming", start="2026-12-15T16:30:00", end="2026-12-15T17:30:00")

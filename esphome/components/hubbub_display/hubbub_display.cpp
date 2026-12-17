@@ -34,11 +34,14 @@ static const uint8_t DIRTY_TODAY = 2;
 static const uint8_t DIRTY_TASKS = 4;
 static const uint8_t DIRTY_SHOPPING = 8;
 static const uint8_t DIRTY_ADD = 16;
-static const uint8_t DIRTY_TABS = DIRTY_TODAY | DIRTY_TASKS | DIRTY_SHOPPING;
-static const uint8_t DIRTY_ALL = 31;
+static const uint8_t DIRTY_WEEK = 32;
+static const uint8_t DIRTY_TABS = DIRTY_TODAY | DIRTY_WEEK | DIRTY_TASKS | DIRTY_SHOPPING;
+static const uint8_t DIRTY_ALL = 63;
 static const int TAB_TODAY = 0;
-static const int TAB_TASKS = 1;
-static const int TAB_SHOPPING = 2;
+static const int TAB_WEEK = 1;
+static const int TAB_TASKS = 2;
+static const int TAB_SHOPPING = 3;
+static const int TABS = 4;
 
 static int tab_of(int kind) {
   switch (kind) {
@@ -62,6 +65,10 @@ static const char *const SYMBOL_BACKSPACE = "\xEE\x85\x8A";  // U+E14A
 static const char *const SYMBOL_KEYBOARD = "\xEE\x8C\x92";   // U+E312
 static const char *const SYMBOL_SHIFT = "\xEE\x97\x98";      // U+E5D8
 static const char *const SYMBOL_PICTURES = "\xEE\x97\x83";   // U+E5C3
+static const char *const SYMBOL_HOME = "\xEE\xA2\x8A";       // U+E88A
+static const char *const SYMBOL_WEEK = "\xEE\xAF\x8C";       // U+EBCC
+static const char *const SYMBOL_TASKS = "\xEE\x8B\xA6";      // U+E2E6
+static const char *const SYMBOL_CART = "\xEE\xA3\x8C";       // U+E8CC
 
 // The keyboard. \x01 is shift, \x02 backspace, \x03 "put it on the list".
 static const int KB_LOWER = 0;
@@ -270,6 +277,26 @@ void HubbubDisplay::parse_(const std::string &text) {
   this->notes_.clear();
   for (JsonObject n : doc["n"].as<JsonArray>())
     this->notes_.push_back(Note{n["t"] | "", parse_color(n["c"] | "", NOTE_YELLOW)});
+  this->week_.clear();
+  JsonArray week = doc["w"];
+  this->has_week_ = !week.isNull();
+  for (JsonObject d : week) {
+    Day day;
+    day.label = d["l"] | "";
+    day.more = d["more"] | 0;
+    for (JsonObject e : d["e"].as<JsonArray>()) {
+      Event event;
+      event.time = e["t"] | "";
+      event.title = e["s"] | "";
+      const char *color = e["c"] | "";
+      event.has_color = color[0] != '\0';
+      event.color = parse_color(color, this->accent_);
+      day.events.push_back(std::move(event));
+    }
+    for (JsonVariant b : d["b"].as<JsonArray>())
+      day.birthdays.push_back(b.as<std::string>());
+    this->week_.push_back(std::move(day));
+  }
   // Rows tapped a moment ago that Home Assistant already removed stay as "done" for a bit.
   uint32_t now = millis();
   std::vector<std::pair<size_t, Task>> task_ghosts;
@@ -658,7 +685,12 @@ void HubbubDisplay::build_() {
   lv_tabview_set_tab_bar_position(this->tabview_, LV_DIR_BOTTOM);
   lv_tabview_set_tab_bar_size(this->tabview_, 72);
   lv_obj_t *bar = lv_tabview_get_tab_bar(this->tabview_);
-  lv_obj_set_style_text_font(bar, body, 0);
+  // A symbol on every tab if the large font has them (the package's does); on a
+  // narrow screen there is room for the symbol only.
+  this->tab_symbols_ = has_glyph(large, SYMBOL_HOME) && has_glyph(large, SYMBOL_WEEK) &&
+                       has_glyph(large, SYMBOL_TASKS) && has_glyph(large, SYMBOL_CART);
+  this->tab_symbols_only_ = this->lvgl_ != nullptr && lv_display_get_horizontal_resolution(this->lvgl_->get_disp()) < 700;
+  lv_obj_set_style_text_font(bar, this->tab_symbols_ ? large : body, 0);
   lv_obj_set_style_bg_color(bar, lv_color_hex(this->color_(0xffffff, 0x1c1f23)), 0);
   lv_obj_set_style_border_side(bar, LV_BORDER_SIDE_TOP, 0);
   lv_obj_set_style_border_width(bar, 1, 0);
@@ -666,6 +698,7 @@ void HubbubDisplay::build_() {
   lv_obj_set_style_pad_all(bar, 8, 0);
   lv_obj_set_style_pad_column(bar, 8, 0);
   this->today_tab_ = lv_tabview_add_tab(this->tabview_, "Today");
+  this->week_tab_ = lv_tabview_add_tab(this->tabview_, "Week");
   this->tasks_tab_ = lv_tabview_add_tab(this->tabview_, "Tasks");
   this->shopping_tab_ = lv_tabview_add_tab(this->tabview_, "Shopping");
   uint32_t count = lv_obj_get_child_count(bar);
@@ -674,6 +707,7 @@ void HubbubDisplay::build_() {
     lv_obj_set_style_text_color(button, lv_color_hex(this->color_(0x6b7280, 0x9aa0a6)), 0);
     lv_obj_set_style_text_color(button, lv_color_hex(this->accent_), LV_STATE_CHECKED);
     lv_obj_set_style_radius(button, 14, 0);
+    lv_obj_set_style_pad_hor(button, 0, 0);  // "Einkaufen" with its symbol needs the whole width
     lv_obj_set_style_border_width(button, 0, 0);
     lv_obj_set_style_border_width(button, 0, LV_STATE_CHECKED);
     lv_obj_set_style_bg_color(button, lv_color_hex(this->accent_), LV_STATE_CHECKED);
@@ -681,14 +715,15 @@ void HubbubDisplay::build_() {
     lv_obj_set_style_bg_color(button, lv_color_hex(this->accent_), LV_STATE_PRESSED);
     lv_obj_set_style_bg_opa(button, LV_OPA_10, LV_STATE_PRESSED);
   }
-  for (lv_obj_t *tab : {this->today_tab_, this->tasks_tab_, this->shopping_tab_}) {
+  for (lv_obj_t *tab : {this->today_tab_, this->week_tab_, this->tasks_tab_, this->shopping_tab_}) {
     lv_obj_set_style_pad_all(tab, 12, 0);
     lv_obj_set_style_pad_row(tab, 10, 0);
     lv_obj_set_style_pad_column(tab, 12, 0);
   }
-  for (lv_obj_t *tab : {this->today_tab_, this->shopping_tab_})
+  for (lv_obj_t *tab : {this->today_tab_, this->week_tab_, this->shopping_tab_})
     lv_obj_set_scrollbar_mode(tab, LV_SCROLLBAR_MODE_ACTIVE);
   lv_obj_set_flex_flow(this->today_tab_, LV_FLEX_FLOW_ROW_WRAP);
+  lv_obj_set_flex_flow(this->week_tab_, LV_FLEX_FLOW_COLUMN);
   lv_obj_set_flex_flow(this->shopping_tab_, LV_FLEX_FLOW_COLUMN);
 
   // tasks: who (chips), then their list
@@ -763,10 +798,10 @@ void HubbubDisplay::render_next_() {
   if ((this->dirty_ & DIRTY_TABS) == 0)
     return;
   // The tab on screen first; the others in the next passes.
-  static const uint8_t BITS[] = {DIRTY_TODAY, DIRTY_TASKS, DIRTY_SHOPPING};
+  static const uint8_t BITS[TABS] = {DIRTY_TODAY, DIRTY_WEEK, DIRTY_TASKS, DIRTY_SHOPPING};
   int active = static_cast<int>(lv_tabview_get_tab_active(this->tabview_));
-  int tab = (this->dirty_ & BITS[active]) ? active : -1;
-  for (int i = 0; tab < 0 && i < 3; i++) {
+  int tab = (active < TABS && (this->dirty_ & BITS[active])) ? active : -1;
+  for (int i = 0; tab < 0 && i < TABS; i++) {
     if (this->dirty_ & BITS[i])
       tab = i;
   }
@@ -777,6 +812,14 @@ void HubbubDisplay::render_next_() {
       lv_obj_clean(this->today_tab_);
       this->render_today_();
       break;
+    case TAB_WEEK: {
+      int32_t scroll = lv_obj_get_scroll_y(this->week_tab_);
+      lv_obj_clean(this->week_tab_);
+      this->render_week_();
+      lv_obj_update_layout(this->week_tab_);
+      lv_obj_scroll_to_y(this->week_tab_, scroll, LV_ANIM_OFF);
+      break;
+    }
     case TAB_TASKS: {
       int32_t scroll = lv_obj_get_scroll_y(this->task_list_);
       lv_obj_clean(this->picker_);
@@ -799,9 +842,12 @@ void HubbubDisplay::render_next_() {
 
 void HubbubDisplay::render_header_() {
   lv_label_set_text(this->day_label_, this->day_.c_str());
-  lv_tabview_set_tab_text(this->tabview_, TAB_TODAY, this->label_text_("today").c_str());
-  lv_tabview_set_tab_text(this->tabview_, TAB_TASKS, this->label_text_("tasks").c_str());
-  lv_tabview_set_tab_text(this->tabview_, TAB_SHOPPING, this->label_text_("shopping").c_str());
+  lv_tabview_set_tab_text(this->tabview_, TAB_TODAY, this->tab_text_(SYMBOL_HOME, "today").c_str());
+  lv_tabview_set_tab_text(this->tabview_, TAB_WEEK, this->tab_text_(SYMBOL_WEEK, "week").c_str());
+  lv_tabview_set_tab_text(this->tabview_, TAB_TASKS, this->tab_text_(SYMBOL_TASKS, "tasks").c_str());
+  lv_tabview_set_tab_text(this->tabview_, TAB_SHOPPING, this->tab_text_(SYMBOL_CART, "shopping").c_str());
+  // no week from an older Hubbub: no button for it
+  lv_obj_set_hidden(lv_obj_get_child(lv_tabview_get_tab_bar(this->tabview_), TAB_WEEK), !this->has_week_);
   this->last_minute_ = -1;  // the clock format may have changed
 }
 
@@ -818,42 +864,15 @@ void HubbubDisplay::render_today_() {
     this->label_(events, birthday, body, this->accent_);
   if (this->events_.empty() && this->birthdays_.empty() && this->meals_.empty() && this->notes_.empty())
     this->label_(events, this->label_text_("no_events"), body, muted);
-  for (const auto &event : this->events_) {
-    lv_obj_t *row = lv_obj_create(events);
-    plain(row);
-    lv_obj_set_scrollable(row, false);
-    lv_obj_set_size(row, LV_PCT(100), LV_SIZE_CONTENT);
-    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_column(row, 10, 0);
-    lv_obj_t *bar = this->dot_(row, 6, event.has_color ? event.color : muted);
-    lv_obj_set_height(bar, 28);
-    lv_obj_set_style_radius(bar, 3, 0);
-    lv_obj_t *when = this->label_(row, event.time.empty() ? this->label_text_("all_day") : event.time, small, muted);
-    lv_obj_set_width(when, 96);
-    lv_obj_t *title = this->label_(row, event.title, body, text);
-    lv_obj_set_flex_grow(title, 1);
-    lv_label_set_long_mode(title, LV_LABEL_LONG_DOT);
-  }
+  for (const auto &event : this->events_)
+    this->event_row_(events, event.has_color ? event.color : muted,
+                     event.time.empty() ? this->label_text_("all_day") : event.time, event.title);
   if (this->more_events_ > 0)
     this->label_(events, this->label_text_("more", this->more_events_), small, muted);
   for (const auto &meal : this->meals_) {
-    lv_obj_t *row = lv_obj_create(events);
-    plain(row);
-    lv_obj_set_scrollable(row, false);
-    lv_obj_set_size(row, LV_PCT(100), LV_SIZE_CONTENT);
-    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_column(row, 10, 0);
     bool has_cook = meal.cook >= 0 && static_cast<size_t>(meal.cook) < this->members_.size();
-    lv_obj_t *bar = this->dot_(row, 6, has_cook ? this->members_[meal.cook].color : muted);
-    lv_obj_set_height(bar, 28);
-    lv_obj_set_style_radius(bar, 3, 0);
-    lv_obj_t *when = this->label_(row, this->label_text_(meal.slot.c_str()), small, muted);
-    lv_obj_set_width(when, 96);
-    lv_obj_t *title = this->label_(row, meal.title, body, text);
-    lv_obj_set_flex_grow(title, 1);
-    lv_label_set_long_mode(title, LV_LABEL_LONG_DOT);
+    this->event_row_(events, has_cook ? this->members_[meal.cook].color : muted, this->label_text_(meal.slot.c_str()),
+                     meal.title);
   }
   for (const auto &note : this->notes_) {
     // paper colors are light in both themes, so the text stays dark
@@ -907,6 +926,66 @@ void HubbubDisplay::render_today_() {
     auto &rows = this->rows_[TAB_TODAY];
     rows.push_back(std::unique_ptr<Row>(new Row{this, KIND_MEMBER, i, row}));
     lv_obj_add_event_cb(row, on_click, LV_EVENT_CLICKED, rows.back().get());
+  }
+}
+
+void HubbubDisplay::event_row_(lv_obj_t *parent, uint32_t color, const std::string &when,
+                               const std::string &title) {
+  lv_obj_t *row = lv_obj_create(parent);
+  plain(row);
+  lv_obj_set_scrollable(row, false);
+  lv_obj_set_size(row, LV_PCT(100), LV_SIZE_CONTENT);
+  lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+  lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  lv_obj_set_style_pad_column(row, 10, 0);
+  lv_obj_t *bar = this->dot_(row, 6, color);
+  lv_obj_set_height(bar, 28);
+  lv_obj_set_style_radius(bar, 3, 0);
+  lv_obj_t *time = this->label_(row, when, this->font_small_->get_lv_font(), this->color_(0x6b7280, 0x9aa0a6));
+  lv_obj_set_width(time, 96);
+  lv_obj_t *label = this->label_(row, title, this->font_body_->get_lv_font(), this->color_(0x1b1f23, 0xe8eaed));
+  lv_obj_set_flex_grow(label, 1);
+  lv_label_set_long_mode(label, LV_LABEL_LONG_DOT);
+}
+
+std::string HubbubDisplay::tab_text_(const char *symbol, const char *key) const {
+  if (!this->tab_symbols_)
+    return this->label_text_(key);
+  if (this->tab_symbols_only_)
+    return symbol;
+  return std::string(symbol) + " " + this->label_text_(key);
+}
+
+void HubbubDisplay::render_week_() {
+  uint32_t text = this->color_(0x1b1f23, 0xe8eaed);
+  uint32_t muted = this->color_(0x6b7280, 0x9aa0a6);
+  const lv_font_t *small = this->font_small_->get_lv_font();
+  const lv_font_t *body = this->font_body_->get_lv_font();
+  for (size_t i = 0; i < this->week_.size(); i++) {
+    const Day &day = this->week_[i];
+    // the day on the left, what happens on it on the right
+    lv_obj_t *card = this->card_(this->week_tab_);
+    lv_obj_set_width(card, LV_PCT(100));
+    lv_obj_set_flex_flow(card, LV_FLEX_FLOW_ROW);
+    lv_obj_set_style_pad_column(card, 12, 0);
+    lv_obj_t *name = this->label_(card, day.label, body, i == 0 ? this->accent_ : text);
+    lv_obj_set_width(name, 128);
+    lv_obj_t *column = lv_obj_create(card);
+    plain(column);
+    lv_obj_set_scrollable(column, false);
+    lv_obj_set_flex_grow(column, 1);
+    lv_obj_set_height(column, LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(column, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_row(column, 8, 0);
+    for (const auto &birthday : day.birthdays)
+      this->label_(column, birthday, body, this->accent_);
+    for (const auto &event : day.events)
+      this->event_row_(column, event.has_color ? event.color : muted,
+                       event.time.empty() ? this->label_text_("all_day") : event.time, event.title);
+    if (day.more > 0)
+      this->label_(column, this->label_text_("more", day.more), small, muted);
+    if (day.events.empty() && day.birthdays.empty())
+      this->label_(column, this->label_text_("free"), body, muted);
   }
 }
 

@@ -196,7 +196,9 @@ Assistant, so a bug in it is a bug in Home Assistant.
   author. The worst a display can do is fill a list with up to 30 unwanted
   items a minute, which anyone can tick off again.
 - `sensor.hubbub_today` holds today's overview (events, meals, pinboard
-  notes, members with points, open tasks, shopping lists). Like every entity it is visible to all Home
+  notes, members with points, open tasks, shopping lists) and, for the
+  display's Week tab, the titles and times of the events and the birthdays of
+  the six days after it. Like every entity it is visible to all Home
   Assistant users and devices; it is kept out of the recorder's history.
 
 ## Calendar feeds

@@ -12,6 +12,9 @@ All notable changes are listed here. The project follows semantic versioning.
   after Home Assistant's language). Items that have a picture show it in the
   list too. A display may only add; it cannot change or remove items. Update
   the display's firmware and Hubbub together.
+- The ESP32 display has a Week tab: today and the six days after it, each
+  with its events and birthdays. The tabs carry symbols (on narrow screens
+  only the symbols), so children find their way without reading.
 
 ## [1.1.0] - 2026-12-17
 

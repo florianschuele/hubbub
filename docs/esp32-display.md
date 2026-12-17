@@ -6,11 +6,14 @@ It runs [ESPHome](https://esphome.io) and talks to Home Assistant like any
 other ESPHome device. It is made for a quick tap in passing, children
 included; planning happens in the app.
 
-| Today | Tasks | Shopping |
-|---|---|---|
-| Today's events, birthdays, meals and pinned notes, and every member with points and open tasks | "Who are you?", then that member's tasks; tap to check one off | Everything left to buy, list by list; tap to tick it off, **+** to add |
+| Today | Week | Tasks | Shopping |
+|---|---|---|---|
+| Today's events, birthdays, meals and pinned notes, and every member with points and open tasks | Today and the six days after it, each with its events and birthdays | "Who are you?", then that member's tasks; tap to check one off | Everything left to buy, list by list; tap to tick it off, **+** to add |
 
 - Texts, dates and times follow Home Assistant's language (English and German).
+- Every tab has a symbol next to its name, so children find their way without
+  reading; on screens narrower than 700 pixels the tabs show the symbol only.
+- The week needs Hubbub 1.2 or newer; with an older one the tab is not shown.
 - **+** on the shopping tab opens pictures of things a family buys often:
   children who cannot read yet tap the banana. The keyboard button next to
   them is for everything else. Something that is already on the list is
@@ -104,7 +107,8 @@ The mouse is the finger.
 - The display reads `sensor.hubbub_today`. Its `display` attribute holds the
   day as compact JSON, ready to show: texts in the household's language,
   members, events, meals, pinboard notes, open tasks with whom they are open
-  for, and the shopping lists. ESPHome devices can read any entity without extra permission.
+  for, the shopping lists, and the events and birthdays of the week ahead
+  (up to five events a day). ESPHome devices can read any entity without extra permission.
 - A tap is sent as an `esphome.hubbub` event (`action: complete` with `task`,
   `member` and `due`, `action: check` with `item`, or `action: add_item` with
   `list` and `name`). Home Assistant forwards these from every ESPHome device
@@ -119,7 +123,8 @@ The mouse is the finger.
   one color each. Hubbub sends which ones to offer and their names; the
   display can only draw those its font holds, which is why the list is fixed.
 - What `sensor.hubbub_today` contains is visible to everyone with access to
-  Home Assistant, as any entity is. It holds today's overview only.
+  Home Assistant, as any entity is. It holds today's overview and the
+  events and birthdays of the six days after it, nothing further ahead.
 
 The other attributes of `sensor.hubbub_today` are handy in templates:
 `day` (the date as text), `events` (time and title), `birthdays`, `meals`

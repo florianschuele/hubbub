@@ -81,8 +81,8 @@ Assistant itself.
   member: me        # or a name; leave out for everyone
   upcoming: true    # also the next seven days
   ```
-- **ESP32 touch display** with ESPHome: today with its meals and notes,
-  everyone's tasks to check off and the shopping list to tick off and add to
+- **ESP32 touch display** with ESPHome: today with its meals and notes, the
+  week ahead, everyone's tasks to check off and the shopping list to tick off and add to
   (with pictures to tap for children), on a Waveshare 7" or Guition 4" board,
   or in a window on your computer. It needs no permission to perform Home Assistant actions
   and cannot approve anything; see [docs/esp32-display.md](docs/esp32-display.md).

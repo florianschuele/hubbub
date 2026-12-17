@@ -1,4 +1,4 @@
-"""What an ESP32 display shows: today, in a compact form.
+"""What an ESP32 display shows: today and the week ahead, in a compact form.
 
 ``sensor.hubbub_today`` carries this. Displays read one attribute of it,
 ``display``: a JSON string, because Home Assistant hands attributes to ESPHome
@@ -32,6 +32,8 @@ from .rules import responsible
 
 FORMAT = 1
 MAX_EVENTS = 8
+WEEK_DAYS = 7  # today and the six days after it
+MAX_DAY_EVENTS = 5  # per day of the week (today's own list shows more)
 MAX_TASKS = 40
 MAX_ITEMS = 40
 MAX_NOTES = 4
@@ -60,6 +62,9 @@ LABELS: dict[str, dict[str, str]] = {
         "lunch": "Lunch",
         "dinner": "Dinner",
         "snack": "Snack",
+        "week": "Week",
+        "tomorrow": "Tomorrow",
+        "free": "Nothing planned",
         "add": "Add",
         "type_it": "Something else",
         "on_list": "On the list!",
@@ -84,6 +89,9 @@ LABELS: dict[str, dict[str, str]] = {
         "lunch": "Mittag",
         "dinner": "Abend",
         "snack": "Snack",
+        "week": "Woche",
+        "tomorrow": "Morgen",
+        "free": "Nichts geplant",
         "add": "Hinzufügen",
         "type_it": "Etwas anderes",
         "on_list": "Steht drauf!",
@@ -194,6 +202,21 @@ def day_label(day: date, language: str) -> str:
     return f"{weekday}, {month} {day.day}"
 
 
+def short_day_label(day: date, today: date, language: str) -> str:
+    """A day of the coming week: 'Today', 'Tomorrow', then 'Sat 12/19' or 'Sa 19.12.'."""
+    lang = _lang(language)
+    if day == today:
+        return LABELS[lang]["today"]
+    if day == today + timedelta(days=1):
+        return LABELS[lang]["tomorrow"]
+    weekday = _WEEKDAYS[lang][day.weekday()]
+    if lang == "de":
+        return f"{weekday[:2]} {day.day}.{day.month}."
+    if language.lower() == "en-gb":
+        return f"{weekday[:3]} {day.day}/{day.month}"
+    return f"{weekday[:3]} {day.month}/{day.day}"
+
+
 def clock(value: time, language: str) -> str:
     """A time of day as the household reads it."""
     if uses_12h(language):
@@ -222,6 +245,43 @@ def _item(item: Mapping[str, Any]) -> dict[str, Any]:
     return shown
 
 
+def _events(
+    household: Household,
+    members: list[dict[str, Any]],
+    index: Mapping[str, int],
+    day: date,
+    language: str,
+) -> list[dict[str, Any]]:
+    """One day's events: all-day first, then by start."""
+    tz = household.tz
+    start = datetime.combine(day, time(), tzinfo=tz)
+    end = start + timedelta(days=1)
+    entries: list[tuple[tuple[bool, str], dict[str, Any]]] = []
+    for occurrence in agenda.expand(household.records("events"), start, end, tz):
+        event = occurrence.event
+        who = [index[m] for m in event["participants"] or [] if m in index]
+        color = event["color"] or (_color(members[who[0]], who[0]) if who else None)
+        starts = occurrence.start
+        if isinstance(starts, datetime):
+            local = starts.astimezone(tz)
+            # an event that began the day before runs "all day" as far as this day is concerned
+            label = clock(local.time(), language) if local.date() == day else ""
+            sort = (bool(label), local.isoformat())
+        else:
+            label, sort = "", (False, "")
+        entries.append((sort, {"t": label, "s": event["summary"], "c": color or "", "w": who}))
+    for item in external_today(household, start, end):
+        if "T" in item["start"]:
+            local = datetime.fromisoformat(item["start"]).astimezone(tz)
+            label = clock(local.time(), language) if local.date() == day else ""
+            sort = (bool(label), local.isoformat())
+        else:
+            label, sort = "", (False, "")
+        entries.append((sort, {"t": label, "s": item["s"], "c": "", "w": []}))
+    entries.sort(key=lambda e: e[0])
+    return [item for _sort, item in entries]
+
+
 def icon(name: str) -> str:
     """The picture for a shopping item, or "" if there is none for that name."""
     return _ICONS.get(name.strip().casefold(), "")
@@ -241,31 +301,7 @@ def overview(household: Household, now: datetime, language: str = "en") -> dict[
     )
     index = {m["id"]: i for i, m in enumerate(members)}
 
-    # ---- events: all-day first, then by start
-    entries: list[tuple[tuple[bool, str], dict[str, Any]]] = []
-    for occurrence in agenda.expand(household.records("events"), start, end, tz):
-        event = occurrence.event
-        who = [index[m] for m in event["participants"] or [] if m in index]
-        color = event["color"] or (_color(members[who[0]], who[0]) if who else None)
-        starts = occurrence.start
-        if isinstance(starts, datetime):
-            local = starts.astimezone(tz)
-            # an event that began yesterday runs "all day" as far as today is concerned
-            label = clock(local.time(), language) if local.date() == day else ""
-            sort = (bool(label), local.isoformat())
-        else:
-            label, sort = "", (False, "")
-        entries.append((sort, {"t": label, "s": event["summary"], "c": color or "", "w": who}))
-    for item in external_today(household, start, end):
-        if "T" in item["start"]:
-            local = datetime.fromisoformat(item["start"]).astimezone(tz)
-            label = clock(local.time(), language) if local.date() == day else ""
-            sort = (bool(label), local.isoformat())
-        else:
-            label, sort = "", (False, "")
-        entries.append((sort, {"t": label, "s": item["s"], "c": "", "w": []}))
-    entries.sort(key=lambda e: e[0])
-    events = [item for _sort, item in entries]
+    events = _events(household, members, index, day, language)
 
     # ---- open tasks, with the members they are open for
     tasks = []
@@ -315,6 +351,26 @@ def overview(household: Household, now: datetime, language: str = "en") -> dict[
         _TURNS[lang].format(name=member["name"], age=age)
         for member, _day, age in agenda.birthdays(members, start, end, tz)
     ]
+
+    # ---- the week: today and the days after it, each with its events and birthdays
+    week = []
+    for offset in range(WEEK_DAYS):
+        that = day + timedelta(days=offset)
+        begins = start + timedelta(days=offset)
+        on_day = events if offset == 0 else _events(household, members, index, that, language)
+        week.append(
+            {
+                "l": short_day_label(that, day, language),
+                "e": [{"t": e["t"], "s": e["s"], "c": e["c"]} for e in on_day[:MAX_DAY_EVENTS]],
+                "more": max(0, len(on_day) - MAX_DAY_EVENTS),
+                "b": [
+                    _TURNS[lang].format(name=member["name"], age=age)
+                    for member, _day, age in agenda.birthdays(
+                        members, begins, begins + timedelta(days=1), tz
+                    )
+                ],
+            }
+        )
     data: dict[str, Any] = {
         "v": FORMAT,
         "date": today,
@@ -345,6 +401,7 @@ def overview(household: Household, now: datetime, language: str = "en") -> dict[
         ],
         "t": tasks[:MAX_TASKS],
         "sl": lists,
+        "w": week,
     }
     if shopping_lists:
         # Where a display may add items (every list, also the empty ones) and what

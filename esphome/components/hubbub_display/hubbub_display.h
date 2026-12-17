@@ -29,6 +29,14 @@ struct Event {
   bool has_color{false};
 };
 
+/// One day of the week ahead.
+struct Day {
+  std::string label;
+  std::vector<Event> events;
+  int more{0};
+  std::vector<std::string> birthdays;
+};
+
 struct Meal {
   std::string slot, title;
   int cook{-1};  // member index
@@ -122,6 +130,9 @@ class HubbubDisplay : public Component {
   void render_next_();
   void render_header_();
   void render_today_();
+  void render_week_();
+  void event_row_(lv_obj_t *parent, uint32_t color, const std::string &when, const std::string &title);
+  std::string tab_text_(const char *symbol, const char *key) const;
   void render_tasks_();
   void render_shopping_();
   void update_header_();
@@ -175,6 +186,8 @@ class HubbubDisplay : public Component {
   int more_events_{0};
   std::vector<std::string> birthdays_;
   std::vector<Meal> meals_;
+  std::vector<Day> week_;
+  bool has_week_{false};  // Hubbub before 1.2 sends no week: the tab stays away
   std::vector<Note> notes_;
   std::vector<Task> tasks_;
   std::vector<ShoppingList> lists_;
@@ -193,9 +206,10 @@ class HubbubDisplay : public Component {
   bool built_{false};
   lv_obj_t *day_label_{nullptr}, *clock_label_{nullptr}, *offline_dot_{nullptr};
   lv_obj_t *tabview_{nullptr};
-  lv_obj_t *today_tab_{nullptr}, *tasks_tab_{nullptr}, *shopping_tab_{nullptr};
+  lv_obj_t *today_tab_{nullptr}, *week_tab_{nullptr}, *tasks_tab_{nullptr}, *shopping_tab_{nullptr};
+  bool tab_symbols_{false}, tab_symbols_only_{false};
   lv_obj_t *picker_{nullptr}, *task_list_{nullptr};
-  std::vector<std::unique_ptr<Row>> rows_[3];  // per tab
+  std::vector<std::unique_ptr<Row>> rows_[4];  // per tab
 
   // the sheet for adding to a shopping list
   bool add_open_{false}, typing_{false};
