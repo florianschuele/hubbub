@@ -8,7 +8,8 @@ Taps are handed to ``on_complete``, ``on_check``, ``on_add_item``,
 ``on_edit_item``, ``on_edit_note``, ``on_edit_task`` and ``on_edit_event``;
 the package turns them into ``esphome.hubbub`` events for Home Assistant.
 
-``home`` adds a tab with lights, switches and thermostats from Home Assistant.
+``home`` adds a tab with lights and switches and one with thermostats from Home
+Assistant.
 Taps there go to ``on_home_switch`` and ``on_home_temperature``, which the
 package turns into Home Assistant actions.
 """
@@ -49,6 +50,8 @@ CONF_ON_ADD_INGREDIENTS = "on_add_ingredients"
 CONF_ON_WISH = "on_wish"
 CONF_ON_DECIDE = "on_decide"
 CONF_HOME = "home"
+CONF_TAB = "tab"
+HOME_TABS = ("lights", "heating")
 CONF_ENTITY = "entity"
 CONF_SECTION = "section"
 CONF_ON_HOME_SWITCH = "on_home_switch"
@@ -173,6 +176,8 @@ HOME_SCHEMA = cv.Schema(
         cv.Required(CONF_ENTITY): _home_entities,
         cv.Required(CONF_NAME): cv.string_strict,
         cv.Optional(CONF_SECTION, default=""): cv.string,
+        # thermostats go on the heating tab, everything else on the lights tab
+        cv.Optional(CONF_TAB): cv.one_of(*HOME_TABS, lower=True),
     }
 )
 
@@ -298,7 +303,16 @@ async def to_code(config):
     cg.add(var.set_accent(config[CONF_ACCENT_COLOR]))
     cg.add(var.set_reset_after(config[CONF_RESET_AFTER]))
     for home in config[CONF_HOME]:
-        cg.add(var.add_home(",".join(home[CONF_ENTITY]), home[CONF_NAME], home[CONF_SECTION]))
+        climate = home[CONF_ENTITY][0].startswith("climate.")
+        tab = home.get(CONF_TAB, "heating" if climate else "lights")
+        cg.add(
+            var.add_home(
+                ",".join(home[CONF_ENTITY]),
+                home[CONF_NAME],
+                home[CONF_SECTION],
+                tab == "heating",
+            )
+        )
     if config[CONF_HOME]:
         # follows the entities like a homeassistant sensor
         cg.add_define("USE_API_HOMEASSISTANT_STATES")

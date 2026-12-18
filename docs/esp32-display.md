@@ -137,10 +137,11 @@ branch. To keep a display on a known version, replace `@main` with a release
 tag in the `packages:` line and add
 `hubbub_components: github://florianschuele/hubbub@<tag>` to the substitutions.
 
-## A tab for lights and heating
+## Tabs for lights and heating
 
-The display can also switch lights and set thermostats, on a fifth tab. List
-them in your device file, under any heading you like:
+The display can also switch lights and set thermostats, on a tab for lights
+and switches and one for heating. List them in your device file, under any
+heading you like:
 
 ```yaml
 hubbub_display:
@@ -155,6 +156,11 @@ hubbub_display:
     - section: Living room
       entity: climate.living_room, climate.living_room_window
       name: Radiators
+    # a switch that belongs with the heating
+    - section: Living room
+      entity: switch.heater_socket
+      name: Heater
+      tab: heating
 ```
 
 - Lights, switches, fans and `input_boolean`s are tiles: a tap switches them
@@ -162,8 +168,12 @@ hubbub_display:
   setpoint between **−** and **+** (half a degree a tap, sent a moment after
   the last tap, within the thermostat's own limits). One that reports no
   setpoint (some KNX room controllers) only shows the temperature.
-- With five tabs, the tab bar shows only the symbols on screens narrower than
-  1000 pixels.
+- Thermostats go on the heating tab, everything else on the lights tab;
+  `tab: heating` or `tab: lights` puts an entry on the other one. A tab with
+  nothing on it is left out. In each tab the entries keep the order of the
+  list, with a heading wherever the section changes.
+- With five or six tabs, the tab bar shows only the symbols on screens
+  narrower than 1000 pixels.
 - Switching needs Home Assistant's permission: **Settings → Devices &
   services → ESPHome**, the display's **Configure**, **Allow the device to
   perform Home Assistant actions**. Hubbub itself does not need it. With it,

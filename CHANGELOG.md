@@ -4,6 +4,12 @@ All notable changes are listed here. The project follows semantic versioning.
 
 ## [Unreleased]
 
+### Changed
+
+- The ESP32 display shows lights and heating on two tabs: lights and switches
+  on one, thermostats on the other. `tab: heating` puts a switch (a heater's
+  socket, say) with the thermostats.
+
 ## [1.4.0] - 2026-12-18
 
 ### Added

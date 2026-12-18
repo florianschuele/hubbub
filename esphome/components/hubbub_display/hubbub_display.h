@@ -69,6 +69,7 @@ struct HomeThing {
   std::string ids;  // the entities, comma-separated, as Home Assistant takes them
   std::string name, section;
   bool climate{false};
+  bool heating{false};  // on the heating tab (thermostats unless the device file says otherwise)
   std::vector<HomeState> states;
   int switched{-1};  // tapped to off (0) or on (1): shown so until Home Assistant agrees
   uint32_t switched_at{0};
@@ -204,7 +205,7 @@ class HubbubDisplay : public Component {
   void held(Row *row);
   /// A row on the home tab: entities (comma-separated, one domain), its name, and the
   /// heading it goes under.
-  void add_home(const std::string &entities, const std::string &name, const std::string &section);
+  void add_home(const std::string &entities, const std::string &name, const std::string &section, bool heating);
   /// A state or attribute of a home tab entity, from Home Assistant.
   void set_home_state(size_t thing, size_t entity, const std::string &attribute, const std::string &value);
   void add_on_home_switch(Trigger<std::string, std::string> *trigger) { this->on_home_switch_.push_back(trigger); }
@@ -233,7 +234,8 @@ class HubbubDisplay : public Component {
   void open_meal_(const Meal &meal);
   void decide_(size_t wish, bool yes);
   bool can_edit_(const char *what) const;
-  void render_home_();
+  void render_home_(bool heating);
+  int active_tab_() const;
   void home_tapped_(size_t thing, int what);
   void home_loop_();
   bool home_on_(const HomeThing &thing) const;
@@ -343,7 +345,9 @@ class HubbubDisplay : public Component {
   std::vector<PinAdult> pin_adults_;
   std::vector<Reward> rewards_;
   std::vector<HomeThing> home_;
-  lv_obj_t *home_tab_{nullptr};
+  // the tab for lights and switches, and the one for heating; each only with things on it
+  lv_obj_t *home_tabs_[2]{nullptr, nullptr};
+  int home_index_[2]{-1, -1};  // their place in the tab view
   std::vector<Wish> wishes_;
 
   // state on the display
@@ -360,7 +364,7 @@ class HubbubDisplay : public Component {
   lv_obj_t *today_tab_{nullptr}, *week_tab_{nullptr}, *tasks_tab_{nullptr}, *shopping_tab_{nullptr};
   bool tab_symbols_{false}, tab_symbols_only_{false};
   lv_obj_t *picker_{nullptr}, *task_list_{nullptr};
-  std::vector<std::unique_ptr<Row>> rows_[5];  // per tab
+  std::vector<std::unique_ptr<Row>> rows_[6];  // per tab
 
   // the sheet for adding to a shopping list
   bool add_open_{false}, typing_{false};

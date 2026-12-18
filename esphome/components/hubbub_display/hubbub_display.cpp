@@ -90,15 +90,19 @@ static const uint8_t DIRTY_TASKS = 4;
 static const uint8_t DIRTY_SHOPPING = 8;
 static const uint8_t DIRTY_ADD = 16;
 static const uint8_t DIRTY_WEEK = 32;
-static const uint8_t DIRTY_HOME = 64;
-static const uint8_t DIRTY_TABS = DIRTY_TODAY | DIRTY_WEEK | DIRTY_TASKS | DIRTY_SHOPPING | DIRTY_HOME;
-static const uint8_t DIRTY_ALL = 127;
+static const uint8_t DIRTY_LIGHTS = 64;
+static const uint8_t DIRTY_HEATING = 128;
+static const uint8_t DIRTY_TABS = DIRTY_TODAY | DIRTY_WEEK | DIRTY_TASKS | DIRTY_SHOPPING | DIRTY_LIGHTS | DIRTY_HEATING;
+static const uint8_t DIRTY_ALL = 255;
 static const int TAB_TODAY = 0;
 static const int TAB_WEEK = 1;
 static const int TAB_TASKS = 2;
 static const int TAB_SHOPPING = 3;
-static const int TAB_HOME = 4;  // only with things to show on it
-static const int TABS = 5;
+// Lights and heating come after these, each only with things to show on it, so their
+// place in the tab view varies (home_index_).
+static const int TAB_LIGHTS = 4;
+static const int TAB_HEATING = 5;
+static const int TABS = 6;
 
 static int tab_of(int kind) {
   switch (kind) {
@@ -284,7 +288,7 @@ void HubbubDisplay::loop() {
   }
   // No week from an older Hubbub: its button is hidden, but a swipe still gets to its
   // empty page. Carry on to the tab beyond it.
-  int active = static_cast<int>(lv_tabview_get_tab_active(this->tabview_));
+  int active = this->active_tab_();
   if (active == TAB_WEEK && !this->has_week_) {
     active = this->last_tab_ == TAB_TODAY ? TAB_TASKS : TAB_TODAY;
     // at once: an animation here would run into the tab view's own snapping
@@ -1009,14 +1013,19 @@ void HubbubDisplay::build_() {
   this->week_tab_ = lv_tabview_add_tab(this->tabview_, "Week");
   this->tasks_tab_ = lv_tabview_add_tab(this->tabview_, "Tasks");
   this->shopping_tab_ = lv_tabview_add_tab(this->tabview_, "Shopping");
-  if (!this->home_.empty()) {
-    this->home_tab_ = lv_tabview_add_tab(this->tabview_, "Home");
-    lv_obj_set_flex_flow(this->home_tab_, LV_FLEX_FLOW_ROW_WRAP);
-    lv_obj_set_scrollbar_mode(this->home_tab_, LV_SCROLLBAR_MODE_ACTIVE);
-    // five tabs: the words do not fit next to the symbols on a 7" screen
+  for (int heating = 0; heating < 2; heating++) {
+    if (std::none_of(this->home_.begin(), this->home_.end(),
+                     [heating](const HomeThing &thing) { return thing.heating == (heating == 1); }))
+      continue;
+    this->home_index_[heating] = static_cast<int>(lv_tabview_get_tab_count(this->tabview_));
+    lv_obj_t *tab = lv_tabview_add_tab(this->tabview_, heating ? "Heating" : "Lights");
+    lv_obj_set_flex_flow(tab, LV_FLEX_FLOW_ROW_WRAP);
+    lv_obj_set_scrollbar_mode(tab, LV_SCROLLBAR_MODE_ACTIVE);
+    this->home_tabs_[heating] = tab;
+    // five or six tabs: the words do not fit next to the symbols on a 7" screen
     if (this->lvgl_ != nullptr && lv_display_get_horizontal_resolution(this->lvgl_->get_disp()) < 1000)
       this->tab_symbols_only_ = true;
-    this->tab_symbols_ = this->tab_symbols_ && has_glyph(large, SYMBOL_BULB);
+    this->tab_symbols_ = this->tab_symbols_ && has_glyph(large, SYMBOL_BULB) && has_glyph(large, SYMBOL_THERMOSTAT);
   }
   uint32_t count = lv_obj_get_child_count(bar);
   for (uint32_t i = 0; i < count; i++) {
@@ -1032,7 +1041,8 @@ void HubbubDisplay::build_() {
     lv_obj_set_style_bg_color(button, lv_color_hex(this->accent_), LV_STATE_PRESSED);
     lv_obj_set_style_bg_opa(button, LV_OPA_10, LV_STATE_PRESSED);
   }
-  for (lv_obj_t *tab : {this->today_tab_, this->week_tab_, this->tasks_tab_, this->shopping_tab_, this->home_tab_}) {
+  for (lv_obj_t *tab : {this->today_tab_, this->week_tab_, this->tasks_tab_, this->shopping_tab_, this->home_tabs_[0],
+                        this->home_tabs_[1]}) {
     if (tab == nullptr)
       continue;
     lv_obj_set_style_pad_all(tab, 12, 0);
@@ -1121,12 +1131,14 @@ void HubbubDisplay::render_next_() {
   if ((this->dirty_ & DIRTY_TABS) == 0)
     return;
   // The tab on screen first; the others in the next passes.
-  static const uint8_t BITS[TABS] = {DIRTY_TODAY, DIRTY_WEEK, DIRTY_TASKS, DIRTY_SHOPPING, DIRTY_HOME};
-  if (this->home_tab_ == nullptr)
-    this->dirty_ &= ~DIRTY_HOME;
+  static const uint8_t BITS[TABS] = {DIRTY_TODAY, DIRTY_WEEK, DIRTY_TASKS, DIRTY_SHOPPING, DIRTY_LIGHTS, DIRTY_HEATING};
+  if (this->home_tabs_[0] == nullptr)
+    this->dirty_ &= ~DIRTY_LIGHTS;
+  if (this->home_tabs_[1] == nullptr)
+    this->dirty_ &= ~DIRTY_HEATING;
   if ((this->dirty_ & DIRTY_TABS) == 0)
     return;
-  int active = static_cast<int>(lv_tabview_get_tab_active(this->tabview_));
+  int active = this->active_tab_();
   int tab = (active < TABS && (this->dirty_ & BITS[active])) ? active : -1;
   for (int i = 0; tab < 0 && i < TABS; i++) {
     if (this->dirty_ & BITS[i])
@@ -1156,12 +1168,14 @@ void HubbubDisplay::render_next_() {
       lv_obj_scroll_to_y(this->task_list_, scroll, LV_ANIM_OFF);
       break;
     }
-    case TAB_HOME: {
-      int32_t scroll = lv_obj_get_scroll_y(this->home_tab_);
-      lv_obj_clean(this->home_tab_);
-      this->render_home_();
-      lv_obj_update_layout(this->home_tab_);
-      lv_obj_scroll_to_y(this->home_tab_, scroll, LV_ANIM_OFF);
+    case TAB_LIGHTS:
+    case TAB_HEATING: {
+      lv_obj_t *page = this->home_tabs_[tab - TAB_LIGHTS];
+      int32_t scroll = lv_obj_get_scroll_y(page);
+      lv_obj_clean(page);
+      this->render_home_(tab == TAB_HEATING);
+      lv_obj_update_layout(page);
+      lv_obj_scroll_to_y(page, scroll, LV_ANIM_OFF);
       break;
     }
     default: {
@@ -1175,17 +1189,31 @@ void HubbubDisplay::render_next_() {
   }
 }
 
+// The tab on screen, as TAB_*: lights and heating are not always at 4 and 5.
+int HubbubDisplay::active_tab_() const {
+  int index = static_cast<int>(lv_tabview_get_tab_active(this->tabview_));
+  for (int heating = 0; heating < 2; heating++) {
+    if (index == this->home_index_[heating])
+      return TAB_LIGHTS + heating;
+  }
+  return index < TAB_LIGHTS ? index : TAB_TODAY;
+}
+
 void HubbubDisplay::render_header_() {
   lv_label_set_text(this->day_label_, this->day_.c_str());
   lv_tabview_set_tab_text(this->tabview_, TAB_TODAY, this->tab_text_(SYMBOL_HOME, "today").c_str());
   lv_tabview_set_tab_text(this->tabview_, TAB_WEEK, this->tab_text_(SYMBOL_WEEK, "week").c_str());
   lv_tabview_set_tab_text(this->tabview_, TAB_TASKS, this->tab_text_(SYMBOL_TASKS, "tasks").c_str());
   lv_tabview_set_tab_text(this->tabview_, TAB_SHOPPING, this->tab_text_(SYMBOL_CART, "shopping").c_str());
-  if (this->home_tab_ != nullptr) {
-    std::string home = this->tab_symbols_only_ ? SYMBOL_BULB
-                       : this->tab_symbols_    ? std::string(SYMBOL_BULB) + " " + this->label_or_("home", "Home")
-                                               : this->label_or_("home", "Home");
-    lv_tabview_set_tab_text(this->tabview_, TAB_HOME, home.c_str());
+  for (int heating = 0; heating < 2; heating++) {
+    if (this->home_tabs_[heating] == nullptr)
+      continue;
+    const char *symbol = heating ? SYMBOL_THERMOSTAT : SYMBOL_BULB;
+    std::string word = heating ? this->label_or_("heating", "Heating") : this->label_or_("lights", "Lights");
+    std::string text = this->tab_symbols_only_ ? std::string(symbol)
+                       : this->tab_symbols_    ? std::string(symbol) + " " + word
+                                               : word;
+    lv_tabview_set_tab_text(this->tabview_, this->home_index_[heating], text.c_str());
   }
   // no week from an older Hubbub: no button for it
   lv_obj_set_hidden(lv_obj_get_child(lv_tabview_get_tab_bar(this->tabview_), TAB_WEEK), !this->has_week_);
@@ -1445,7 +1473,8 @@ void HubbubDisplay::decide_(size_t index, bool yes) {
 
 // ------------------------------------------------------------------ the home tab
 
-void HubbubDisplay::add_home(const std::string &entities, const std::string &name, const std::string &section) {
+void HubbubDisplay::add_home(const std::string &entities, const std::string &name, const std::string &section,
+                             bool heating) {
   HomeThing thing;
   thing.ids = entities;
   size_t start = 0;
@@ -1461,6 +1490,7 @@ void HubbubDisplay::add_home(const std::string &entities, const std::string &nam
   thing.name = name;
   thing.section = section;
   thing.climate = !thing.entities.empty() && thing.entities[0].rfind("climate.", 0) == 0;
+  thing.heating = heating;
   thing.states.resize(thing.entities.size());
   this->home_.push_back(std::move(thing));
 }
@@ -1492,7 +1522,7 @@ void HubbubDisplay::set_home_state(size_t index, size_t entity, const std::strin
       state.max = number;
     }
   }
-  this->dirty_ |= DIRTY_HOME;
+  this->dirty_ |= thing.heating ? DIRTY_HEATING : DIRTY_LIGHTS;
 }
 
 bool HubbubDisplay::home_on_(const HomeThing &thing) const {
@@ -1556,7 +1586,7 @@ void HubbubDisplay::home_tapped_(size_t index, int what) {
     thing.wanted_at = millis();
     thing.wanted_sent = false;
   }
-  this->dirty_ |= DIRTY_HOME;
+  this->dirty_ |= thing.heating ? DIRTY_HEATING : DIRTY_LIGHTS;
 }
 
 void HubbubDisplay::home_loop_() {
@@ -1564,7 +1594,7 @@ void HubbubDisplay::home_loop_() {
   for (auto &thing : this->home_) {
     if (thing.switched >= 0 && now - thing.switched_at >= PENDING_MS) {
       thing.switched = -1;  // Home Assistant did not follow (no permission?): show what it says
-      this->dirty_ |= DIRTY_HOME;
+      this->dirty_ |= thing.heating ? DIRTY_HEATING : DIRTY_LIGHTS;
     }
     if (std::isnan(thing.wanted))
       continue;
@@ -1578,20 +1608,21 @@ void HubbubDisplay::home_loop_() {
       thing.wanted_at = now;
     } else if (thing.wanted_sent && now - thing.wanted_at >= PENDING_MS) {
       thing.wanted = NAN;
-      this->dirty_ |= DIRTY_HOME;
+      this->dirty_ |= thing.heating ? DIRTY_HEATING : DIRTY_LIGHTS;
     }
   }
 }
 
-void HubbubDisplay::render_home_() {
+void HubbubDisplay::render_home_(bool heating) {
   uint32_t text = this->color_(0x1b1f23, 0xe8eaed);
   uint32_t muted = this->color_(0x6b7280, 0x9aa0a6);
   const lv_font_t *small = this->font_small_->get_lv_font();
   const lv_font_t *body = this->font_body_->get_lv_font();
   const lv_font_t *large = this->font_large_->get_lv_font();
-  auto &rows = this->rows_[TAB_HOME];
+  lv_obj_t *page = this->home_tabs_[heating ? 1 : 0];
+  auto &rows = this->rows_[heating ? TAB_HEATING : TAB_LIGHTS];
   // as many tiles in a row as fit; a thermostat takes two
-  int32_t width = lv_obj_get_content_width(this->home_tab_);
+  int32_t width = lv_obj_get_content_width(page);
   int32_t columns = std::max<int32_t>(2, (width + 12) / 180);
   int32_t tile = (width - (columns - 1) * 12) / columns;
   auto clickable = [&](lv_obj_t *obj, size_t index, int what) {
@@ -1607,21 +1638,25 @@ void HubbubDisplay::render_home_() {
   };
 
   std::string section = "\x01";
+  bool first = true;
   for (size_t i = 0; i < this->home_.size(); i++) {
     const HomeThing &thing = this->home_[i];
+    if (thing.heating != heating)
+      continue;
     if (thing.section != section) {
       section = thing.section;
       if (!section.empty()) {
-        lv_obj_t *heading = this->label_(this->home_tab_, section, body, muted);
+        lv_obj_t *heading = this->label_(page, section, body, muted);
         lv_obj_set_width(heading, LV_PCT(100));
-        if (i > 0)
+        if (!first)
           lv_obj_set_style_pad_top(heading, 8, 0);
       }
     }
+    first = false;
     bool reachable = std::any_of(thing.states.begin(), thing.states.end(), [](const HomeState &s) {
       return !s.state.empty() && s.state != "unavailable" && s.state != "unknown";
     });
-    lv_obj_t *box = this->card_(this->home_tab_);
+    lv_obj_t *box = this->card_(page);
     lv_obj_set_style_pad_all(box, 10, 0);
     if (!thing.climate) {
       // a light or a switch: the whole tile switches it
