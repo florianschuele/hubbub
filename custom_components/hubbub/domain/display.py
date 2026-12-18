@@ -40,10 +40,11 @@ MAX_TITLE = 60  # of a task or event typed on a display
 MAX_NOTE_TEXT = 120  # of a note typed on a display
 # the app's note colors (frontend/src/views/pinboard.ts); the first is the default
 NOTE_COLORS = ("#fff3b0", "#ffd6e0", "#cdeac0", "#c9e4ff", "#e5d4ff")
-# What a display may offer to add besides shopping items. "task" and "event" need an
-# adult's PIN first (see ``pin.display_proof``). "edit": it may change and delete what
-# it shows an id for (shopping items and notes freely, tasks and events with a PIN).
-CAN_ADD = ("note", "task", "event", "edit")
+# What a display may offer to add besides shopping items. "task", "event" and "meal"
+# need an adult's PIN first (see ``pin.display_proof``). "edit": it may change and
+# delete what it shows an id for (shopping items and notes freely, tasks, events and,
+# with "meal", meals with a PIN).
+CAN_ADD = ("note", "task", "event", "edit", "meal")
 MAX_DAYS_AHEAD = 60  # how far ahead a display may put a task or an event
 WEEK_DAYS = 7  # today and the six days after it
 MAX_DAY_EVENTS = 5  # per day of the week (today's own list shows more)
@@ -79,6 +80,13 @@ LABELS: dict[str, dict[str, str]] = {
         "dinner": "Dinner",
         "snack": "Snack",
         "note": "New note",
+        "meal": "New meal",
+        "kind_note": "Note",
+        "kind_event": "Event",
+        "kind_meal": "Meal",
+        "which_meal": "Which meal?",
+        "cook": "Who cooks?",
+        "nobody": "Nobody",
         "task": "New task",
         "event": "New event",
         "pinned": "Pinned!",
@@ -153,6 +161,13 @@ LABELS: dict[str, dict[str, str]] = {
         "dinner": "Abend",
         "snack": "Snack",
         "note": "Neue Notiz",
+        "meal": "Neues Essen",
+        "kind_note": "Notiz",
+        "kind_event": "Termin",
+        "kind_meal": "Essen",
+        "which_meal": "Welche Mahlzeit?",
+        "cook": "Wer kocht?",
+        "nobody": "Niemand",
         "task": "Neue Aufgabe",
         "event": "Neuer Termin",
         "pinned": "Angepinnt!",
@@ -1038,6 +1053,67 @@ def _day(household: Household, text: str, field: str) -> date:
     if not today - timedelta(days=1) <= day <= today + timedelta(days=MAX_DAYS_AHEAD):
         raise RequestError(f"invalid:{field}")
     return day
+
+
+def _meal_fields(
+    household: Household, title: str, day: str, slot: str, cook: str
+) -> dict[str, Any]:
+    """A meal as planned on a display: its title, day, which meal of it and who cooks."""
+    if slot not in meals.SLOTS:
+        raise RequestError("invalid:slot")
+    if cook and household.get("members", cook) is None:
+        raise RequestError("invalid:cook")
+    return {
+        "title": _title(title, MAX_TITLE, "title"),
+        "date": _day(household, day, "date").isoformat(),
+        "slot": slot,
+        "cook": cook or None,
+    }
+
+
+def add_meal_op(
+    household: Household,
+    title: str,
+    day: str,
+    slot: str,
+    cook: str,
+    op_id: str,
+    record_id: str,
+) -> dict[str, Any]:
+    """A meal planned on a display by an adult; its ingredients are added in the app."""
+    return {
+        "id": op_id,
+        "type": "put",
+        "collection": "meals",
+        "record_id": record_id,
+        "fields": _meal_fields(household, title, day, slot, cook),
+    }
+
+
+def edit_meal_op(
+    household: Household,
+    meal_id: str,
+    title: str,
+    day: str,
+    slot: str,
+    cook: str,
+    op_id: str,
+) -> dict[str, Any]:
+    """An adult at a display changing a meal, or deleting it (no title).
+
+    The ingredients, notes and recipe link stay as they are.
+    """
+    if household.get("meals", meal_id) is None:
+        raise RequestError("invalid:meal")
+    if not title.strip():
+        return {"id": op_id, "type": "delete", "collection": "meals", "record_id": meal_id}
+    return {
+        "id": op_id,
+        "type": "put",
+        "collection": "meals",
+        "record_id": meal_id,
+        "fields": _meal_fields(household, title, day, slot, cook),
+    }
 
 
 def add_note_op(

@@ -580,6 +580,71 @@ def test_add_ops_from_a_display() -> None:
     assert [r.status for r in hh.apply(ops, ADMIN)] == ["applied"] * 3
 
 
+def test_meal_ops_from_a_display() -> None:
+    """An adult plans a meal: title, day, which meal and who cooks; or changes one."""
+    hh, ids = family()
+    today = hh.today()
+    tomorrow = (today + timedelta(days=1)).isoformat()
+    meal = display.add_meal_op(hh, "  Pumpkin   soup ", tomorrow, "lunch", ids["mia"], "o", "r")
+    assert meal["collection"] == "meals"
+    assert meal["fields"] == {
+        "title": "Pumpkin soup",
+        "date": tomorrow,
+        "slot": "lunch",
+        "cook": ids["mia"],
+    }
+    assert (
+        display.add_meal_op(hh, "Pizza", tomorrow, "dinner", "", "o", "r")["fields"]["cook"] is None
+    )
+    late = (today + timedelta(days=display.MAX_DAYS_AHEAD + 1)).isoformat()
+    for title, day, slot, cook, error in (
+        ("", tomorrow, "lunch", "", "invalid:title"),
+        ("x" * (display.MAX_TITLE + 1), tomorrow, "lunch", "", "invalid:title"),
+        ("Soup", late, "lunch", "", "invalid:date"),
+        ("Soup", "soon", "lunch", "", "invalid:date"),
+        ("Soup", tomorrow, "brunch", "", "invalid:slot"),
+        ("Soup", tomorrow, "", "", "invalid:slot"),
+        ("Soup", tomorrow, "lunch", "nobody", "invalid:cook"),
+    ):
+        with pytest.raises(RequestError, match=error):
+            display.add_meal_op(hh, title, day, slot, cook, "o", "r")
+
+    meal_id = new_ulid()
+    [result] = hh.apply(
+        [display.add_meal_op(hh, "Soup", tomorrow, "lunch", "", new_ulid(), meal_id)], ADMIN
+    )
+    assert result.status == "applied"
+    hh.apply(
+        [put("meals", meal_id, ingredients="1 pumpkin", url="https://example.org/soup")], ADMIN
+    )
+    changed = display.edit_meal_op(
+        hh, meal_id, "Stew", today.isoformat(), "dinner", ids["mia"], new_ulid()
+    )
+    assert changed["fields"] == {
+        "title": "Stew",
+        "date": today.isoformat(),
+        "slot": "dinner",
+        "cook": ids["mia"],
+    }
+    hh.apply([changed], ADMIN)
+    stored = hh.get("meals", meal_id)
+    # what the display does not show stays
+    assert (stored["title"], stored["ingredients"], stored["url"]) == (
+        "Stew",
+        "1 pumpkin",
+        "https://example.org/soup",
+    )
+    assert display.edit_meal_op(hh, meal_id, "  ", "", "", "", "o3") == {
+        "id": "o3",
+        "type": "delete",
+        "collection": "meals",
+        "record_id": meal_id,
+    }
+    with pytest.raises(RequestError, match="invalid:meal"):
+        display.edit_meal_op(hh, "unknown", "", "", "", "", "o4")
+    assert "meal" in overview(hh, "2026-12-12T07:00")["can"]
+
+
 def test_week_days_carry_their_date() -> None:
     hh, _ids = family()
     data = overview(hh, "2026-12-12T07:00")

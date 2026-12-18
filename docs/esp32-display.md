@@ -79,11 +79,19 @@ family.
   one that does not repeat; events from other calendars cannot be changed
   here. Change the rest in the app. A changed event keeps its length. Needs a
   Hubbub newer than 1.3.
-- Meals from the meal plan show on Today and in the week. A meal with
-  ingredients has a cart: tap it, pick the list (with more than one), and the
-  green check mark puts the ingredients on it, with their quantities. What is
-  already on the list is not added twice. Anyone may, as with the shopping
-  list.
+- Meals from the meal plan show on Today and in the week, and in the Day view
+  above the hours. A meal with ingredients has a cart: tap it, pick the list
+  (with more than one), and the green check mark puts the ingredients on it,
+  with their quantities. What is already on the list is not added twice.
+  Anyone may, as with the shopping list.
+- Meals can be planned at the display too, after an adult's PIN, like an
+  event: **+** on Today or on Week, then **Meal** at the top of the sheet
+  (next to **Note** or **Event**). Then the title on the keyboard, the day,
+  which meal (breakfast, lunch, dinner or snack) and who cooks (or nobody),
+  and the green check mark. Hold a meal to change it or delete it, also with
+  an adult's PIN. The ingredients, notes and recipe link stay in the app,
+  and changing a meal at the display keeps them. Needs a Hubbub newer than
+  1.5; with an older one there is no **Meal** on the sheet.
 - Under a member's tasks are the rewards, cheapest first: the picture, a bar
   for the points saved up and "3 to go" until there are enough. A reward
   within reach says **Ask for it**; a tap asks for it, and its points are put

@@ -5,7 +5,8 @@ The interface is built at runtime from ``sensor.hubbub_today`` (attribute
 Taps are handed to ``on_complete``, ``on_check``, ``on_add_item``,
 ``on_add_note``, ``on_add_task``, ``on_add_event``, ``on_unlock``,
 ``on_lock``, ``on_add_ingredients``, ``on_wish``, ``on_decide``,
-``on_edit_item``, ``on_edit_note``, ``on_edit_task`` and ``on_edit_event``;
+``on_edit_item``, ``on_edit_note``, ``on_edit_task``, ``on_edit_event``,
+``on_add_meal`` and ``on_edit_meal``;
 the package turns them into ``esphome.hubbub`` events for Home Assistant.
 
 ``home`` adds a tab with lights and switches and one with thermostats from Home
@@ -62,6 +63,8 @@ CONF_ON_EDIT_ITEM = "on_edit_item"
 CONF_ON_EDIT_NOTE = "on_edit_note"
 CONF_ON_EDIT_TASK = "on_edit_task"
 CONF_ON_EDIT_EVENT = "on_edit_event"
+CONF_ON_ADD_MEAL = "on_add_meal"
+CONF_ON_EDIT_MEAL = "on_edit_meal"
 
 hubbub_ns = cg.esphome_ns.namespace("hubbub_display")
 HubbubDisplay = hubbub_ns.class_("HubbubDisplay", cg.Component)
@@ -113,6 +116,12 @@ EditTaskTrigger = hubbub_ns.class_(
 )
 EditEventTrigger = hubbub_ns.class_(
     "EditEventTrigger", automation.Trigger.template(*[cg.std_string] * 6)
+)
+AddMealTrigger = hubbub_ns.class_(
+    "AddMealTrigger", automation.Trigger.template(*[cg.std_string] * 5)
+)
+EditMealTrigger = hubbub_ns.class_(
+    "EditMealTrigger", automation.Trigger.template(*[cg.std_string] * 6)
 )
 AddItemTrigger = hubbub_ns.class_(
     "AddItemTrigger", automation.Trigger.template(cg.std_string, cg.std_string)
@@ -248,6 +257,12 @@ CONFIG_SCHEMA = cv.All(
             cv.Optional(CONF_ON_EDIT_EVENT): automation.validate_automation(
                 {cv.GenerateID(CONF_TRIGGER_ID): cv.declare_id(EditEventTrigger)}
             ),
+            cv.Optional(CONF_ON_ADD_MEAL): automation.validate_automation(
+                {cv.GenerateID(CONF_TRIGGER_ID): cv.declare_id(AddMealTrigger)}
+            ),
+            cv.Optional(CONF_ON_EDIT_MEAL): automation.validate_automation(
+                {cv.GenerateID(CONF_TRIGGER_ID): cv.declare_id(EditMealTrigger)}
+            ),
         }
     ).extend(cv.COMPONENT_SCHEMA),
     _use_widgets,
@@ -360,6 +375,21 @@ async def to_code(config):
                 (text, "date"),
                 (text, "at"),
                 (text, "members"),
+                (text, "auth"),
+            ],
+        ),
+        (
+            CONF_ON_ADD_MEAL,
+            [(text, "title"), (text, "date"), (text, "slot"), (text, "cook"), (text, "auth")],
+        ),
+        (
+            CONF_ON_EDIT_MEAL,
+            [
+                (text, "meal"),
+                (text, "title"),
+                (text, "date"),
+                (text, "slot"),
+                (text, "cook"),
                 (text, "auth"),
             ],
         ),

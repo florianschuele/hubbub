@@ -88,6 +88,8 @@ font:
           - "\U0000e0f0\U0000e63c\U0000e1ff\U0000e15b"
           # the calendar's views: list, day, week; back, on; a birthday
           - "\U0000e8ef\U0000e8ed\U0000e8f3\U0000e5cb\U0000e5cc\U0000e7e9"
+          # a meal
+          - "\U0000e56c"
   # Pictures for things to buy, so children who cannot read yet can add them,
   # and for chores and rewards. The same emoji as QUICK_ITEMS, TASK_PICTURES and
   # REWARD_PICTURES in custom_components/hubbub/domain/display.py, each once.
@@ -150,7 +152,7 @@ hubbub_display:
           action: add_note
           text: !lambda return text;
           color: !lambda return color;
-  # Tasks and events only after an adult's PIN: the display sends a proof that
+  # Tasks, events and meals only after an adult's PIN: the display sends a proof that
   # the PIN was typed, never the PIN (see docs/security-model.md).
   on_unlock:
     - homeassistant.event:
@@ -256,4 +258,25 @@ hubbub_display:
           date: !lambda return date;
           time: !lambda return at;
           members: !lambda return members;
+          auth: !lambda return auth;
+  on_add_meal:
+    - homeassistant.event:
+        event: esphome.hubbub
+        data:
+          action: add_meal
+          title: !lambda return title;
+          date: !lambda return date;
+          slot: !lambda return slot;
+          cook: !lambda return cook;
+          auth: !lambda return auth;
+  on_edit_meal:
+    - homeassistant.event:
+        event: esphome.hubbub
+        data:
+          action: edit_meal
+          meal: !lambda return meal;
+          title: !lambda return title;
+          date: !lambda return date;
+          slot: !lambda return slot;
+          cook: !lambda return cook;
           auth: !lambda return auth;

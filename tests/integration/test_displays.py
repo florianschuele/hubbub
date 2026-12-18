@@ -289,7 +289,7 @@ async def test_display_adds_tasks_and_events_with_an_adults_pin(
     assert stored.split("$")[3] not in state.attributes["display"]
     data = shown(hass)
     assert [data["m"][a["m"]]["id"] for a in data["pin"]["a"]] == [anna]
-    assert data["can"] == ["note", "task", "event", "edit"]
+    assert data["can"] == ["note", "task", "event", "edit", "meal"]
 
     # without a PIN: no task, no event
     await tap(hass, kitchen, action="add_task", title="Feed the cat", members=mia)
@@ -504,6 +504,101 @@ async def test_display_shows_the_meals_and_lists_their_ingredients(
         await tap(hass, kitchen, action="add_ingredients", **data)
         assert displays.seen[kitchen].last_error is not None, data
     assert len(household.records("shopping_items")) == 3
+
+
+async def test_display_plans_meals_with_an_adults_pin(
+    hass: HomeAssistant, setup_hubbub, ws, freezer
+) -> None:
+    """Adding, changing and deleting a meal takes an adult's PIN; nobody else may."""
+    household = setup_hubbub.runtime_data.household
+    displays = setup_hubbub.runtime_data.displays
+    anna, mia = adult_id(setup_hubbub), new_ulid()
+    await apply(ws, put("members", mia, name="Mia", kind="child"))
+    await ws.call("hubbub/member/set_pin", member_id=anna, pin="2468")
+    await ws.call("hubbub/member/set_pin", member_id=mia, pin="1357")
+    kitchen = make_device(hass, "esphome", "Kitchen display")
+    today = household.today()
+    tomorrow = (today + timedelta(days=1)).isoformat()
+    assert "meal" in shown(hass)["can"]
+
+    # without a PIN, or with a made-up session: nothing
+    await tap(hass, kitchen, action="add_meal", title="Pizza", date=tomorrow, slot="dinner")
+    assert household.records("meals") == []
+    assert displays.seen[kitchen].last_error == "invalid:auth"
+    # a child's PIN opens nothing at a display
+    data = shown(hass)
+    assert [data["m"][a["m"]]["id"] for a in data["pin"]["a"]] == [anna]
+
+    session = await open_session(hass, kitchen, anna, "2468", "0123456789abcdef")
+
+    async def send(action: str, **fields: str) -> str | None:
+        auth = session.auth(action, list(fields.values()))
+        await tap(hass, kitchen, action=action, auth=auth, **fields)
+        return session.result()
+
+    def ok() -> str:
+        return f"{session.counter}:ok"
+
+    def error() -> str:
+        return f"{session.counter}:error"
+
+    assert await send("add_meal", title="Pizza", date=tomorrow, slot="dinner", cook="") == ok()
+    assert (
+        await send("add_meal", title="Porridge", date=tomorrow, slot="breakfast", cook=mia) == ok()
+    )
+    meals = {m["title"]: m for m in household.records("meals")}
+    assert (meals["Pizza"]["date"], meals["Pizza"]["slot"], meals["Pizza"]["cook"]) == (
+        tomorrow,
+        "dinner",
+        None,
+    )
+    assert meals["Porridge"]["cook"] == mia
+    assert meals["Pizza"]["created_by"] == anna  # as the adult who typed the PIN
+    # the display sees them with their ids, in the order of the day
+    week = shown(hass)["w"][1]["ml"]
+    index = next(i for i, m in enumerate(shown(hass)["m"]) if m["id"] == mia)
+    assert [(m["id"], m["s"], m["t"], m["c"]) for m in week] == [
+        (meals["Porridge"]["id"], "breakfast", "Porridge", index),
+        (meals["Pizza"]["id"], "dinner", "Pizza", -1),
+    ]
+
+    # nonsense is refused, signed or not
+    assert await send("add_meal", title="Soup", date=tomorrow, slot="brunch", cook="") == error()
+    assert await send("add_meal", title="Soup", date="2020-01-01", slot="lunch", cook="") == error()
+    assert await send("add_meal", title="Soup", date=tomorrow, slot="lunch", cook="x") == error()
+    assert len(household.records("meals")) == 2
+
+    # changing keeps what the display does not show; an empty title deletes
+    pizza = meals["Pizza"]["id"]
+    await apply(ws, put("meals", pizza, ingredients="1 dough\n200 g cheese"))
+    assert (
+        await send(
+            "edit_meal", meal=pizza, title="Lasagne", date=today.isoformat(), slot="lunch", cook=mia
+        )
+        == ok()
+    )
+    changed = household.get("meals", pizza)
+    assert (changed["title"], changed["date"], changed["slot"], changed["cook"]) == (
+        "Lasagne",
+        today.isoformat(),
+        "lunch",
+        mia,
+    )
+    assert changed["ingredients"] == "1 dough\n200 g cheese"
+    unknown = new_ulid()
+    assert (
+        await send("edit_meal", meal=unknown, title="X", date=tomorrow, slot="lunch", cook="")
+        == error()
+    )
+    assert await send("edit_meal", meal=pizza, title="", date="", slot="", cook="") == ok()
+    assert household.get("meals", pizza) is None
+
+    # a signature for one meal does not change another
+    porridge = meals["Porridge"]["id"]
+    auth = session.auth("edit_meal", [pizza, "", "", "", ""])
+    await tap(hass, kitchen, action="edit_meal", meal=porridge, title="", auth=auth)
+    assert session.result() == f"{session.counter}:locked"
+    assert household.get("meals", porridge) is not None
 
 
 async def test_display_wishes_for_a_reward_and_an_adult_decides(

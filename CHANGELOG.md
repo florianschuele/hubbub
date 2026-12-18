@@ -4,6 +4,14 @@ All notable changes are listed here. The project follows semantic versioning.
 
 ## [Unreleased]
 
+### Added
+
+- Meals can be planned at the ESP32 display: after an adult's PIN, **+** on
+  Today or Week switches to **Meal**, then the title, the day, which meal and
+  who cooks. Holding a meal changes or deletes it, also with an adult's PIN;
+  its ingredients, notes and recipe link stay as they are. The Day view shows
+  the day's meals above the hours.
+
 ## [1.5.0] - 2026-12-18
 
 ### Added

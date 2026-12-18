@@ -13,11 +13,11 @@ task for the member it is open for, tick off shopping items, put new items
 on a shopping list and pin a note, nothing else. A child's chore that needs
 approval stays pending until a parent approves it.
 
-A task or a calendar event can be added at a display once an adult has typed
-their PIN there. The display proves that with ``pin.display_proof`` (the PIN
-itself never leaves it) and then signs each task or event with the same key
-(``pin.display_request``), for two minutes after its last use, like the
-wall tablet. It still cannot change or remove anything.
+A task, a calendar event or a meal can be added, changed or deleted at a
+display once an adult has typed their PIN there. The display proves that with
+``pin.display_proof`` (the PIN itself never leaves it) and then signs each
+request with the same key (``pin.display_request``), for two minutes after its
+last use, like the wall tablet. Shopping items and notes it may change freely.
 """
 
 from __future__ import annotations
@@ -402,6 +402,31 @@ class Displays:
                     event, title, day, at, members = fields
                     op = display_format.edit_event_op(
                         self._household, event, title, day, at, members, new_ulid()
+                    )
+                case "add_meal":
+                    fields = [
+                        _long(data, "title"),
+                        _text(data, "date"),
+                        _text(data, "slot"),
+                        _text(data, "cook", required=False),
+                    ]
+                    principal, session, counter = self._adult(data, action, fields)
+                    title, day, slot, cook = fields
+                    op = display_format.add_meal_op(
+                        self._household, title, day, slot, cook, new_ulid(), new_ulid()
+                    )
+                case "edit_meal":
+                    fields = [
+                        _text(data, "meal"),
+                        _long(data, "title", required=False),
+                        _text(data, "date", required=False),
+                        _text(data, "slot", required=False),
+                        _text(data, "cook", required=False),
+                    ]
+                    principal, session, counter = self._adult(data, action, fields)
+                    meal, title, day, slot, cook = fields
+                    op = display_format.edit_meal_op(
+                        self._household, meal, title, day, slot, cook, new_ulid()
                     )
                 case _:
                     raise RequestError("unknown_action")

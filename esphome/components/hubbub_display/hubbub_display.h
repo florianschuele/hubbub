@@ -193,6 +193,13 @@ class HubbubDisplay : public Component {
       Trigger<std::string, std::string, std::string, std::string, std::string, std::string> *trigger) {
     this->on_edit_event_.push_back(trigger);
   }
+  void add_on_add_meal(Trigger<std::string, std::string, std::string, std::string, std::string> *trigger) {
+    this->on_add_meal_.push_back(trigger);
+  }
+  void add_on_edit_meal(
+      Trigger<std::string, std::string, std::string, std::string, std::string, std::string> *trigger) {
+    this->on_edit_meal_.push_back(trigger);
+  }
 
   void setup() override;
   void loop() override;
@@ -236,7 +243,8 @@ class HubbubDisplay : public Component {
   lv_obj_t *time_grid_(int from, int to);
   lv_obj_t *grid_block_(const Event &event, int32_t x, int32_t width, uint32_t color,
                         const std::vector<uint32_t> &more, bool with_time);
-  void all_day_chip_(lv_obj_t *parent, const std::string &text, uint32_t color, bool birthday, bool narrow);
+  lv_obj_t *all_day_chip_(lv_obj_t *parent, const std::string &text, uint32_t color, bool birthday, bool narrow,
+                          const char *symbol = nullptr);
   void grid_scroll_to_(int first, bool today);
   void place_now_line_();
   int now_hour_() const;
@@ -276,6 +284,10 @@ class HubbubDisplay : public Component {
   void open_form_(int form);
   void close_sheet_();
   void render_form_();
+  // a "+" for notes or events may plan a meal instead: which of the two, and switching
+  bool kinds_() const;
+  void kind_chips_();
+  void switch_form_(int form);
   void render_details_();
   void render_pin_();
   void show_pin_();
@@ -331,6 +343,9 @@ class HubbubDisplay : public Component {
   std::vector<Trigger<std::string, std::string, std::string, std::string, std::string> *> on_edit_task_;
   std::vector<Trigger<std::string, std::string, std::string, std::string, std::string, std::string> *>
       on_edit_event_;
+  std::vector<Trigger<std::string, std::string, std::string, std::string, std::string> *> on_add_meal_;
+  std::vector<Trigger<std::string, std::string, std::string, std::string, std::string, std::string> *>
+      on_edit_meal_;
 
   // data
   bool has_data_{false};
@@ -411,6 +426,9 @@ class HubbubDisplay : public Component {
   int form_minute_{0};
   std::string form_meal_id_;  // the meal whose ingredients go on a list
   int form_count_{0};
+  int form_origin_{0};       // the sheet a "+" opened: a meal may be planned from it instead
+  size_t form_slot_{2};      // a planned meal: index into MEAL_SLOTS (dinner)
+  std::string form_cook_;    // and who cooks (a member's ID), or nobody
   std::set<std::string> decided_;  // wishes decided here, until Hubbub's data drops them
   std::string edit_id_;              // the item, note, task or event the sheet changes
   std::string edit_due_, edit_due_label_;  // a task's day that is not in the week
@@ -523,6 +541,17 @@ class EditEventTrigger
     : public Trigger<std::string, std::string, std::string, std::string, std::string, std::string> {
  public:
   explicit EditEventTrigger(HubbubDisplay *parent) { parent->add_on_edit_event(this); }
+};
+
+class AddMealTrigger : public Trigger<std::string, std::string, std::string, std::string, std::string> {
+ public:
+  explicit AddMealTrigger(HubbubDisplay *parent) { parent->add_on_add_meal(this); }
+};
+
+class EditMealTrigger
+    : public Trigger<std::string, std::string, std::string, std::string, std::string, std::string> {
+ public:
+  explicit EditMealTrigger(HubbubDisplay *parent) { parent->add_on_edit_meal(this); }
 };
 
 }  // namespace esphome::hubbub_display

@@ -228,7 +228,7 @@ Assistant, so a bug in it is a bug in Home Assistant.
   without an author. Changing a note's text or color and deleting a note are
   open too, as on the paper pinboard in a hallway; the worst is a lost
   note.
-- Adding a task or an event needs an adult's PIN, typed at the display. The
+- Adding a task, an event or a meal needs an adult's PIN, typed at the display. The
   PIN must not travel: integrations can listen to the event bus, and the
   recorder writes events to its database. So the sensor carries, per adult
   with a PIN, the salt and rounds of the stored PBKDF2 hash (not the hash)
@@ -237,7 +237,7 @@ Assistant, so a bug in it is a bug in Home Assistant.
   adult's ID and a tag it chose. Hubbub checks it with the stored hash, counts
   it with the wall tablet's `PinGuard` (counted before the check), and opens
   a session under that tag for two minutes after its last use.
-- Each task, event or decision after that carries `auth`: the tag, a counter that must
+- Each task, event, meal or decision after that carries `auth`: the tag, a counter that must
   rise, and an HMAC with the same key over the tag, the counter, the action
   and every field with its length. Home Assistant lets an ESPHome device put
   any device ID into its events, so the device ID proves nothing; the
@@ -247,13 +247,15 @@ Assistant, so a bug in it is a bug in Home Assistant.
   for the PIN again, nothing more). A new PIN ends every session.
 - What an adult can add this way is narrow: a title of at most 60
   characters, members of the household, a day from yesterday to 60 days
-  ahead, and for an event an hour; no points, approval or repeat. It is
-  applied as that adult. The other signed requests grant or decline a wish
-  that is waiting, and change or delete a task or an event, again as that
+  ahead, and for an event an hour, for a meal which meal of the day and who
+  cooks; no points, approval, repeat, ingredients or links. It is applied as
+  that adult. The other signed requests grant or decline a wish that is
+  waiting, and change or delete a task, an event or a meal, again as that
   adult with the rules of the app. Only tasks and events that do not repeat
   can be changed there, Hubbub's own events only, and only in the fields a
-  display can add (title, members, day, time); deleting a task also deletes
-  its completions, as in the app.
+  display can add (title, members, day, time; for a meal title, day, which
+  meal and cook, while its ingredients, notes and link stay); deleting a task
+  also deletes its completions, as in the app.
 - The limit, stated plainly: anyone who can read the event bus or the
   recorder's database sees an `unlock` and could try all PINs against it
   offline, as they could against the stored hash in `.storage`. A four-digit

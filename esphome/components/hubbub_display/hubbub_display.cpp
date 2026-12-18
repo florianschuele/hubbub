@@ -64,6 +64,7 @@ static const int FORM_EVENT = 3;
 static const int FORM_MEAL = 4;    // a meal's ingredients to a shopping list
 static const int FORM_DECIDE = 5;  // an adult grants or declines wishes
 static const int FORM_ITEM = 6;    // a shopping item renamed or deleted
+static const int FORM_PLAN = 7;    // a meal planned, changed or deleted (with an adult's PIN)
 static const int STEP_PIN = 0;
 static const int STEP_TEXT = 1;
 static const int STEP_DETAILS = 2;
@@ -78,6 +79,12 @@ static const size_t CHOICE_EVERYONE = 6;  // nobody in particular
 static const size_t CHOICE_LIST = 7;      // the list for a meal's ingredients
 static const size_t CHOICE_YES = 8;       // grant wish n
 static const size_t CHOICE_NO = 9;        // decline wish n
+static const size_t CHOICE_SLOT = 10;     // which meal of the day: MEAL_SLOTS[n]
+static const size_t CHOICE_COOK = 11;     // who cooks: n = 0 nobody, else member n - 1
+static const size_t CHOICE_FORM = 12;     // what a "+" adds: a note or an event, or a meal (n: FORM_*)
+static const char *const MEAL_SLOTS[] = {"breakfast", "lunch", "dinner", "snack"};
+static const size_t MEAL_SLOT_COUNT = 4;
+static const size_t MEAL_DINNER = 2;
 static const size_t MEAL_STRIDE = 16;     // meal rows: day * stride + meal
 static const size_t TODAY_MEALS = 15;     // the "day" of the today tab's meals
 static const size_t EVENT_STRIDE = 16;    // event rows: day * stride + event
@@ -151,6 +158,7 @@ static const char *const SYMBOL_WEEK_VIEW = "\xEE\xA3\xB3";  // U+E8F3
 static const char *const SYMBOL_LEFT = "\xEE\x97\x8B";       // U+E5CB
 static const char *const SYMBOL_RIGHT = "\xEE\x97\x8C";      // U+E5CC
 static const char *const SYMBOL_CAKE = "\xEE\x9F\xA9";       // U+E7E9
+static const char *const SYMBOL_MEAL = "\xEE\x95\xAC";       // U+E56C
 
 // The keyboard. \x01 is shift, \x02 backspace, \x03 "put it on the list".
 static const int KB_LOWER = 0;
@@ -651,9 +659,11 @@ void HubbubDisplay::parse_(const std::string &text) {
                    [this](const AddList &l) { return l.id == this->add_list_id_; }))
     this->add_list_id_ = this->add_lists_.empty() ? "" : this->add_lists_[0].id;
   if (this->add_open_ && !(this->form_ == FORM_SHOP ? this->can_add_()
-                                                    : this->can_(this->form_ == FORM_NOTE   ? "note"
-                                                                 : this->form_ == FORM_TASK ? "task"
-                                                                                            : "event")))
+                           : this->form_ == FORM_PLAN
+                               ? (this->edit_id_.empty() ? this->can_("meal") : this->can_edit_("meal"))
+                               : this->can_(this->form_ == FORM_NOTE   ? "note"
+                                            : this->form_ == FORM_TASK ? "task"
+                                                                       : "event")))
     this->close_sheet_();
   this->form_members_.assign(this->members_.size(), false);
   for (size_t i = 0; i < this->members_.size(); i++)
@@ -805,6 +815,12 @@ void HubbubDisplay::tapped(Row *row) {
         this->add_list_id_ = this->add_lists_[n].id;
       } else if ((group == CHOICE_YES || group == CHOICE_NO) && n < this->wishes_.size()) {
         this->decide_(n, group == CHOICE_YES);
+      } else if (group == CHOICE_SLOT && n < MEAL_SLOT_COUNT) {
+        this->form_slot_ = n;
+      } else if (group == CHOICE_COOK) {
+        this->form_cook_ = n == 0 || n > this->members_.size() ? "" : this->members_[n - 1].id;
+      } else if (group == CHOICE_FORM) {
+        this->switch_form_(static_cast<int>(n));
       } else if (group == CHOICE_ADULT && n < this->pin_adults_.size() && !this->pin_running_) {
         this->pin_adult_ = n;
         this->pin_digits_.clear();
@@ -1373,10 +1389,11 @@ void HubbubDisplay::render_today_() {
     rows.push_back(std::unique_ptr<Row>(new Row{this, KIND_MEMBER, i, row}));
     lv_obj_add_event_cb(row, on_click, LV_EVENT_CLICKED, rows.back().get());
   }
-  if (this->can_("note")) {
+  // "+" pins a note, or plans a meal (switched on the sheet)
+  if (this->can_("note") || this->can_("meal")) {
     this->room_for_plus_(this->today_tab_);
     this->plus_(this->today_tab_, KIND_FORM_OPEN, this->rows_[TAB_TODAY]);
-    this->rows_[TAB_TODAY].back()->index = FORM_NOTE;
+    this->rows_[TAB_TODAY].back()->index = this->can_("note") ? FORM_NOTE : FORM_PLAN;
   }
 }
 
@@ -1416,17 +1433,28 @@ void HubbubDisplay::meal_row_(lv_obj_t *parent, const Meal &meal, int tab, size_
   bool has_cook = meal.cook >= 0 && static_cast<size_t>(meal.cook) < this->members_.size();
   lv_obj_t *row = this->event_row_(parent, has_cook ? this->members_[meal.cook].color : muted,
                                    this->label_text_(meal.slot.c_str()), meal.title);
-  if (meal.ingredients <= 0 || meal.id.empty() || this->on_add_ingredients_.empty() || this->add_lists_.empty())
+  bool cart = meal.ingredients > 0 && !meal.id.empty() && !this->on_add_ingredients_.empty() &&
+              !this->add_lists_.empty();
+  bool hold = !meal.id.empty() && this->can_edit_("meal");
+  if (!cart && !hold)
     return;
-  // a cart at the end: one tap, and the ingredients go on a shopping list
-  this->label_(row, this->symbol_(SYMBOL_CART, "+"), this->font_large_->get_lv_font(), this->accent_);
   lv_obj_set_clickable(row, true);
   lv_obj_set_style_radius(row, 8, 0);
-  lv_obj_set_style_bg_opa(row, LV_OPA_COVER, LV_STATE_PRESSED);
-  lv_obj_set_style_bg_color(row, lv_color_hex(this->color_(0xe3e7ec, 0x2a2f35)), LV_STATE_PRESSED);
   auto &rows = this->rows_[tab];
   rows.push_back(std::unique_ptr<Row>(new Row{this, KIND_MEAL, index, row}));
-  lv_obj_add_event_cb(row, on_click, LV_EVENT_CLICKED, rows.back().get());
+  if (cart) {
+    // a cart at the end: one tap, and the ingredients go on a shopping list
+    this->label_(row, this->symbol_(SYMBOL_CART, "+"), this->font_large_->get_lv_font(), this->accent_);
+    lv_obj_set_style_bg_opa(row, LV_OPA_COVER, LV_STATE_PRESSED);
+    lv_obj_set_style_bg_color(row, lv_color_hex(this->color_(0xe3e7ec, 0x2a2f35)), LV_STATE_PRESSED);
+    // held: changed; then the release must not also open the cart (only a short click does)
+    lv_obj_add_event_cb(row, on_click, hold ? LV_EVENT_SHORT_CLICKED : LV_EVENT_CLICKED, rows.back().get());
+  }
+  if (hold) {
+    lv_obj_set_style_border_width(row, 2, LV_STATE_PRESSED);
+    lv_obj_set_style_border_color(row, lv_color_hex(this->accent_), LV_STATE_PRESSED);
+    lv_obj_add_event_cb(row, on_hold, LV_EVENT_LONG_PRESSED, rows.back().get());
+  }
 }
 
 void HubbubDisplay::render_rewards_() {
@@ -1816,6 +1844,11 @@ bool HubbubDisplay::can_edit_(const char *what) const {
     return false;
   if (strcmp(what, "task") == 0)
     return !this->on_edit_task_.empty();
+  if (strcmp(what, "meal") == 0) {
+    // an older Hubbub can change events but not meals
+    return !this->on_edit_meal_.empty() && !this->week_.empty() &&
+           std::find(this->can_add_what_.begin(), this->can_add_what_.end(), "meal") != this->can_add_what_.end();
+  }
   return !this->on_edit_event_.empty();
 }
 
@@ -1890,6 +1923,24 @@ void HubbubDisplay::held(Row *row) {
       }
       return;
     }
+    case KIND_MEAL: {
+      size_t day = row->index / MEAL_STRIDE, n = row->index % MEAL_STRIDE;
+      const std::vector<Meal> *meals = day == TODAY_MEALS          ? &this->meals_
+                                       : day < this->week_.size() ? &this->week_[day].meals
+                                                                   : nullptr;
+      if (meals == nullptr || n >= meals->size() || (*meals)[n].id.empty() || !this->can_edit_("meal"))
+        return;
+      const Meal meal = (*meals)[n];
+      this->edit_text_(FORM_PLAN, meal.id, meal.title);
+      this->form_day_ = day == TODAY_MEALS ? 0 : static_cast<int>(day);
+      for (size_t k = 0; k < MEAL_SLOT_COUNT; k++) {
+        if (meal.slot == MEAL_SLOTS[k])
+          this->form_slot_ = k;
+      }
+      bool has_cook = meal.cook >= 0 && static_cast<size_t>(meal.cook) < this->members_.size();
+      this->form_cook_ = has_cook ? this->members_[meal.cook].id : "";
+      return;
+    }
     case KIND_EVENT: {
       size_t day = row->index / EVENT_STRIDE, n = row->index % EVENT_STRIDE;
       const std::vector<Event> *events = day == TODAY_EVENTS          ? &this->events_
@@ -1924,7 +1975,7 @@ void HubbubDisplay::delete_() {
     this->dirty_ |= DIRTY_ADD;
     return;
   }
-  bool signed_ = this->form_ == FORM_TASK || this->form_ == FORM_EVENT;
+  bool signed_ = this->form_ == FORM_TASK || this->form_ == FORM_EVENT || this->form_ == FORM_PLAN;
   if (signed_ && !this->unlocked_()) {
     this->step_ = STEP_PIN;
     this->pin_status_.clear();
@@ -1946,6 +1997,10 @@ void HubbubDisplay::delete_() {
   } else if (this->form_ == FORM_EVENT) {
     std::string auth = this->sign_("edit_event", {&this->edit_id_, &none, &none, &none, &none});
     for (auto *trigger : this->on_edit_event_)
+      trigger->trigger(this->edit_id_, none, none, none, none, auth);
+  } else if (this->form_ == FORM_PLAN) {
+    std::string auth = this->sign_("edit_meal", {&this->edit_id_, &none, &none, &none, &none});
+    for (auto *trigger : this->on_edit_meal_)
       trigger->trigger(this->edit_id_, none, none, none, none, auth);
   }
   if (signed_)
@@ -2014,10 +2069,11 @@ void HubbubDisplay::render_week_() {
     if (day.events.empty() && day.birthdays.empty() && day.meals.empty())
       this->label_(column, this->label_text_("free"), body, muted);
   }
-  if (this->can_("event")) {
+  // "+" adds an event, or plans a meal (switched on the sheet)
+  if (this->can_("event") || this->can_("meal")) {
     this->room_for_plus_(this->week_tab_);
     this->plus_(this->week_tab_, KIND_FORM_OPEN, this->rows_[TAB_WEEK]);
-    this->rows_[TAB_WEEK].back()->index = FORM_EVENT;
+    this->rows_[TAB_WEEK].back()->index = this->can_("event") ? FORM_EVENT : FORM_PLAN;
   }
 }
 
@@ -2139,12 +2195,13 @@ void HubbubDisplay::render_views_() {
     lv_obj_add_event_cb(arrow, on_click, LV_EVENT_CLICKED, rows.back().get());
   }
   // "+" up here: in the corner it would cover the last column's events
-  if (this->can_("event")) {
+  if (this->can_("event") || this->can_("meal")) {
     lv_obj_t *add = this->dot_(bar, 44, this->accent_);
     lv_obj_center(this->label_(add, this->symbol_(SYMBOL_ADD, "+"), large, 0xffffff));
     lv_obj_set_clickable(add, true);
     lv_obj_set_style_bg_opa(add, LV_OPA_70, LV_STATE_PRESSED);
-    rows.push_back(std::unique_ptr<Row>(new Row{this, KIND_FORM_OPEN, static_cast<size_t>(FORM_EVENT), add}));
+    size_t form = static_cast<size_t>(this->can_("event") ? FORM_EVENT : FORM_PLAN);
+    rows.push_back(std::unique_ptr<Row>(new Row{this, KIND_FORM_OPEN, form, add}));
     lv_obj_add_event_cb(add, on_click, LV_EVENT_CLICKED, rows.back().get());
   }
 }
@@ -2217,8 +2274,8 @@ lv_obj_t *HubbubDisplay::grid_block_(const Event &event, int32_t x, int32_t widt
   return block;
 }
 
-void HubbubDisplay::all_day_chip_(lv_obj_t *parent, const std::string &text, uint32_t color, bool birthday,
-                                  bool narrow) {
+lv_obj_t *HubbubDisplay::all_day_chip_(lv_obj_t *parent, const std::string &text, uint32_t color, bool birthday,
+                                       bool narrow, const char *symbol) {
   lv_obj_t *chip = lv_obj_create(parent);
   plain(chip);
   lv_obj_set_scrollable(chip, false);
@@ -2236,15 +2293,18 @@ void HubbubDisplay::all_day_chip_(lv_obj_t *parent, const std::string &text, uin
   lv_obj_set_flex_align(chip, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
   lv_obj_set_size(chip, narrow ? LV_PCT(100) : LV_SIZE_CONTENT, LV_SIZE_CONTENT);
   lv_obj_set_style_max_width(chip, LV_PCT(100), 0);
-  // a cake for a birthday, where there is room for it
+  // a cake for a birthday, where there is room for it (or another picture: a meal's)
   if (birthday && !narrow)
     this->label_(chip, this->symbol_(SYMBOL_CAKE, ""), this->font_large_->get_lv_font(), color);
+  else if (symbol != nullptr && !narrow && has_glyph(this->font_large_->get_lv_font(), symbol))
+    this->label_(chip, symbol, this->font_large_->get_lv_font(), ink);
   lv_obj_t *label = this->label_(chip, text, this->font_small_->get_lv_font(), ink);
   if (narrow) {
     lv_obj_set_flex_grow(label, 1);
     lv_obj_set_height(label, lv_font_get_line_height(this->font_small_->get_lv_font()));
     lv_label_set_long_mode(label, LV_LABEL_LONG_DOT);
   }
+  return chip;
 }
 
 void HubbubDisplay::grid_scroll_to_(int first, bool today) {
@@ -2339,8 +2399,8 @@ void HubbubDisplay::render_day_grid_() {
     lv_label_set_long_mode(head, LV_LABEL_LONG_DOT);
   }
 
-  // birthdays and what takes all day, above the hours
-  size_t all_day = shown.birthdays.size();
+  // birthdays and what takes all day, above the hours, and the day's meals
+  size_t all_day = shown.birthdays.size() + shown.meals.size();
   for (const auto &event : events)
     all_day += event.from < 0 ? 1 : 0;
   if (all_day > 0) {
@@ -2368,6 +2428,16 @@ void HubbubDisplay::render_day_grid_() {
     }
     if (chips > 4)
       this->label_(strip, this->label_text_("more", static_cast<int>(chips - 4)), small, muted);
+    // the meals in their cook's color, held to change them
+    for (size_t j = 0; j < shown.meals.size() && j < MEAL_STRIDE; j++) {
+      const Meal &meal = shown.meals[j];
+      bool has_cook = meal.cook >= 0 && meal.cook < members;
+      lv_obj_t *chip = this->all_day_chip_(strip, this->label_text_(meal.slot.c_str()) + ": " + meal.title,
+                                           has_cook ? this->members_[meal.cook].color : neutral, false, false,
+                                           SYMBOL_MEAL);
+      if (!meal.id.empty() && this->can_edit_("meal"))
+        this->holdable_(chip, TAB_WEEK, KIND_MEAL, day * MEAL_STRIDE + j);
+    }
   }
 
   int first = -1, last = 0;
@@ -3017,7 +3087,7 @@ void HubbubDisplay::submit_() {
   if (first == std::string::npos)
     return;
   name = name.substr(first, last - first + 1);
-  if (this->form_ == FORM_TASK || this->form_ == FORM_EVENT) {
+  if (this->form_ == FORM_TASK || this->form_ == FORM_EVENT || this->form_ == FORM_PLAN) {
     // the title; who and when come next
     this->form_title_ = name;
     this->step_ = STEP_DETAILS;
@@ -3204,7 +3274,39 @@ bool HubbubDisplay::can_(const char *what) const {
     return false;
   if (strcmp(what, "task") == 0)
     return !this->on_add_task_.empty();
+  if (strcmp(what, "meal") == 0)
+    return !this->on_add_meal_.empty() && !this->week_.empty() && !this->week_[0].date.empty();
   return !this->on_add_event_.empty() && !this->week_.empty() && !this->week_[0].date.empty();
+}
+
+bool HubbubDisplay::kinds_() const {
+  // when adding from a "+" for notes or events, and meals may be planned too
+  return this->edit_id_.empty() && (this->form_ == this->form_origin_ || this->form_ == FORM_PLAN) &&
+         (this->form_origin_ == FORM_NOTE || this->form_origin_ == FORM_EVENT) &&
+         this->can_(this->form_origin_ == FORM_NOTE ? "note" : "event") && this->can_("meal");
+}
+
+void HubbubDisplay::kind_chips_() {
+  this->choice_chip_(this->add_chips_,
+                     this->label_text_(this->form_origin_ == FORM_NOTE ? "kind_note" : "kind_event"),
+                     this->form_ == this->form_origin_, 0,
+                     CHOICE_FORM * CHOICE_STRIDE + static_cast<size_t>(this->form_origin_));
+  this->choice_chip_(this->add_chips_, this->label_text_("kind_meal"), this->form_ == FORM_PLAN, 0,
+                     CHOICE_FORM * CHOICE_STRIDE + static_cast<size_t>(FORM_PLAN));
+}
+
+void HubbubDisplay::switch_form_(int form) {
+  if (form == this->form_ || (form != FORM_PLAN && form != this->form_origin_))
+    return;
+  // what was typed so far stays
+  std::string typed = lv_textarea_get_text(this->input_);
+  int origin = this->form_origin_;
+  this->open_form_(form);
+  this->form_origin_ = origin;
+  if (!typed.empty()) {
+    lv_textarea_set_text(this->input_, typed.c_str());
+    this->set_keyboard_(KB_LOWER);
+  }
 }
 
 bool HubbubDisplay::unlocked_() const {
@@ -3213,6 +3315,8 @@ bool HubbubDisplay::unlocked_() const {
 
 void HubbubDisplay::open_form_(int form) {
   this->form_ = form;
+  // which "+" this came from; a switch to a meal (switch_form_) puts it back
+  this->form_origin_ = form;
   this->form_title_.clear();
   this->edit_id_.clear();
   this->edit_due_.clear();
@@ -3220,12 +3324,14 @@ void HubbubDisplay::open_form_(int form) {
   this->delete_armed_ = false;
   this->close_after_toast_ = false;
   this->form_members_.assign(this->members_.size(), false);
-  this->form_day_ = form == FORM_EVENT ? 0 : -1;
+  this->form_day_ = form == FORM_EVENT || form == FORM_PLAN ? 0 : -1;
   this->form_hour_ = -1;
   this->form_minute_ = 0;
+  this->form_slot_ = MEAL_DINNER;
+  this->form_cook_.clear();
   this->pin_digits_.clear();
   this->pin_status_.clear();
-  bool needs_pin = form == FORM_TASK || form == FORM_EVENT || form == FORM_DECIDE;
+  bool needs_pin = form == FORM_TASK || form == FORM_EVENT || form == FORM_DECIDE || form == FORM_PLAN;
   this->step_ = needs_pin && !this->unlocked_() ? STEP_PIN : STEP_TEXT;
   if (form == FORM_DECIDE) {
     this->form_title_ = this->label_text_("wishes");
@@ -3321,6 +3427,7 @@ void HubbubDisplay::render_form_() {
   const char *heading = !this->edit_id_.empty()   ? "change"
                         : this->form_ == FORM_NOTE ? "note"
                         : this->form_ == FORM_TASK ? "task"
+                        : this->form_ == FORM_PLAN ? "meal"
                                                    : "event";
   // the trash, when changing something: red once tapped, and a second tap deletes
   auto trash = [&]() {
@@ -3345,6 +3452,13 @@ void HubbubDisplay::render_form_() {
   };
 
   if (this->step_ == STEP_PIN) {
+    if (this->kinds_() && this->form_origin_ == FORM_NOTE) {
+      // a note needs no PIN: the way back to it, apart from whose PIN this is
+      this->kind_chips_();
+      lv_obj_t *gap = lv_obj_create(this->add_chips_);
+      plain(gap);
+      lv_obj_set_size(gap, 16, 46);
+    }
     this->render_pin_();
     return;
   }
@@ -3377,7 +3491,10 @@ void HubbubDisplay::render_form_() {
     this->render_details_();
     return;
   }
-  this->label_(this->add_chips_, this->label_text_(heading), large, text);
+  if (this->kinds_())
+    this->kind_chips_();
+  else
+    this->label_(this->add_chips_, this->label_text_(heading), large, text);
   lv_textarea_set_placeholder_text(this->input_, "");
   if (this->form_ == FORM_NOTE) {
     // the paper: one of the app's colors
@@ -3461,6 +3578,25 @@ void HubbubDisplay::render_details_() {
     }
     if (!any)
       this->label_(this->details_, this->label_text_("all_done"), body, GREEN);
+    return;
+  }
+  if (this->form_ == FORM_PLAN) {
+    // the day, which meal of it, and who cooks (one or nobody)
+    lv_obj_t *days = section("when");
+    for (size_t i = 0; i < this->week_.size(); i++) {
+      if (!this->week_[i].date.empty())
+        this->choice_chip_(days, this->week_[i].label, this->form_day_ == static_cast<int>(i), 0,
+                           CHOICE_DAY * CHOICE_STRIDE + i + 1);
+    }
+    lv_obj_t *slots = section("which_meal");
+    for (size_t k = 0; k < MEAL_SLOT_COUNT; k++)
+      this->choice_chip_(slots, this->label_text_(MEAL_SLOTS[k]), this->form_slot_ == k, 0,
+                         CHOICE_SLOT * CHOICE_STRIDE + k);
+    lv_obj_t *cooks = section("cook");
+    this->choice_chip_(cooks, this->label_text_("nobody"), this->form_cook_.empty(), 0, CHOICE_COOK * CHOICE_STRIDE);
+    for (size_t i = 0; i < this->members_.size() && i + 1 < CHOICE_STRIDE; i++)
+      this->choice_chip_(cooks, this->members_[i].name, this->form_cook_ == this->members_[i].id,
+                         this->members_[i].color, CHOICE_COOK * CHOICE_STRIDE + i + 1);
     return;
   }
   lv_obj_t *days = section("when");
@@ -3672,6 +3808,35 @@ void HubbubDisplay::send_form_() {
     this->step_ = STEP_PIN;
     this->pin_status_.clear();
     this->dirty_ |= DIRTY_ADD;
+    return;
+  }
+  if (this->form_ == FORM_PLAN) {
+    if (this->form_day_ < 0 || static_cast<size_t>(this->form_day_) >= this->week_.size() ||
+        this->week_[this->form_day_].date.empty())
+      return;
+    std::string day = this->week_[this->form_day_].date;
+    std::string slot = MEAL_SLOTS[this->form_slot_ < MEAL_SLOT_COUNT ? this->form_slot_ : MEAL_DINNER];
+    std::string cook = this->form_cook_;
+    if (!this->edit_id_.empty()) {
+      ESP_LOGI(TAG, "Meal changed: %s, %s on %s", this->form_title_.c_str(), slot.c_str(), day.c_str());
+      std::string auth = this->sign_("edit_meal", {&this->edit_id_, &this->form_title_, &day, &slot, &cook});
+      for (auto *trigger : this->on_edit_meal_)
+        trigger->trigger(this->edit_id_, this->form_title_, day, slot, cook, auth);
+      this->unlocked_at_ = millis();
+      this->toast_(this->label_text_("saved"));
+      this->close_after_toast_ = true;
+      return;
+    }
+    ESP_LOGI(TAG, "Meal: %s, %s on %s", this->form_title_.c_str(), slot.c_str(), day.c_str());
+    std::string auth = this->sign_("add_meal", {&this->form_title_, &day, &slot, &cook});
+    for (auto *trigger : this->on_add_meal_)
+      trigger->trigger(this->form_title_, day, slot, cook, auth);
+    this->unlocked_at_ = millis();
+    // ready for the next one, still switchable if the "+" was for notes or events
+    int origin = this->form_origin_;
+    this->open_form_(FORM_PLAN);
+    this->form_origin_ = origin;
+    this->toast_(this->label_text_("added"));
     return;
   }
   std::string members;
