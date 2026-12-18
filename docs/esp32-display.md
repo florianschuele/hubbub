@@ -146,6 +146,11 @@ The other attributes of `sensor.hubbub_today` are handy in templates:
   exists under exactly that name (`hubbub_entity`, see step 3 above); the
   device's log says "Unexpected data" if Hubbub and the display package do
   not fit together (update both).
+- **Installed again, but nothing new on the screen:** ESPHome keeps its copy
+  of the package and fetches a new one only after a day. Delete the folders
+  `.esphome/packages` and `.esphome/external_components` next to your device
+  file and install again. What is new on the screen also needs the Hubbub
+  version it came with (the **+**, the week and the pictures: 1.2).
 - **No log over USB on the Waveshare board:** ESPHome logs on the board's
   other USB socket by default. Add `hardware_uart: UART0` under `logger:` to
   read the log on the socket labelled UART.
