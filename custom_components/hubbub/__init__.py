@@ -43,6 +43,7 @@ from .domain import SYSTEM, Change, Household, new_ulid
 from .domain.migrations import NewerDataError
 from .events import async_setup_events
 from .external import ExternalMirror
+from .home import HomeControl
 from .notifier import Notifier
 from .remote_access import RemoteAccess, async_setup_remote_access, async_unload_remote_access
 from .selfcheck import async_run_selfcheck, update_repair_issue
@@ -76,6 +77,7 @@ class HubbubData:
     weather: WeatherMirror
     notifier: Notifier
     displays: Displays
+    home: HomeControl
 
 
 type HubbubConfigEntry = ConfigEntry[HubbubData]
@@ -101,8 +103,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: HubbubConfigEntry) -> bo
             translation_placeholders={"found": str(err.version)},
         ) from err
     storage.attach(household)
+    home = HomeControl(hass, entry)
     remote = await async_setup_remote_access(
-        hass, entry.entry_id, household, entry.data[CONF_HOUSEHOLD_NAME]
+        hass, entry.entry_id, household, entry.data[CONF_HOUSEHOLD_NAME], home
     )
 
     @callback
@@ -124,7 +127,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: HubbubConfigEntry) -> bo
     # one guard for both: wrong PINs at a display and at the wall count together
     displays = Displays(hass, household, wall.guard)
     entry.runtime_data = HubbubData(
-        household, storage, remote, wall, mirror, weather, notifier, displays
+        household, storage, remote, wall, mirror, weather, notifier, displays, home
     )
     entry.async_on_unload(async_setup_events(hass, household))
     entry.async_on_unload(displays.async_start())
@@ -167,6 +170,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: HubbubConfigEntry) -> bo
     entry.async_on_unload(mirror.async_stop)
     weather.async_start()
     entry.async_on_unload(weather.async_stop)
+    home.async_start()
+    entry.async_on_unload(home.async_stop)
     await notifier.async_start()
     # clients that stayed open across a reload catch up
     async_dispatcher_send(hass, SIGNAL_CHANGED, household.seq)

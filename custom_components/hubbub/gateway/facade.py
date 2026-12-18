@@ -1,22 +1,49 @@
 """The only door from the internet-facing gateway into Hubbub.
 
 The gateway never sees the ``hass`` object. Everything it may do is listed
-here: sync planner data as one member, learn about changes, and report events.
+here: sync planner data as one member, learn about changes, report events,
+and the lights and thermostats an admin picked for the phones (``HomeAccess``).
 """
 
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
-from typing import Any
+from typing import Any, Protocol
 
 from ..domain import Change, Household, Principal, RequestError, Role, is_adult
 from ..domain.schema import FEATURES
 
-CAPABILITIES = [*FEATURES, "push"]
+CAPABILITIES = [*FEATURES, "push", "home"]
 
 EventSink = Callable[[str, dict[str, Any]], None]
 IcsReader = Callable[[str], Awaitable[dict[str, Any]]]
 FeedWriter = Callable[[str, str], str]  # (member_id, scope) -> .ics text
+
+
+class HomeAccess(Protocol):
+    """The picked lights, switches and thermostats (``home.HomeControl``).
+
+    Raises ``home.HomeError`` (a ``ValueError`` would do as well) with an error
+    code when an entity is not picked or the action does not fit it.
+    """
+
+    entity_ids: list[str]
+
+    def things(self) -> list[dict[str, Any]]:
+        """The picked entities and their states."""
+        ...
+
+    async def async_switch(self, entity_id: str, on: bool) -> None:
+        """Switch a picked light or switch."""
+        ...
+
+    async def async_set_temperature(self, entity_id: str, temperature: float) -> None:
+        """Set a picked thermostat."""
+        ...
+
+    def subscribe(self, listener: Callable[[], None]) -> Callable[[], None]:
+        """Call listener when a picked entity or the pick changed."""
+        ...
 
 
 class GatewayFacade:
@@ -29,12 +56,14 @@ class GatewayFacade:
         emit: EventSink,
         read_ics: IcsReader | None = None,
         write_feed: FeedWriter | None = None,
+        home: HomeAccess | None = None,
     ) -> None:
         """Wrap a household."""
         self._household = household
         self._emit = emit
         self._read_ics = read_ics
         self._write_feed = write_feed
+        self._home = home
         self.household_name = household_name
 
     @property
@@ -100,6 +129,49 @@ class GatewayFacade:
                 listener(self._household.seq)
 
         return self._household.subscribe(on_change)
+
+    # -------------------------------------------------------------- home
+
+    def home_things(self) -> list[dict[str, Any]]:
+        """The lights and thermostats an admin picked for the phones (maybe none)."""
+        return self._home.things() if self._home is not None else []
+
+    async def home_act(
+        self,
+        member_id: str,
+        device_id: str,
+        entity_id: str,
+        on: bool | None = None,
+        temperature: float | None = None,
+    ) -> None:
+        """Switch or set one picked entity, as any member (adults and children alike).
+
+        Only what an admin picked, and only switching and setting a temperature;
+        reported as ``hubbub_home_action`` so it shows who did it.
+        """
+        if self._home is None:
+            raise ValueError("unavailable")
+        if on is not None:
+            await self._home.async_switch(entity_id, on)
+        elif temperature is not None:
+            await self._home.async_set_temperature(entity_id, temperature)
+        else:
+            raise ValueError("invalid_request")
+        self.emit(
+            "hubbub_home_action",
+            {
+                "member_id": member_id,
+                "device_id": device_id,
+                "entity_id": entity_id,
+                **({"on": on} if on is not None else {"temperature": temperature}),
+            },
+        )
+
+    def subscribe_home(self, listener: Callable[[], None]) -> Callable[[], None]:
+        """Call listener when a picked entity or the pick changed."""
+        if self._home is None:
+            return lambda: None
+        return self._home.subscribe(listener)
 
     def emit(self, event: str, data: dict[str, Any]) -> None:
         """Report an event (forwarded to the HA event bus by the glue layer)."""

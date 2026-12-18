@@ -99,7 +99,18 @@ export async function signOut(identity: SigningIdentity): Promise<void> {
 }
 
 export class GatewayTransport implements Transport {
+  private readonly homeListeners = new Set<() => void>();
+
   constructor(private readonly identity: SigningIdentity) {}
+
+  /**
+   * Calls back when a picked light or thermostat changed (or the pick did), and
+   * after the stream reconnected, when changes may have been missed.
+   */
+  onHome(callback: () => void): () => void {
+    this.homeListeners.add(callback);
+    return () => this.homeListeners.delete(callback);
+  }
 
   async sync(cursor: number | null, ops: Op[]): Promise<SyncResponse> {
     const response = await signedFetch(this.identity, "POST", "/sync", { cursor, ops });
@@ -126,9 +137,11 @@ export class GatewayTransport implements Transport {
             controller.signal,
           );
           retry = 2_000;
+          for (const callback of this.homeListeners) callback();
           await readLines(response, (line) => {
-            const message = JSON.parse(line) as { cursor?: number };
+            const message = JSON.parse(line) as { cursor?: number; home?: boolean };
             if (typeof message.cursor === "number") onNudge(message.cursor);
+            if (message.home === true) for (const callback of this.homeListeners) callback();
           });
         } catch {
           if (controller.signal.aborted) return;

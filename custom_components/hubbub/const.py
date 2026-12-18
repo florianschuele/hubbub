@@ -28,5 +28,7 @@ SIGNAL_SELFCHECK: Final = "hubbub_selfcheck"
 # the household changed; payload: the new cursor. Survives reloads of the entry.
 SIGNAL_CHANGED: Final = "hubbub_changed"
 CONF_WEATHER_ENTITY: Final = "weather_entity"
+# lights, switches and thermostats the phones may show and switch (picked in the panel)
+CONF_HOME_ENTITIES: Final = "home_entities"
 CONF_DIGEST_TIME: Final = "digest_time"
 CONF_TASKS_TIME: Final = "tasks_time"

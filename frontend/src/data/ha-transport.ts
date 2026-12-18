@@ -162,6 +162,14 @@ export interface HolidayRegion {
   name: string;
 }
 
+/** A light, switch or thermostat an admin could pick for the phones. */
+export interface HomeCandidate {
+  entity_id: string;
+  name: string;
+  area: string | null;
+  domain: string;
+}
+
 export class HaAdmin {
   constructor(private readonly connection: HaConnection) {}
 
@@ -206,6 +214,11 @@ export class HaAdmin {
   }) => this.call<{ calendar_id: string }>("hubbub/calendars/subscribe", data);
   selectWeather = (entityId: string | null) =>
     this.call<{ entity_id: string | null }>("hubbub/weather/select", { entity_id: entityId });
+  /** What the phones show on their Home tab, and what could be picked. */
+  homeGet = () =>
+    this.call<{ entity_ids: string[]; candidates: HomeCandidate[] }>("hubbub/home/get");
+  homeSelect = (entityIds: string[]) =>
+    this.call<{ entity_ids: string[] }>("hubbub/home/select", { entity_ids: entityIds });
   notificationTimes = () => this.call<NotificationTimes>("hubbub/notifications/get");
   setNotificationTimes = (times: Partial<NotificationTimes>) =>
     this.call<NotificationTimes>("hubbub/notifications/update", times);

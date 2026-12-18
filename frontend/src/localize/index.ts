@@ -465,6 +465,23 @@ const en = {
   "devices.tasks_time": "Open tasks at",
   "devices.notifications_hint":
     "Each phone chooses what it wants under More → Notifications. Nothing is sent while remote access is off.",
+  "tab.home": "Home",
+  "home.lights": "Lights",
+  "home.heating": "Heating",
+  "home.on": "On",
+  "home.off": "Off",
+  "home.unreachable": "Not reachable",
+  "home.no_area": "Other",
+  "home.heats": "heating",
+  "home.warmer": "Warmer",
+  "home.cooler": "Cooler",
+  "home.failed": "That did not work ({error}).",
+  "home.settings_title": "Lights and heating in the app",
+  "home.settings_hint":
+    "What is ticked here shows on the Home tab of every paired phone and tablet, children's too, and can be switched there. Nothing else in Home Assistant.",
+  "home.search": "Search",
+  "home.picked": "{n} picked",
+  "home.none_found": "No lights, switches or thermostats found.",
 };
 
 export type Key = keyof typeof en;
@@ -936,6 +953,23 @@ const de: Record<Key, string> = {
   "devices.tasks_time": "Offene Aufgaben um",
   "devices.notifications_hint":
     "Jedes Handy wählt unter Mehr → Benachrichtigungen, was es bekommen möchte. Solange der Fernzugriff aus ist, wird nichts gesendet.",
+  "tab.home": "Zuhause",
+  "home.lights": "Licht",
+  "home.heating": "Heizung",
+  "home.on": "An",
+  "home.off": "Aus",
+  "home.unreachable": "Nicht erreichbar",
+  "home.no_area": "Sonstiges",
+  "home.heats": "heizt",
+  "home.warmer": "Wärmer",
+  "home.cooler": "Kälter",
+  "home.failed": "Das hat nicht geklappt ({error}).",
+  "home.settings_title": "Licht und Heizung in der App",
+  "home.settings_hint":
+    "Was hier angehakt ist, zeigt jedes gekoppelte Handy und Tablet unter Zuhause, auch die der Kinder, und kann es dort schalten. Sonst nichts in Home Assistant.",
+  "home.search": "Suchen",
+  "home.picked": "{n} ausgewählt",
+  "home.none_found": "Keine Lichter, Schalter oder Thermostate gefunden.",
 };
 
 /** For tests: every table. */

@@ -36,6 +36,8 @@ import "../views/rewards-view";
 import "../views/today-view";
 import "../views/shopping-view";
 import "../views/tasks-view";
+import "../views/home-view";
+import { type HomeApi, type HomeThing, phoneHome } from "../data/home";
 import { normalizeGatewayUrl, type PairingInvite, parsePairingFragment } from "./pairing-link";
 import { phoneFeeds } from "../data/feeds";
 import type { IcsDrafts } from "../data/ics-import";
@@ -44,8 +46,8 @@ import "../views/feeds";
 const SUSPECT_RETRY_MS = 15 * 60 * 1000;
 
 type Screen = "loading" | "welcome" | "invite" | "checking" | "ready" | "revoked";
-type Tab = "today" | "calendar" | "tasks" | "meals" | "shopping" | "more";
-const TABS: Tab[] = ["today", "calendar", "tasks", "meals", "shopping", "more"];
+type Tab = "today" | "calendar" | "tasks" | "meals" | "shopping" | "home" | "more";
+const TABS: Tab[] = ["today", "calendar", "tasks", "meals", "shopping", "home", "more"];
 
 const TAB_ICONS: Record<Tab, string> = {
   today: "☀️",
@@ -53,6 +55,7 @@ const TAB_ICONS: Record<Tab, string> = {
   tasks: "✓",
   meals: "🍽️",
   shopping: "🛒",
+  home: "💡",
   more: "☰",
 };
 
@@ -79,6 +82,7 @@ export class HubbubApp extends LitElement {
     busy: { state: true },
     revision: { state: true },
     scanning: { state: true },
+    homeThings: { state: true },
   };
 
   declare screen: Screen;
@@ -89,6 +93,8 @@ export class HubbubApp extends LitElement {
   declare busy: boolean;
   declare revision: number;
   declare scanning: boolean;
+  /** the lights and thermostats an admin picked; none: no Home tab */
+  declare homeThings: HomeThing[];
 
   private localize = localizer(navigator.language);
   private replica?: Replica;
@@ -96,6 +102,9 @@ export class HubbubApp extends LitElement {
   private readIcs?: (text: string) => Promise<IcsDrafts>;
   private pollTimer?: ReturnType<typeof setTimeout>;
   private scanStream?: MediaStream;
+  private home?: HomeApi;
+  private homeStale = false;
+  private homeLoading = false;
 
   constructor() {
     super();
@@ -108,6 +117,7 @@ export class HubbubApp extends LitElement {
     this.busy = false;
     this.revision = 0;
     this.scanning = false;
+    this.homeThings = [];
   }
 
   override connectedCallback() {
@@ -245,6 +255,9 @@ export class HubbubApp extends LitElement {
     this.replica = replica;
     const transport = new GatewayTransport(identity);
     this.readIcs = (text: string) => transport.readIcs(text);
+    this.home = phoneHome(identity);
+    transport.onHome(() => this.homeChanged());
+    void this.loadHome();
     const engine = new SyncEngine(replica, transport);
     engine.addEventListener("status", () => {
       this.requestUpdate();
@@ -493,8 +506,8 @@ export class HubbubApp extends LitElement {
           </p>`
         : nothing}
       <main class="content">${this.renderTab()}</main>
-      <nav class="tabs">
-        ${TABS.filter((tab) => tab !== "meals" || this.replica?.supports("meals")).map(
+      <nav class="tabs ${TABS.filter((tab) => this.shows(tab)).length > 6 ? "many" : ""}">
+        ${TABS.filter((tab) => this.shows(tab)).map(
           (tab) => html`<button class=${this.tab === tab ? "active" : ""}
               aria-current=${this.tab === tab ? "page" : "false"} @click=${() => this.selectTab(tab)}>
               <span class="icon" aria-hidden="true">${TAB_ICONS[tab]}</span>
@@ -519,13 +532,49 @@ export class HubbubApp extends LitElement {
   private selectTab(tab: Tab) {
     this.tab = tab;
     localStorage.setItem("hubbub.app.tab", tab);
+    if (tab === "home" && this.homeStale) void this.loadHome();
+  }
+
+  private shows(tab: Tab): boolean {
+    if (tab === "meals") return this.replica?.supports("meals") ?? true;
+    if (tab === "home") return this.homeThings.length > 0;
+    return true;
+  }
+
+  // ------------------------------------------------------------------- home
+
+  /**
+   * Something picked changed. On the Home tab: fetch the states now; elsewhere
+   * only when the tab opens, unless there is no tab yet (an admin may have
+   * just picked something).
+   */
+  private homeChanged() {
+    if (this.tab === "home" || !this.homeThings.length) void this.loadHome();
+    else this.homeStale = true;
+  }
+
+  private async loadHome() {
+    if (!this.home || this.homeLoading) {
+      this.homeStale = true;
+      return;
+    }
+    this.homeLoading = true;
+    this.homeStale = false;
+    try {
+      // a Hubbub before 1.5 has no such thing: no tab
+      this.homeThings = this.replica?.supports("home") === false ? [] : await this.home.things();
+    } catch {
+      // offline, or an older Hubbub: keep what was there
+    } finally {
+      this.homeLoading = false;
+    }
+    if (this.homeStale && this.tab === "home") void this.loadHome();
   }
 
   private renderTab() {
     if (!this.replica) return nothing;
     const me = this.identity?.memberId ?? null;
-    // a server before 0.8 has no meal plan
-    const tab = this.tab === "meals" && !this.replica.supports("meals") ? "today" : this.tab;
+    const tab = this.shows(this.tab) ? this.tab : "today";
     switch (tab) {
       case "today":
         return html`<hubbub-today-view .replica=${this.replica} .localize=${this.localize}
@@ -543,6 +592,10 @@ export class HubbubApp extends LitElement {
       case "shopping":
         return html`<hubbub-shopping-view .replica=${this.replica} .localize=${this.localize}
           .revision=${this.revision}></hubbub-shopping-view>`;
+      case "home":
+        return html`<hubbub-home-view .api=${this.home} .things=${this.homeThings}
+          .localize=${this.localize}
+          @home-things=${(e: CustomEvent<HomeThing[]>) => (this.homeThings = e.detail)}></hubbub-home-view>`;
       default:
         return this.renderMore();
     }
@@ -723,6 +776,11 @@ export class HubbubApp extends LitElement {
       }
       .tabs button.active {
         color: var(--primary-color);
+      }
+      /* seven tabs: "Kalender" and "Aufgaben" would touch on a small phone */
+      .tabs.many button {
+        font-size: 0.68rem;
+        letter-spacing: -0.01em;
       }
       .tabs .icon {
         font-size: 1.3rem;

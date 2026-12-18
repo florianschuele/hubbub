@@ -19,7 +19,7 @@ from homeassistant.util import dt as dt_util
 from . import feed, ics
 from .const import DOMAIN, SAVE_DELAY, STORAGE_VERSION
 from .domain import Change, Household
-from .gateway.facade import GatewayFacade
+from .gateway.facade import GatewayFacade, HomeAccess
 from .gateway.state import GatewayState
 from .gateway.views import Gateway
 
@@ -151,7 +151,11 @@ async def _serve_app_file(hass: HomeAssistant, path: str) -> web.StreamResponse:
 
 
 async def async_setup_remote_access(
-    hass: HomeAssistant, entry_id: str, household: Household, household_name: str
+    hass: HomeAssistant,
+    entry_id: str,
+    household: Household,
+    household_name: str,
+    home: HomeAccess | None = None,
 ) -> RemoteAccess:
     """Load gateway state and start answering on the gateway routes."""
     store: Store[dict[str, Any]] = Store(
@@ -177,7 +181,7 @@ async def async_setup_remote_access(
             now=dt_util.utcnow(),
         )
 
-    facade = GatewayFacade(household, household_name, emit, read_ics, write_feed)
+    facade = GatewayFacade(household, household_name, emit, read_ics, write_feed, home)
     gateway = Gateway(facade, state)
     remote = RemoteAccess(state=state, gateway=gateway, store=store)
 

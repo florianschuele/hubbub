@@ -101,6 +101,8 @@ class Gateway:
         # calendar apps read a feed every 15 minutes to a few hours
         self._reads_per_feed = RateLimiter(rate=30, per=3600, burst=10, clock=monotonic)
         self._feed_changes_per_device = RateLimiter(rate=5, per=3600, burst=5, clock=monotonic)
+        # a tap on a light, or a few on a thermostat's + (the app waits for the last one)
+        self._home_actions_per_device = RateLimiter(rate=30, per=60, burst=15, clock=monotonic)
         self._lockout = Lockout(max_failures=20, period=600, duration=900, clock=monotonic)
         self._failure_logged: RateLimiter = RateLimiter(rate=1, per=60, burst=1, clock=monotonic)
 
@@ -122,6 +124,8 @@ class Gateway:
             ("DELETE", f"{PREFIX}/device", "sign_out"),
             ("GET", f"{PREFIX}/push/subscribe", "push_get"),
             ("POST", f"{PREFIX}/push/subscribe", "push_set"),
+            ("GET", f"{PREFIX}/home", "home"),
+            ("POST", f"{PREFIX}/home", "home_act"),
             ("OPTIONS", f"{PREFIX}/pair", "preflight"),
             ("OPTIONS", f"{PREFIX}/pair/status", "preflight"),
             ("OPTIONS", f"{PREFIX}/sync", "preflight"),
@@ -130,6 +134,7 @@ class Gateway:
             ("OPTIONS", f"{PREFIX}/stream", "preflight"),
             ("OPTIONS", f"{PREFIX}/device", "preflight"),
             ("OPTIONS", f"{PREFIX}/push/subscribe", "preflight"),
+            ("OPTIONS", f"{PREFIX}/home", "preflight"),
         ]
 
     async def dispatch(self, name: str, request: web.Request) -> web.StreamResponse:
@@ -365,13 +370,24 @@ class Gateway:
         wake = asyncio.Event()
         self._stream_tasks.add(wake)
         unsubscribe = self.facade.subscribe(lambda _cursor: wake.set())
+        # a picked light or thermostat changed: {"home": true}, and the app asks
+        # for the states if it shows them (older apps ignore the line)
+        home_changed = False
+
+        def on_home() -> None:
+            nonlocal home_changed
+            home_changed = True
+            wake.set()
+
+        unsubscribe_home = self.facade.subscribe_home(on_home)
         response = web.StreamResponse(
             headers={**_BASE_HEADERS, **self._cors(request), "Content-Type": "application/x-ndjson"}
         )
         try:
             await response.prepare(request)
             deadline = asyncio.get_running_loop().time() + STREAM_LIFETIME
-            await response.write(json.dumps({"cursor": self.facade.cursor}).encode() + b"\n")
+            cursor = self.facade.cursor
+            await response.write(json.dumps({"cursor": cursor}).encode() + b"\n")
             while asyncio.get_running_loop().time() < deadline:
                 try:
                     await asyncio.wait_for(wake.wait(), STREAM_KEEPALIVE)
@@ -381,17 +397,66 @@ class Gateway:
                 wake.clear()
                 if not self._still_allowed(device):
                     break
-                await response.write(json.dumps({"cursor": self.facade.cursor}).encode() + b"\n")
+                if home_changed:
+                    home_changed = False
+                    await response.write(b'{"home":true}\n')
+                    if self.facade.cursor == cursor:
+                        continue
+                cursor = self.facade.cursor
+                await response.write(json.dumps({"cursor": cursor}).encode() + b"\n")
             await response.write_eof()
         except ConnectionResetError, asyncio.CancelledError:
             pass
         finally:
             unsubscribe()
+            unsubscribe_home()
             self._stream_tasks.discard(wake)
             self._streams[device.id] -= 1
             if not self._streams[device.id]:
                 del self._streams[device.id]
         return response
+
+    # ------------------------------------------------------------------- home
+
+    async def _handle_home(self, request: web.Request) -> web.StreamResponse:
+        """The lights and thermostats an admin picked for the phones, with their states."""
+        await self._authenticate(request, {DEVICE_ACTIVE})
+        return self._json(request, {"things": self.facade.home_things()})
+
+    async def _handle_home_act(self, request: web.Request) -> web.StreamResponse:
+        """Switch a picked light, or set a picked thermostat; answers with the states."""
+        device, body = await self._authenticate(request, {DEVICE_ACTIVE})
+        payload = _json_object(body)
+        entity_id, on, temperature = (
+            payload.get("entity_id"),
+            payload.get("on"),
+            payload.get("temperature"),
+        )
+        valid = (
+            isinstance(entity_id, str)
+            and len(entity_id) <= 255
+            and (on is None) != (temperature is None)
+            and (on is None or isinstance(on, bool))
+            and (
+                temperature is None
+                or (isinstance(temperature, int | float) and not isinstance(temperature, bool))
+            )
+        )
+        if not valid or not isinstance(entity_id, str):
+            return self._json(request, {"error": "invalid_request"}, status=400)
+        if not self._home_actions_per_device.allow(device.id):
+            return self._json(request, {"error": "too_many_requests"}, status=429)
+        try:
+            await self.facade.home_act(
+                device.member_id,
+                device.id,
+                entity_id,
+                on=on,
+                temperature=None if temperature is None else float(temperature),
+            )
+        except ValueError as err:
+            return self._json(request, {"error": str(err)}, status=400)
+        return self._json(request, {"things": self.facade.home_things()})
 
     async def _handle_sign_out(self, request: web.Request) -> web.StreamResponse:
         device, _ = await self._authenticate(request, {DEVICE_PENDING, DEVICE_ACTIVE})

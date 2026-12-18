@@ -84,11 +84,12 @@ Assistant itself.
   upcoming: true    # also the next seven days
   ```
 - **ESP32 touch display** with ESPHome: today with its meals and notes, the
-  week ahead, everyone's tasks to check off and the shopping list to tick off and add to
-  (with pictures to tap for children), notes to pin, and tasks and events to add
-  after an adult's PIN, on a Waveshare 7" or Guition 4" board,
-  or in a window on your computer. It needs no permission to perform Home Assistant actions
-  and cannot approve anything; see [docs/esp32-display.md](docs/esp32-display.md).
+  week ahead, everyone's tasks and rewards, the shopping list to tick off and add to
+  (with pictures to tap for children), notes to pin, tasks and events to add or
+  change after an adult's PIN, and optionally tabs for lights and heating, on a
+  Waveshare 7" or Guition 4" board, or in a window on your computer. Only the
+  lights and heating need permission to perform Home Assistant actions;
+  approving a wish takes an adult's PIN. See [docs/esp32-display.md](docs/esp32-display.md).
 - `sensor.hubbub_today` (today at a glance), `sensor.hubbub_meal_today`,
   `sensor.hubbub_<member>_points` and `sensor.hubbub_<member>_open_tasks`,
   events (`hubbub_task_completed`, `hubbub_task_overdue`,
@@ -106,6 +107,11 @@ Assistant itself.
   to Home Assistant itself. Children can have one too: their phone or tablet
   acts as the child, ticks off their chores and asks for rewards, and never
   approves anything.
+- **Lights and heating in the app**: an admin ticks lights, switches and
+  thermostats in the panel (Devices); every paired phone and tablet then has a
+  *Home* tab to switch them and turn the heating up or down, by room, with
+  live states. Nothing else in Home Assistant can be reached this way
+  ([docs/security-model.md](docs/security-model.md)).
 - **Notifications** on paired phones, on Android and on iPhone (from the home
   screen): event reminders, a morning summary, open tasks in the evening with a
   *Done* button, children's requests to approve, and messages

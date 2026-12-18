@@ -9,6 +9,7 @@ import type {
   DeviceInfo,
   GatewaySnapshot,
   HaAdmin,
+  HomeCandidate,
   NotificationTimes,
 } from "../data/ha-transport";
 import type { Replica } from "../data/replica";
@@ -30,6 +31,8 @@ export class HubbubDevicesView extends LitElement {
     busy: { state: true },
     times: { state: true },
     tested: { state: true },
+    home: { state: true },
+    homeSearch: { state: true },
   };
 
   declare admin: HaAdmin;
@@ -43,6 +46,9 @@ export class HubbubDevicesView extends LitElement {
   declare busy: boolean;
   declare times: NotificationTimes | undefined;
   declare tested: Record<string, string>;
+  /** the lights and thermostats picked for the phones; undefined: an older Hubbub */
+  declare home: { entity_ids: string[]; candidates: HomeCandidate[] } | undefined;
+  declare homeSearch: string;
 
   private unsubscribe?: () => Promise<void>;
   private feedApiFor?: [HaAdmin, FeedApi];
@@ -57,6 +63,7 @@ export class HubbubDevicesView extends LitElement {
     this.audit = [];
     this.busy = false;
     this.tested = {};
+    this.homeSearch = "";
   }
 
   override connectedCallback() {
@@ -76,6 +83,7 @@ export class HubbubDevicesView extends LitElement {
   private async load() {
     await this.refresh();
     this.times = await this.admin.notificationTimes().catch(() => undefined);
+    this.home = await this.admin.homeGet().catch(() => undefined);
     this.unsubscribe = await this.admin.subscribe(() => void this.refresh());
   }
 
@@ -116,7 +124,7 @@ export class HubbubDevicesView extends LitElement {
         ? html`<hubbub-feeds .api=${this.feedApi} .replica=${this.replica} .localize=${this.localize}
             .revision=${this.revision}></hubbub-feeds>`
         : nothing}
-      ${this.renderTimes()} ${this.renderAudit()}
+      ${this.renderHome()} ${this.renderTimes()} ${this.renderAudit()}
     `;
   }
 
@@ -331,6 +339,75 @@ export class HubbubDevicesView extends LitElement {
     }
   }
 
+  private renderHome() {
+    const t = this.localize;
+    const home = this.home;
+    if (!home) return nothing;
+    const picked = new Set(home.entity_ids);
+    const search = this.homeSearch.trim().toLocaleLowerCase();
+    const shown = home.candidates.filter(
+      (c) =>
+        !search ||
+        `${c.name} ${c.area ?? ""} ${c.entity_id}`.toLocaleLowerCase().includes(search),
+    );
+    const areas = new Map<string, HomeCandidate[]>();
+    for (const candidate of shown) {
+      const area = candidate.area ?? t("home.no_area");
+      areas.set(area, [...(areas.get(area) ?? []), candidate]);
+    }
+    const symbol = (domain: string) => (domain === "climate" ? "🌡️" : domain === "light" ? "💡" : "🔌");
+    return html`<section class="card">
+      <h2>${t("home.settings_title")}</h2>
+      <p class="muted small">${t("home.settings_hint")}</p>
+      <div class="row">
+        <label class="grow">
+          ${t("home.search")}
+          <input type="search" .value=${this.homeSearch}
+            @input=${(e: Event) => (this.homeSearch = (e.target as HTMLInputElement).value)} />
+        </label>
+        <span class="muted">${t("home.picked", { n: String(picked.size) })}</span>
+      </div>
+      ${home.candidates.length
+        ? [...areas].map(
+            ([area, candidates]) => html`<details class="area"
+              ?open=${!!search || candidates.some((c) => picked.has(c.entity_id))}>
+              <summary>
+                ${area}
+                <span class="muted small">
+                  ${candidates.filter((c) => picked.has(c.entity_id)).length}/${candidates.length}
+                </span>
+              </summary>
+              ${candidates.map(
+                (c) => html`<label class="check">
+                  <input type="checkbox" .checked=${picked.has(c.entity_id)} ?disabled=${this.busy}
+                    @change=${(e: Event) =>
+                      void this.pickHome(c.entity_id, (e.target as HTMLInputElement).checked)} />
+                  <span aria-hidden="true">${symbol(c.domain)}</span>
+                  <span>${c.name} <span class="muted small">${c.entity_id}</span></span>
+                </label>`,
+              )}
+            </details>`,
+          )
+        : html`<p class="empty">${t("home.none_found")}</p>`}
+    </section>`;
+  }
+
+  private async pickHome(entityId: string, on: boolean) {
+    if (!this.home) return;
+    const now = this.home.entity_ids.filter((id) => id !== entityId);
+    if (on) now.push(entityId);
+    this.busy = true;
+    this.error = undefined;
+    try {
+      const { entity_ids } = await this.admin.homeSelect(now);
+      this.home = { ...this.home, entity_ids };
+    } catch (err) {
+      this.error = errorMessage(err);
+    } finally {
+      this.busy = false;
+    }
+  }
+
   private renderTimes() {
     const t = this.localize;
     const times = this.times;
@@ -508,6 +585,13 @@ export class HubbubDevicesView extends LitElement {
       }
       summary {
         cursor: pointer;
+      }
+      details.area {
+        border-bottom: 1px solid var(--divider-color);
+        padding: 6px 0;
+      }
+      details.area label.check {
+        margin: 4px 0 4px 8px;
       }
       summary h2 {
         display: inline;

@@ -152,7 +152,30 @@ right away.
 `hubbub/subscribe` (WebSocket) and `GET /api/hubbub/v1/stream` (newline-
 delimited JSON over a streamed response) send `{"cursor": n}` whenever
 something changed; the client then runs a round trip. The stream ends after
-five minutes and the client reconnects with a fresh signature.
+five minutes and the client reconnects with a fresh signature. The stream
+also sends `{"home": true}` when a light or thermostat picked for the phones
+changed, or the pick did (see below); clients that do not show them ignore it.
+
+## Lights and heating
+
+What an admin picked in the panel (Devices → *Lights and heating in the
+app*; `hubbub/home/get` and `hubbub/home/select` over the WebSocket, admins
+only). `GET /api/hubbub/v1/home` (signed) answers
+`{"things": [...]}`, sorted by area and name. Each thing has `id` (the entity
+ID), `name`, `area` (or `null`), `kind` (`light`, `switch` or `climate`) and
+`reachable`; lights and switches add `on`; thermostats add `mode`,
+`action` (`"heating"`, `"idle"`, ... or `null`), `current`, `target` (`null`:
+it only measures), `min`, `max`, `step` and `unit`.
+
+`POST` to the same path with `{"entity_id": ..., "on": true | false}` or
+`{"entity_id": ..., "temperature": 21.5}` switches or sets one of them and
+answers with the things as above. Errors (`400`): `unknown_entity` (not
+picked), `unsupported_action` (switching a thermostat, setting one that only
+measures), `out_of_range`, `failed` (Home Assistant could not do it within
+10 seconds), `invalid_request`; `429 too_many_requests` after 30 actions a
+minute. Every device may, a child's too. Each action fires
+`hubbub_home_action` with `member_id`, `device_id`, `entity_id` and `on` or
+`temperature`. Servers that offer this list `home` in `capabilities`.
 
 ## Calendar feeds
 

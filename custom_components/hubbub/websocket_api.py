@@ -583,6 +583,29 @@ async def ws_weather_select(
     return {"entity_id": entity_id}
 
 
+# --------------------------------------------------------------------- home
+
+
+@_admin({vol.Required("type"): "hubbub/home/get"})
+async def ws_home_get(hass: HomeAssistant, entry: HubbubConfigEntry, msg: dict[str, Any]) -> Any:
+    """The lights and thermostats picked for the phones, and all that could be."""
+    home = entry.runtime_data.home
+    return {"entity_ids": home.entity_ids, "candidates": home.candidates()}
+
+
+@_admin(
+    {
+        vol.Required("type"): "hubbub/home/select",
+        vol.Required("entity_ids"): vol.All(
+            [vol.All(str, vol.Length(max=255))], vol.Length(max=200)
+        ),
+    }
+)
+async def ws_home_select(hass: HomeAssistant, entry: HubbubConfigEntry, msg: dict[str, Any]) -> Any:
+    """Pick the lights, switches and thermostats the phones show and switch."""
+    return {"entity_ids": entry.runtime_data.home.async_select(msg["entity_ids"])}
+
+
 # ------------------------------------------------------------ notifications
 
 _TIME = vol.Any(None, "", vol.Match(r"^([01]\d|2[0-3]):[0-5]\d$"))

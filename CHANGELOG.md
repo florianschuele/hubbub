@@ -4,6 +4,17 @@ All notable changes are listed here. The project follows semantic versioning.
 
 ## [Unreleased]
 
+### Added
+
+- Lights and heating in the phone app: an admin ticks lights, switches and
+  thermostats under Devices → *Lights and heating in the app*, and every
+  paired phone and tablet (children's too) gets a **Home** tab with them, by
+  room: tiles to switch lights and sockets, thermostats with the temperature
+  and **−**/**+**. States update live. Only what is ticked can be switched,
+  and only switched or set to a temperature within the thermostat's limits;
+  each action is reported as `hubbub_home_action`. Needs no change to the
+  proxy (the gateway's paths stay under `/api/hubbub/v1/`).
+
 ### Changed
 
 - The ESP32 display shows lights and heating on two tabs: lights and switches

@@ -23,13 +23,13 @@ Assistant, so a bug in it is a bug in Home Assistant.
 | Invisibility | Anything not a valid signed request (or a pairing request during an open window, or a calendar feed's secret address) gets the same bare `404: Not Found` as an unknown path, whatever the method (no `405`). Also while remote access is off. |
 | Authentication | ECDSA P-256 signatures with non-extractable WebCrypto keys; signed over the configured public host, method, path, timestamp, nonce and body hash; ±5 min timestamp window; nonce cache against replay; since the cache is in memory, requests signed before the gateway (re)started are refused, and so is anything not newer than the newest request each phone had sent before (saved, for phones whose clock runs fast); unknown device IDs cost the same verification work |
 | Pairing | `/pair` exists only while an admin has a window open (10 min, one device); 128-bit secret in the QR link fragment; 8-character code for manual entry with 5 attempts per window, after which only the QR code works; the phone never sends either, only an HMAC of its public key with them (the code stretched with PBKDF2 first), and Home Assistant answers with a proof of its own, so whoever terminates TLS (a tunnel provider) cannot pair a key of their own; one registration per window even for requests that arrive at the same moment; four check digits derived from credential and public key, compared on phone and in HA before an admin confirms (against someone who photographed the QR code and was quicker); a phone not confirmed within 30 minutes is revoked |
-| Authorization | A device acts as exactly one member, adult or child, with the `member` role: no member administration, no access to devices, settings or audit log. Whether it counts as an adult is looked up with every request |
-| Isolation | The gateway package imports nothing from Home Assistant and never sees `hass`; it gets a narrow facade over the household. `tests/test_architecture.py` enforces this; `tests/integration/test_gateway.py` checks that device credentials open no HA API |
+| Authorization | A device acts as exactly one member, adult or child, with the `member` role: no member administration, no access to devices, settings or audit log. Whether it counts as an adult is looked up with every request. Outside the planner it may only switch the lights and switches and set the thermostats an admin picked for the phones; no other entity, no other action, nothing to read but their states |
+| Isolation | The gateway package imports nothing from Home Assistant and never sees `hass`; it gets a narrow facade over the household and over the picked lights and thermostats (`home.py` checks every entity and action against the pick). `tests/test_architecture.py` enforces this; `tests/integration/test_gateway.py` checks that device credentials open no HA API |
 | Input | Body limit 256 KB, at most 500 operations, schema validation of every field, unknown fields rejected; at most 10,000 records per collection from clients (100,000 for history: completions, redemptions, meals), tombstones included; operation IDs are remembered for 90 days against applying one twice, at most 50,000, and malformed operations not at all |
-| Rate limits | A request naming a known device (IDs are unguessable) counts only against that device's budget, so strangers cannot use up a phone's share: not from the same address (carrier NAT, café Wi-Fi), not by flooding. Everything else (pairing, unknown IDs) counts per address (IPv6 by /64) and then globally; CORS preflights have a per-address budget of their own. The request body is read only after these checks; pairing 5/min per address; 20 failed authentications in 10 min lock a public address out for 15 min, for everything but known devices. Loopback and private addresses are never locked out: there they stand for a proxy that does not pass on client addresses, or for everyone at home. A *revoked* phone that still signs correctly does not count either, so a forgotten phone cannot lock out a household behind one NAT address |
+| Rate limits | A request naming a known device (IDs are unguessable) counts only against that device's budget, so strangers cannot use up a phone's share: not from the same address (carrier NAT, café Wi-Fi), not by flooding. Everything else (pairing, unknown IDs) counts per address (IPv6 by /64) and then globally; CORS preflights have a per-address budget of their own. The request body is read only after these checks; pairing 5/min per address; 20 failed authentications in 10 min lock a public address out for 15 min, for everything but known devices. Switching lights and thermostats: 30 actions a minute per device. Loopback and private addresses are never locked out: there they stand for a proxy that does not pass on client addresses, or for everyone at home. A *revoked* phone that still signs correctly does not count either, so a forgotten phone cannot lock out a household behind one NAT address |
 | CORS | Only the central app origin, if enabled; never a wildcard; no credentials. Hygiene, not authentication |
 | Storage | Public keys and hashes of feed secrets only; a leaked backup can neither impersonate a device nor read a feed |
-| Visibility | Audit log (pairing, confirmation, revocation, failed authentication, replay, lockout, on/off) in the Devices tab, 500 entries; failed attempts and lockouts are dropped first, so a flood of them cannot push out who paired or revoked a phone; `hubbub_device_paired` and `hubbub_auth_lockout` events |
+| Visibility | Audit log (pairing, confirmation, revocation, failed authentication, replay, lockout, on/off) in the Devices tab, 500 entries; failed attempts and lockouts are dropped first, so a flood of them cannot push out who paired or revoked a phone; `hubbub_device_paired`, `hubbub_auth_lockout` and, for every light switched or temperature set from a phone, `hubbub_home_action` events (member and device) |
 | Hygiene | Devices unused for 180 days are revoked automatically; one-click revoke; deleting a member revokes their devices and ends their calendar feeds, and a device whose member is gone is refused |
 | Kill switch | `switch.hubbub_remote_access` |
 
@@ -352,8 +352,9 @@ See [central-app.md](central-app.md).
   Home Assistant's 404 may look different from the proxy's.
 - Users of the central app trust its maintainers and hosting. A
   compromised central app could act as every phone that uses it: read and
-  change the planner as that phone's member, and approve. It could not reach
-  Home Assistant beyond the gateway. Households that do not want this switch
+  change the planner as that phone's member, and approve, and switch the
+  lights and thermostats picked for the phones. It could not reach Home
+  Assistant beyond the gateway. Households that do not want this switch
   the central app off and use `/hubbub-app/` (Devices tab).
 - A pairing link can name any gateway. Someone who sends a family member a
   link to their own Home Assistant could pair that phone there; it would show
@@ -362,5 +363,10 @@ See [central-app.md](central-app.md).
 - Behind a proxy that does not pass on client addresses, all phones share
   one address, and a flood from one attacker uses up their common rate
   limit ([remote-access.md](remote-access.md) shows how to set it up).
+- Every paired device may switch the lights and set the thermostats an admin
+  picked for the phones, a child's too, and from anywhere, like the wall
+  display does at home without a PIN. A lost phone can do so until it is
+  revoked. Pick only what anyone in the family may switch; heating that
+  must not be turned up stays off the list.
 - Phone clocks more than 5 minutes off cannot sync (requests are refused like
   any other invalid request).
