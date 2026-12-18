@@ -4,6 +4,8 @@ All notable changes are listed here. The project follows semantic versioning.
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-18
+
 ### Added
 
 - Meals can be planned at the ESP32 display: after an adult's PIN, **+** on
