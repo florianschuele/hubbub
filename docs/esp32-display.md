@@ -10,6 +10,18 @@ included; planning happens in the app.
 |---|---|---|---|
 | Today's events, birthdays, meals and pinned notes, and every member with points and open tasks; **+** to pin a note | Today and the six days after it, each with its events and birthdays, as a list or on a time grid; **+** to add an event | "Who are you?", then that member's tasks; tap to check one off; **+** to add a task | Everything left to buy, list by list; tap to tick it off, **+** to add |
 
+<p>
+  <img src="screenshots/display-today.png" alt="Today: events, dinner, notes, and everyone with points and tasks" width="400">
+  <img src="screenshots/display-tasks.png" alt="Tasks: a child's chores with pictures and points, rewards below" width="400">
+  <img src="screenshots/display-day.png" alt="Week tab, Day: a column for each member, events in their color" width="400">
+  <img src="screenshots/display-week-grid.png" alt="Week tab, Week: a column for each day, with a bar for each person taking part" width="400">
+  <img src="screenshots/display-shopping.png" alt="Shopping: pictures for children, the keyboard for everything else" width="400">
+</p>
+
+The 7-inch screen, taken on a computer (see
+[Trying it without hardware](#trying-it-without-hardware)) with a made-up
+family.
+
 - Texts, dates and times follow Home Assistant's language (English and German).
 - Every tab has a symbol next to its name, so children find their way without
   reading; on screens narrower than 700 pixels the tabs show the symbol only.
@@ -159,6 +171,11 @@ tag in the `packages:` line and add
 The display can also switch lights and set thermostats, on a tab for lights
 and switches and one for heating. List them in your device file, under any
 heading you like:
+
+<p>
+  <img src="screenshots/display-lights.png" alt="Lights: a tile for each light and socket, by room" width="400">
+  <img src="screenshots/display-heating.png" alt="Heating: each room's temperature with − and +" width="400">
+</p>
 
 ```yaml
 hubbub_display:

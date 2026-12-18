@@ -25,6 +25,11 @@ Assistant itself.
   <img src="docs/screenshots/app-home.png" alt="The phone app: lights by room" width="200">
 </p>
 
+<p>
+  <img src="docs/screenshots/display-today.png" alt="The ESP32 display: today" width="400">
+  <img src="docs/screenshots/display-week-grid.png" alt="The ESP32 display: the week on a time grid, in everyone's color" width="400">
+</p>
+
 More in the guides: [the wall tablet](docs/wall-tablet.md), [the meal
 plan](docs/meals.md), [lights and heating](docs/lights-and-heating.md) and
 [the ESP32 display](docs/esp32-display.md). All names and data in them are

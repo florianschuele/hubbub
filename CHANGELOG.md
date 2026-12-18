@@ -28,6 +28,14 @@ All notable changes are listed here. The project follows semantic versioning.
   on one, thermostats on the other. `tab: heating` puts a switch (a heater's
   socket, say) with the thermostats.
 
+### Documentation
+
+- Screenshots of the panel, the phone app, the wall and the ESP32 display in
+  the README and the guides, with a made-up family
+  ([#2](https://github.com/florianschuele/hubbub/issues/2)), and a guide for
+  lights and heating in the app
+  ([docs/lights-and-heating.md](docs/lights-and-heating.md)).
+
 ## [1.4.0] - 2026-12-18
 
 ### Added
