@@ -4,6 +4,18 @@ All notable changes are listed here. The project follows semantic versioning.
 
 ## [Unreleased]
 
+### Added
+
+- The ESP32 display pins notes: **+** on Today opens the keyboard and the
+  app's paper colors. Anyone may, as with the shopping list.
+- The ESP32 display adds tasks (**+** on Tasks) and events (**+** on Week)
+  after an adult has typed their PIN on it: title, day, time, and for whom.
+  The PIN never leaves the display: it proves the PIN with an HMAC over a
+  number that changes with every try, and signs each entry with the same key
+  (see [docs/security-model.md](docs/security-model.md)). Wrong PINs count
+  together with the wall tablet's. Update the display's firmware and Hubbub
+  together.
+
 ### Fixed
 
 - The ESP32 display restarted when the Tasks tab was opened: drawing its

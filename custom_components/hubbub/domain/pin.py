@@ -48,6 +48,64 @@ def verify_pin(pin: str, stored: str) -> bool:
     return hmac.compare_digest(candidate.hex(), digest)
 
 
+def pin_parameters(stored: str | None) -> tuple[str, int] | None:
+    """(salt as hex, iterations) of a stored hash, for a device that derives it itself."""
+    try:
+        scheme, iterations, salt, digest = (stored or "").split("$")
+        if scheme != "pbkdf2_sha256" or len(bytes.fromhex(digest)) != 32:
+            return None
+        bytes.fromhex(salt)
+        return salt, int(iterations)
+    except ValueError:
+        return None
+
+
+def display_proof(stored: str, nonce: str, member_id: str, tag: str) -> str | None:
+    """What an ESP32 display sends to show that the member's PIN was typed there.
+
+    A display reaches Hubbub only through Home Assistant's event bus, which
+    integrations can listen to and the recorder writes to its database, so
+    the PIN itself must not be in the event. The display derives the stored
+    hash from the typed PIN (same salt, same PBKDF2) and sends an HMAC over a
+    number Hubbub chose for this one try. That keeps the PIN out of logs,
+    traces and the database, and a recorded event cannot be sent again.
+
+    It is not more than that: whoever can read the event can try all PINs
+    against it, as they could against the stored hash. The guard is what
+    protects a PIN, here as on the wall tablet.
+    """
+    try:
+        _scheme, _iterations, _salt, digest = stored.split("$")
+        key = bytes.fromhex(digest)
+    except ValueError:
+        return None
+    message = f"{nonce}|{member_id}|{tag}".encode()
+    return hmac.new(key, message, hashlib.sha256).hexdigest()
+
+
+def display_request(
+    stored: str, session: str, counter: int, action: str, fields: list[str]
+) -> str | None:
+    """What a display sends with each task or event it adds after the PIN.
+
+    Signed with the same key as ``display_proof``, which the display keeps
+    for its two minutes instead of the PIN: an event on the bus names a
+    display, but any ESPHome device can name any display, so the signature
+    is what shows the request comes from where the PIN was typed. The counter
+    rises with every request, so none can be sent twice. Each field goes in
+    with its length in bytes, so no two different requests read the same.
+    """
+    try:
+        _scheme, _iterations, _salt, digest = stored.split("$")
+        key = bytes.fromhex(digest)
+    except ValueError:
+        return None
+    message = f"{session}|{counter}|{action}" + "".join(
+        f"|{len(field.encode())}:{field}" for field in fields
+    )
+    return hmac.new(key, message.encode(), hashlib.sha256).hexdigest()
+
+
 class PinGuard:
     """Counts wrong PINs per member and locks the member for a while."""
 

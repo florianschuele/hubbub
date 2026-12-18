@@ -5,6 +5,7 @@
 
 #include "esphome/components/json/json_util.h"
 #include "esphome/core/hal.h"
+#include "esphome/core/helpers.h"
 #include "esphome/core/log.h"
 #ifdef USE_API
 #include "esphome/components/api/api_server.h"
@@ -24,6 +25,29 @@ static const int KIND_ADD_CLOSE = 5;
 static const int KIND_ADD_LIST = 6;   // a list on the add sheet
 static const int KIND_ADD_MODE = 7;   // pictures or keyboard
 static const int KIND_QUICK = 8;      // a picture on the add sheet
+static const int KIND_FORM_OPEN = 9;  // a "+" for a note, task or event (index: FORM_*)
+static const int KIND_CHOICE = 10;    // a chip on the sheet (index: CHOICE_* * CHOICE_STRIDE + n)
+static const int KIND_SEND = 11;      // the big check mark under the choices
+static const int FORM_SHOP = 0;
+static const int FORM_NOTE = 1;
+static const int FORM_TASK = 2;
+static const int FORM_EVENT = 3;
+static const int STEP_PIN = 0;
+static const int STEP_TEXT = 1;
+static const int STEP_DETAILS = 2;
+static const size_t CHOICE_STRIDE = 100;
+static const size_t CHOICE_MEMBER = 0;
+static const size_t CHOICE_DAY = 1;   // n = 0: no date (tasks), n > 0: week day n - 1
+static const size_t CHOICE_HOUR = 2;  // n = 0: all day, else the hour FIRST_HOUR + n - 1
+static const size_t CHOICE_MINUTE = 3;
+static const size_t CHOICE_COLOR = 4;
+static const size_t CHOICE_ADULT = 5;
+static const size_t CHOICE_EVERYONE = 6;  // nobody in particular
+static const int FIRST_HOUR = 6, LAST_HOUR = 22;
+static const size_t MAX_NOTE_TEXT = 120;
+static const size_t MAX_TITLE = 60;
+static const uint32_t UNLOCKED_MS = 100000;  // Hubbub keeps the PIN two minutes; stop a bit sooner
+static const uint32_t PIN_SLICE_MS = 25;     // of PBKDF2 per loop(): the screen only shows "Checking ..."
 static const uint32_t FEEDBACK_MS = 3000;  // a tapped row shows "done" at least this long
 static const uint32_t PENDING_MS = 10000;  // and waits at most this long for Home Assistant
 static const uint32_t GREEN = 0x44af69;
@@ -130,6 +154,14 @@ static void on_click(lv_event_t *e) {
   row->parent->tapped(row);
 }
 
+static void on_pin_key(lv_event_t *e) {
+  auto *display = static_cast<HubbubDisplay *>(lv_event_get_user_data(e));
+  auto *keys = static_cast<lv_obj_t *>(lv_event_get_target(e));
+  uint32_t button = lv_buttonmatrix_get_selected_button(keys);
+  if (button != LV_BUTTONMATRIX_BUTTON_NONE)
+    display->pin_key(lv_buttonmatrix_get_button_text(keys, button));
+}
+
 static void on_key(lv_event_t *e) {
   auto *display = static_cast<HubbubDisplay *>(lv_event_get_user_data(e));
   auto *keys = static_cast<lv_obj_t *>(lv_event_get_target(e));
@@ -170,6 +202,7 @@ void HubbubDisplay::loop() {
     this->parse_(json);
   }
   this->expire_taps_();
+  this->pin_loop_();
   if (this->toast_shown_ && millis() - this->toast_at_ >= FEEDBACK_MS) {
     this->toast_shown_ = false;
     lv_obj_set_hidden(this->add_toast_, true);
@@ -185,7 +218,7 @@ void HubbubDisplay::loop() {
   this->last_tab_ = active;
   if (this->add_open_ && this->lvgl_ != nullptr &&
       lv_display_get_inactive_time(this->lvgl_->get_disp()) > this->reset_after_)
-    this->open_add_(false);
+    this->close_sheet_();
   if (this->selected_ >= 0 && this->lvgl_ != nullptr &&
       lv_display_get_inactive_time(this->lvgl_->get_disp()) > this->reset_after_) {
     // Someone walked away: the next person starts at "Who are you?".
@@ -248,6 +281,16 @@ void HubbubDisplay::parse_(const std::string &text) {
     ESP_LOGW(TAG, "Unexpected data from sensor.hubbub_today (update Hubbub and this display together)");
     return;
   }
+  // Choices on the sheet point at members by place; the places may change now.
+  std::string chosen_adult;
+  if (this->pin_adult_ < this->pin_adults_.size() &&
+      static_cast<size_t>(this->pin_adults_[this->pin_adult_].member) < this->members_.size())
+    chosen_adult = this->members_[this->pin_adults_[this->pin_adult_].member].id;
+  std::set<std::string> chosen_members;
+  for (size_t i = 0; i < this->form_members_.size() && i < this->members_.size(); i++) {
+    if (this->form_members_[i])
+      chosen_members.insert(this->members_[i].id);
+  }
   this->date_ = doc["date"] | "";
   this->day_ = doc["day"] | "";
   this->h12_ = doc["h12"] | false;
@@ -292,6 +335,7 @@ void HubbubDisplay::parse_(const std::string &text) {
   for (JsonObject d : week) {
     Day day;
     day.label = d["l"] | "";
+    day.date = d["d"] | "";
     day.more = d["more"] | 0;
     for (JsonObject e : d["e"].as<JsonArray>()) {
       Event event;
@@ -379,11 +423,67 @@ void HubbubDisplay::parse_(const std::string &text) {
     }
     this->keyboard_ = add["kb"] | "en";
   }
+  // Notes, tasks and events (Hubbub 1.3 and later), and what an adult's PIN needs.
+  if (!doc["kb"].isNull())
+    this->keyboard_ = doc["kb"] | "en";
+  this->can_add_what_.clear();
+  for (JsonVariant c : doc["can"].as<JsonArray>())
+    this->can_add_what_.push_back(c.as<std::string>());
+  this->note_colors_.clear();
+  for (JsonVariant c : doc["nc"].as<JsonArray>())
+    this->note_colors_.push_back(c.as<std::string>());
+  if (this->note_color_ >= this->note_colors_.size())
+    this->note_color_ = 0;
+  JsonObject pin = doc["pin"];
+  this->pin_nonce_ = pin["n"] | "";
+  this->pin_adults_.clear();
+  for (JsonObject a : pin["a"].as<JsonArray>()) {
+    PinAdult adult;
+    adult.member = a["m"] | -1;
+    adult.salt = crypto::from_hex(a["s"] | "");
+    adult.rounds = a["i"] | 0;
+    if (adult.member >= 0 && static_cast<size_t>(adult.member) < this->members_.size() && !adult.salt.empty() &&
+        adult.rounds > 0 && adult.rounds <= 1000000)
+      this->pin_adults_.push_back(std::move(adult));
+  }
+  // the members are new, so pick the same adult again by ID
+  this->pin_adult_ = 0;
+  for (size_t i = 0; i < this->pin_adults_.size(); i++) {
+    if (this->members_[this->pin_adults_[i].member].id == chosen_adult)
+      this->pin_adult_ = i;
+  }
+  if (!this->pin_tag_.empty()) {
+    const char *result = pin["r"][this->pin_tag_] | "";
+    if (result[0] != '\0')
+      this->pin_result_(result);
+  } else if (!this->session_tag_.empty() && this->counter_ > this->answered_) {
+    // how the last task or event went: "<number>:ok", ":error" or ":locked"
+    std::string result = pin["r"][this->session_tag_] | "";
+    std::string number = std::to_string(this->counter_) + ":";
+    if (result.rfind(number, 0) == 0) {
+      this->answered_ = this->counter_;
+      std::string what = result.substr(number.size());
+      if (what == "locked") {
+        // Hubbub forgot the PIN (two minutes, a restart, a new PIN): ask again
+        this->end_session_();
+        if (this->add_open_)
+          this->toast_(this->label_text_("pin_again"), RED);
+      } else if (what != "ok" && this->add_open_) {
+        this->toast_(this->label_text_("not_added"), RED);
+      }
+    }
+  }
   if (std::none_of(this->add_lists_.begin(), this->add_lists_.end(),
                    [this](const AddList &l) { return l.id == this->add_list_id_; }))
     this->add_list_id_ = this->add_lists_.empty() ? "" : this->add_lists_[0].id;
-  if (this->add_open_ && !this->can_add_())
-    this->open_add_(false);
+  if (this->add_open_ && !(this->form_ == FORM_SHOP ? this->can_add_()
+                                                    : this->can_(this->form_ == FORM_NOTE   ? "note"
+                                                                 : this->form_ == FORM_TASK ? "task"
+                                                                                            : "event")))
+    this->close_sheet_();
+  this->form_members_.assign(this->members_.size(), false);
+  for (size_t i = 0; i < this->members_.size(); i++)
+    this->form_members_[i] = chosen_members.count(this->members_[i].id) > 0;
   for (auto &entry : item_ghosts) {
     auto list = std::find_if(this->lists_.begin(), this->lists_.end(),
                              [&](const ShoppingList &l) { return l.name == entry.first; });
@@ -447,11 +547,39 @@ void HubbubDisplay::tapped(Row *row) {
       lv_tabview_set_active(this->tabview_, TAB_TASKS, LV_ANIM_OFF);
       return;
     case KIND_ADD_OPEN:
-      this->open_add_(true);
+      this->open_form_(FORM_SHOP);
+      return;
+    case KIND_FORM_OPEN:
+      this->open_form_(static_cast<int>(row->index));
       return;
     case KIND_ADD_CLOSE:
-      this->open_add_(false);
+      this->close_sheet_();
       return;
+    case KIND_SEND:
+      this->send_form_();
+      return;
+    case KIND_CHOICE: {
+      size_t group = row->index / CHOICE_STRIDE, n = row->index % CHOICE_STRIDE;
+      if (group == CHOICE_MEMBER && n < this->form_members_.size()) {
+        this->form_members_[n] = !this->form_members_[n];
+      } else if (group == CHOICE_DAY) {
+        this->form_day_ = static_cast<int>(n) - 1;
+      } else if (group == CHOICE_HOUR) {
+        this->form_hour_ = n == 0 ? -1 : FIRST_HOUR + static_cast<int>(n) - 1;
+      } else if (group == CHOICE_MINUTE) {
+        this->form_minute_ = static_cast<int>(n) * 15;
+      } else if (group == CHOICE_EVERYONE) {
+        std::fill(this->form_members_.begin(), this->form_members_.end(), false);
+      } else if (group == CHOICE_COLOR) {
+        this->note_color_ = n;
+      } else if (group == CHOICE_ADULT && n < this->pin_adults_.size() && !this->pin_running_) {
+        this->pin_adult_ = n;
+        this->pin_digits_.clear();
+        this->pin_status_.clear();
+      }
+      this->dirty_ |= DIRTY_ADD;
+      return;
+    }
     case KIND_ADD_MODE:
       this->typing_ = !this->typing_;
       this->dirty_ |= DIRTY_ADD;
@@ -474,7 +602,7 @@ void HubbubDisplay::tapped(Row *row) {
       // Mark it right here: the picture stays where it is, nothing jumps.
       lv_obj_add_state(row->obj, LV_STATE_CHECKED);
       lv_obj_set_hidden(lv_obj_get_child(row->obj, -1), false);
-      this->toast_(quick.name);
+      this->toast_(quick.name + " · " + this->label_text_("on_list"));
       return;
     }
     case KIND_TASK: {
@@ -765,6 +893,10 @@ void HubbubDisplay::build_() {
   lv_obj_set_scrollbar_mode(this->task_list_, LV_SCROLLBAR_MODE_ACTIVE);
 
   this->build_add_();
+  // made after the list, so it is on top; the sheet keeps its row
+  this->tasks_plus_ = this->plus_(this->tasks_tab_, KIND_FORM_OPEN, this->sheet_rows_);
+  this->sheet_rows_.back()->index = FORM_TASK;
+  lv_obj_set_hidden(this->tasks_plus_, true);
 }
 
 void HubbubDisplay::update_header_() {
@@ -936,6 +1068,11 @@ void HubbubDisplay::render_today_() {
     rows.push_back(std::unique_ptr<Row>(new Row{this, KIND_MEMBER, i, row}));
     lv_obj_add_event_cb(row, on_click, LV_EVENT_CLICKED, rows.back().get());
   }
+  if (this->can_("note")) {
+    this->room_for_plus_(this->today_tab_);
+    this->plus_(this->today_tab_, KIND_FORM_OPEN, this->rows_[TAB_TODAY]);
+    this->rows_[TAB_TODAY].back()->index = FORM_NOTE;
+  }
 }
 
 lv_obj_t *HubbubDisplay::avatar_(lv_obj_t *parent, const Member &member, int size, const lv_font_t *font) {
@@ -1007,6 +1144,11 @@ void HubbubDisplay::render_week_() {
     if (day.events.empty() && day.birthdays.empty())
       this->label_(column, this->label_text_("free"), body, muted);
   }
+  if (this->can_("event")) {
+    this->room_for_plus_(this->week_tab_);
+    this->plus_(this->week_tab_, KIND_FORM_OPEN, this->rows_[TAB_WEEK]);
+    this->rows_[TAB_WEEK].back()->index = FORM_EVENT;
+  }
 }
 
 void HubbubDisplay::render_tasks_() {
@@ -1014,6 +1156,8 @@ void HubbubDisplay::render_tasks_() {
   uint32_t muted = this->color_(0x6b7280, 0x9aa0a6);
   const lv_font_t *body = this->font_body_->get_lv_font();
   const lv_font_t *large = this->font_large_->get_lv_font();
+  bool plus = this->can_("task");
+  lv_obj_set_hidden(this->tasks_plus_, !plus);
 
   for (size_t i = 0; i < this->members_.size(); i++) {
     const Member &member = this->members_[i];
@@ -1074,6 +1218,8 @@ void HubbubDisplay::render_tasks_() {
       rows.push_back(std::unique_ptr<Row>(new Row{this, KIND_PICK, i, face}));
       lv_obj_add_event_cb(face, on_click, LV_EVENT_CLICKED, rows.back().get());
     }
+    if (plus)
+      this->room_for_plus_(this->task_list_);
     return;
   }
   bool any = false;
@@ -1093,6 +1239,8 @@ void HubbubDisplay::render_tasks_() {
     lv_obj_set_width(done, LV_PCT(100));
     lv_obj_set_style_text_align(done, LV_TEXT_ALIGN_CENTER, 0);
   }
+  if (plus)
+    this->room_for_plus_(this->task_list_);
 }
 
 void HubbubDisplay::render_shopping_() {
@@ -1116,13 +1264,20 @@ void HubbubDisplay::render_shopping_() {
   }
   if (!this->can_add_())
     return;
-  // A big "+" that stays in the corner while the list scrolls (made last, so it is on top),
-  // and room below the last row so it never covers one.
-  lv_obj_t *room = lv_obj_create(this->shopping_tab_);
+  this->room_for_plus_(this->shopping_tab_);
+  this->plus_(this->shopping_tab_, KIND_ADD_OPEN, this->rows_[TAB_SHOPPING]);
+}
+
+void HubbubDisplay::room_for_plus_(lv_obj_t *parent) {
+  // room below the last row, so the "+" never covers one
+  lv_obj_t *room = lv_obj_create(parent);
   plain(room);
   lv_obj_set_size(room, LV_PCT(100), 76);
-  lv_obj_t *add = this->round_button_(this->shopping_tab_, "", KIND_ADD_OPEN, 76, this->accent_, 0xffffff,
-                                      this->rows_[TAB_SHOPPING]);
+}
+
+lv_obj_t *HubbubDisplay::plus_(lv_obj_t *parent, int kind, std::vector<std::unique_ptr<Row>> &rows) {
+  // A big "+" that stays in the corner while the list scrolls (made last, so it is on top).
+  lv_obj_t *add = this->round_button_(parent, "", kind, 76, this->accent_, 0xffffff, rows);
   lv_obj_add_flag(add, LV_OBJ_FLAG_FLOATING);
   lv_obj_align(add, LV_ALIGN_BOTTOM_RIGHT, 0, 0);
   // the plus is drawn, so it is as bold as a child needs whatever the font
@@ -1133,6 +1288,7 @@ void HubbubDisplay::render_shopping_() {
     lv_obj_set_style_line_color(line, lv_color_hex(0xffffff), 0);
     lv_obj_set_style_line_rounded(line, true, 0);
   }
+  return add;
 }
 
 // ------------------------------------------------------------------ adding to a shopping list
@@ -1298,6 +1454,75 @@ void HubbubDisplay::build_add_() {
   lv_obj_set_style_text_color(this->keys_, lv_color_hex(0xffffff), LV_PART_ITEMS | LV_STATE_CHECKED);
   lv_obj_add_event_cb(this->keys_, on_key, LV_EVENT_VALUE_CHANGED, this);
   this->set_keyboard_(KB_UPPER);
+
+  // for a task or an event: who and when, then a big check mark
+  this->details_ = lv_obj_create(this->sheet_);
+  plain(this->details_);
+  lv_obj_set_width(this->details_, LV_PCT(100));
+  lv_obj_set_flex_grow(this->details_, 1);
+  lv_obj_set_flex_flow(this->details_, LV_FLEX_FLOW_COLUMN);
+  lv_obj_set_style_pad_all(this->details_, 12, 0);
+  lv_obj_set_style_pad_top(this->details_, 0, 0);
+  lv_obj_set_style_pad_row(this->details_, 8, 0);
+  lv_obj_set_scroll_dir(this->details_, LV_DIR_VER);
+  lv_obj_set_scrollbar_mode(this->details_, LV_SCROLLBAR_MODE_ACTIVE);
+  lv_obj_set_hidden(this->details_, true);
+
+  // an adult's PIN: what is going on and how many digits on the left, the digits on the right
+  this->pin_panel_ = lv_obj_create(this->sheet_);
+  plain(this->pin_panel_);
+  lv_obj_set_scrollable(this->pin_panel_, false);
+  lv_obj_set_width(this->pin_panel_, LV_PCT(100));
+  lv_obj_set_flex_grow(this->pin_panel_, 1);
+  lv_obj_set_flex_flow(this->pin_panel_, LV_FLEX_FLOW_ROW);
+  lv_obj_set_style_pad_all(this->pin_panel_, 12, 0);
+  lv_obj_set_style_pad_top(this->pin_panel_, 0, 0);
+  lv_obj_set_style_pad_column(this->pin_panel_, 16, 0);
+  lv_obj_set_hidden(this->pin_panel_, true);
+  lv_obj_t *left = lv_obj_create(this->pin_panel_);
+  plain(left);
+  lv_obj_set_scrollable(left, false);
+  lv_obj_set_height(left, LV_PCT(100));
+  lv_obj_set_flex_grow(left, 1);
+  lv_obj_set_flex_flow(left, LV_FLEX_FLOW_COLUMN);
+  lv_obj_set_flex_align(left, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  lv_obj_set_style_pad_row(left, 24, 0);
+  this->pin_head_ = this->label_(left, "", large, text);
+  lv_obj_set_width(this->pin_head_, LV_PCT(100));
+  lv_obj_set_style_text_align(this->pin_head_, LV_TEXT_ALIGN_CENTER, 0);
+  lv_label_set_long_mode(this->pin_head_, LV_LABEL_LONG_WRAP);
+  this->pin_dots_ = lv_obj_create(left);
+  plain(this->pin_dots_);
+  lv_obj_set_scrollable(this->pin_dots_, false);
+  lv_obj_set_size(this->pin_dots_, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+  lv_obj_set_flex_flow(this->pin_dots_, LV_FLEX_FLOW_ROW);
+  lv_obj_set_style_pad_column(this->pin_dots_, 14, 0);
+  this->pin_keys_ = lv_buttonmatrix_create(this->pin_panel_);
+  int32_t width = this->lvgl_ != nullptr ? lv_display_get_horizontal_resolution(this->lvgl_->get_disp()) : 800;
+  lv_obj_set_size(this->pin_keys_, std::min<int32_t>(380, width * 55 / 100), LV_PCT(100));
+  lv_obj_set_style_bg_opa(this->pin_keys_, LV_OPA_TRANSP, 0);
+  lv_obj_set_style_border_width(this->pin_keys_, 0, 0);
+  lv_obj_set_style_pad_all(this->pin_keys_, 0, 0);
+  lv_obj_set_style_pad_row(this->pin_keys_, 8, 0);
+  lv_obj_set_style_pad_column(this->pin_keys_, 8, 0);
+  lv_obj_set_style_text_font(this->pin_keys_, large, LV_PART_ITEMS);
+  lv_obj_set_style_text_color(this->pin_keys_, lv_color_hex(text), LV_PART_ITEMS);
+  lv_obj_set_style_bg_color(this->pin_keys_, lv_color_hex(card), LV_PART_ITEMS);
+  lv_obj_set_style_bg_opa(this->pin_keys_, LV_OPA_COVER, LV_PART_ITEMS);
+  lv_obj_set_style_radius(this->pin_keys_, 12, LV_PART_ITEMS);
+  lv_obj_set_style_border_width(this->pin_keys_, 1, LV_PART_ITEMS);
+  lv_obj_set_style_border_color(this->pin_keys_, lv_color_hex(this->line_color_()), LV_PART_ITEMS);
+  lv_obj_set_style_shadow_width(this->pin_keys_, 0, LV_PART_ITEMS);
+  lv_obj_set_style_bg_color(this->pin_keys_, lv_color_hex(this->color_(0xe3e7ec, 0x2a2f35)),
+                            LV_PART_ITEMS | LV_STATE_PRESSED);
+  lv_obj_set_style_bg_color(this->pin_keys_, lv_color_hex(GREEN), LV_PART_ITEMS | LV_STATE_CHECKED);
+  lv_obj_set_style_text_color(this->pin_keys_, lv_color_hex(0xffffff), LV_PART_ITEMS | LV_STATE_CHECKED);
+  this->pin_map_ = {"1", "2", "3", "\n", "4", "5", "6", "\n", "7", "8", "9", "\n", this->kb_back_, "0", this->kb_ok_, ""};
+  lv_buttonmatrix_set_map(this->pin_keys_, this->pin_map_.data());
+  for (uint32_t i = 0; i < 12; i++)
+    lv_buttonmatrix_set_button_ctrl(this->pin_keys_, i, LV_BUTTONMATRIX_CTRL_NO_REPEAT);
+  lv_buttonmatrix_set_button_ctrl(this->pin_keys_, 11, LV_BUTTONMATRIX_CTRL_CHECKED);
+  lv_obj_add_event_cb(this->pin_keys_, on_pin_key, LV_EVENT_VALUE_CHANGED, this);
 }
 
 void HubbubDisplay::set_keyboard_(int mode) {
@@ -1379,16 +1604,32 @@ void HubbubDisplay::submit_() {
   if (first == std::string::npos)
     return;
   name = name.substr(first, last - first + 1);
-  ESP_LOGI(TAG, "Add: %s", name.c_str());
-  for (auto *trigger : this->on_add_item_)
-    trigger->trigger(this->add_list_id_, name);
-  this->toast_(name);
+  if (this->form_ == FORM_TASK || this->form_ == FORM_EVENT) {
+    // the title; who and when come next
+    this->form_title_ = name;
+    this->step_ = STEP_DETAILS;
+    this->dirty_ |= DIRTY_ADD;
+    return;
+  }
+  if (this->form_ == FORM_NOTE) {
+    std::string color = this->note_color_ < this->note_colors_.size() ? this->note_colors_[this->note_color_] : "";
+    ESP_LOGI(TAG, "Note: %s", name.c_str());
+    for (auto *trigger : this->on_add_note_)
+      trigger->trigger(name, color);
+    this->toast_(this->label_text_("pinned"));
+  } else {
+    ESP_LOGI(TAG, "Add: %s", name.c_str());
+    for (auto *trigger : this->on_add_item_)
+      trigger->trigger(this->add_list_id_, name);
+    this->toast_(name + " · " + this->label_text_("on_list"));
+  }
   lv_textarea_set_text(this->input_, "");
   this->set_keyboard_(KB_UPPER);
 }
 
-void HubbubDisplay::toast_(const std::string &text) {
-  lv_label_set_text(this->add_toast_, (text + " · " + this->label_text_("on_list")).c_str());
+void HubbubDisplay::toast_(const std::string &text, uint32_t color) {
+  lv_label_set_text(this->add_toast_, text.c_str());
+  lv_obj_set_style_text_color(this->add_toast_, lv_color_hex(color), 0);
   lv_obj_set_hidden(this->add_toast_, false);
   this->toast_at_ = millis();
   this->toast_shown_ = true;
@@ -1400,6 +1641,9 @@ void HubbubDisplay::open_add_(bool open) {
   this->toast_shown_ = false;
   lv_obj_set_hidden(this->add_toast_, true);
   lv_textarea_set_text(this->input_, "");
+  lv_textarea_set_max_length(this->input_, this->form_ == FORM_NOTE   ? MAX_NOTE_TEXT
+                                           : this->form_ == FORM_SHOP ? MAX_ITEM_NAME
+                                                                      : MAX_TITLE);
   if (open) {
     this->typing_ = this->quick_.empty();
     this->set_keyboard_(KB_UPPER);
@@ -1416,6 +1660,14 @@ void HubbubDisplay::render_add_() {
   const lv_font_t *large = this->font_large_->get_lv_font();
   const lv_font_t *icons = this->font_icons_ != nullptr ? this->font_icons_->get_lv_font() : nullptr;
 
+  if (this->form_ != FORM_SHOP) {
+    this->render_form_();
+    return;
+  }
+  lv_obj_set_hidden(this->details_, true);
+  lv_obj_set_hidden(this->pin_panel_, true);
+  lv_obj_set_style_bg_color(this->input_, lv_color_hex(card), 0);  // a note may have colored it
+  lv_obj_set_style_text_color(this->input_, lv_color_hex(text), 0);
   int32_t scroll = lv_obj_get_scroll_y(this->add_grid_);
   this->add_rows_.clear();
   lv_obj_clean(this->add_chips_);
@@ -1512,6 +1764,410 @@ void HubbubDisplay::render_add_() {
   }
   lv_obj_update_layout(this->add_grid_);
   lv_obj_scroll_to_y(this->add_grid_, scroll, LV_ANIM_OFF);
+}
+
+// ------------------------------------------------------------------ notes, tasks and events
+
+bool HubbubDisplay::can_(const char *what) const {
+  if (std::find(this->can_add_what_.begin(), this->can_add_what_.end(), what) == this->can_add_what_.end())
+    return false;
+  if (strcmp(what, "note") == 0)
+    return !this->on_add_note_.empty() && !this->note_colors_.empty();
+  if (this->on_unlock_.empty())
+    return false;
+  if (strcmp(what, "task") == 0)
+    return !this->on_add_task_.empty();
+  return !this->on_add_event_.empty() && !this->week_.empty() && !this->week_[0].date.empty();
+}
+
+bool HubbubDisplay::unlocked_() const {
+  return !this->unlocked_member_.empty() && millis() - this->unlocked_at_ < UNLOCKED_MS;
+}
+
+void HubbubDisplay::open_form_(int form) {
+  this->form_ = form;
+  this->form_title_.clear();
+  this->form_members_.assign(this->members_.size(), false);
+  this->form_day_ = form == FORM_EVENT ? 0 : -1;
+  this->form_hour_ = -1;
+  this->form_minute_ = 0;
+  this->pin_digits_.clear();
+  this->pin_status_.clear();
+  bool needs_pin = form == FORM_TASK || form == FORM_EVENT;
+  this->step_ = needs_pin && !this->unlocked_() ? STEP_PIN : STEP_TEXT;
+  this->open_add_(true);
+}
+
+void HubbubDisplay::end_session_() {
+  this->unlocked_member_.clear();
+  this->session_key_ = crypto::HmacKey();
+  this->session_tag_.clear();
+  this->counter_ = this->answered_ = 0;
+}
+
+std::string HubbubDisplay::sign_(const char *action, std::initializer_list<const std::string *> fields) {
+  // as pin.display_request: tag|number|action, then each field as |length:text
+  this->counter_++;
+  std::string number = std::to_string(this->counter_);
+  std::string message = this->session_tag_ + "|" + number + "|" + action;
+  for (const std::string *field : fields)
+    message += "|" + std::to_string(field->size()) + ":" + *field;
+  uint8_t mac[32];
+  this->session_key_.mac(reinterpret_cast<const uint8_t *>(message.data()), message.size(), mac);
+  return this->session_tag_ + ":" + number + ":" + crypto::to_hex(mac, 32);
+}
+
+void HubbubDisplay::close_sheet_() {
+  if (!this->unlocked_member_.empty()) {
+    // the next person at the display types their own PIN
+    for (auto *trigger : this->on_lock_)
+      trigger->trigger(this->session_tag_);
+  }
+  this->end_session_();
+  this->pin_running_ = false;
+  this->pin_job_.clear();
+  this->pin_tag_.clear();
+  this->pin_digits_.clear();
+  this->form_title_.clear();
+  this->open_add_(false);
+}
+
+void HubbubDisplay::choice_chip_(lv_obj_t *parent, const std::string &text, bool chosen, uint32_t color,
+                                 size_t index) {
+  uint32_t card = this->color_(0xffffff, 0x1c1f23);
+  uint32_t ink = this->color_(0x1b1f23, 0xe8eaed);
+  lv_obj_t *chip = lv_obj_create(parent);
+  plain(chip);
+  lv_obj_set_clickable(chip, true);
+  lv_obj_set_scrollable(chip, false);
+  lv_obj_set_size(chip, LV_SIZE_CONTENT, 46);
+  lv_obj_set_style_pad_hor(chip, 14, 0);
+  lv_obj_set_style_pad_column(chip, 8, 0);
+  lv_obj_set_style_radius(chip, 23, 0);
+  lv_obj_set_style_border_width(chip, 2, 0);
+  lv_obj_set_style_border_color(chip, lv_color_hex(chosen ? this->accent_ : this->line_color_()), 0);
+  lv_obj_set_style_bg_opa(chip, LV_OPA_COVER, 0);
+  lv_obj_set_style_bg_color(chip, lv_color_hex(chosen ? this->accent_ : card), 0);
+  lv_obj_set_flex_flow(chip, LV_FLEX_FLOW_ROW);
+  lv_obj_set_flex_align(chip, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  if (color != 0) {
+    lv_obj_t *dot = this->dot_(chip, 18, color);
+    if (chosen) {
+      // on a chip of the same color it would vanish
+      lv_obj_set_style_border_width(dot, 2, 0);
+      lv_obj_set_style_border_color(dot, lv_color_hex(0xffffff), 0);
+    }
+  }
+  this->label_(chip, text, this->font_body_->get_lv_font(), chosen ? 0xffffff : ink);
+  this->add_rows_.push_back(std::unique_ptr<Row>(new Row{this, KIND_CHOICE, index, chip}));
+  lv_obj_add_event_cb(chip, on_click, LV_EVENT_CLICKED, this->add_rows_.back().get());
+}
+
+void HubbubDisplay::render_form_() {
+  uint32_t text = this->color_(0x1b1f23, 0xe8eaed);
+  const lv_font_t *large = this->font_large_->get_lv_font();
+  this->add_rows_.clear();
+  lv_obj_clean(this->add_chips_);
+  lv_obj_set_hidden(this->add_grid_, true);
+  lv_obj_set_hidden(this->add_mode_, true);
+  lv_obj_set_hidden(this->add_typing_, this->step_ != STEP_TEXT);
+  lv_obj_set_hidden(this->details_, this->step_ != STEP_DETAILS);
+  lv_obj_set_hidden(this->pin_panel_, this->step_ != STEP_PIN);
+  const char *heading = this->form_ == FORM_NOTE ? "note" : this->form_ == FORM_TASK ? "task" : "event";
+
+  if (this->step_ == STEP_PIN) {
+    this->render_pin_();
+    return;
+  }
+  if (this->step_ == STEP_DETAILS) {
+    lv_obj_t *title = this->label_(this->add_chips_, this->form_title_, large, text);
+    lv_obj_set_flex_grow(title, 1);
+    lv_label_set_long_mode(title, LV_LABEL_LONG_DOT);
+    // the green check mark that puts it in, where it stays in sight
+    lv_obj_t *send = lv_obj_create(this->add_chips_);
+    plain(send);
+    lv_obj_set_clickable(send, true);
+    lv_obj_set_scrollable(send, false);
+    lv_obj_set_size(send, LV_SIZE_CONTENT, 56);
+    lv_obj_set_style_pad_hor(send, 22, 0);
+    lv_obj_set_style_radius(send, 28, 0);
+    lv_obj_set_style_bg_opa(send, LV_OPA_COVER, 0);
+    lv_obj_set_style_bg_color(send, lv_color_hex(GREEN), 0);
+    lv_obj_set_style_opa(send, LV_OPA_70, LV_STATE_PRESSED);
+    lv_obj_center(this->label_(send, std::string(this->kb_ok_) + " " + this->label_text_("add"), large, 0xffffff));
+    this->add_rows_.push_back(std::unique_ptr<Row>(new Row{this, KIND_SEND, 0, send}));
+    lv_obj_add_event_cb(send, on_click, LV_EVENT_CLICKED, this->add_rows_.back().get());
+    this->render_details_();
+    return;
+  }
+  this->label_(this->add_chips_, this->label_text_(heading), large, text);
+  lv_textarea_set_placeholder_text(this->input_, "");
+  if (this->form_ == FORM_NOTE) {
+    // the paper: one of the app's colors
+    for (size_t i = 0; i < this->note_colors_.size(); i++) {
+      bool chosen = i == this->note_color_;
+      lv_obj_t *paper = this->dot_(this->add_chips_, 44, parse_color(this->note_colors_[i].c_str(), NOTE_YELLOW));
+      lv_obj_set_clickable(paper, true);
+      lv_obj_set_style_border_width(paper, chosen ? 4 : 1, 0);
+      lv_obj_set_style_border_color(paper, lv_color_hex(chosen ? this->accent_ : this->line_color_()), 0);
+      this->add_rows_.push_back(
+          std::unique_ptr<Row>(new Row{this, KIND_CHOICE, CHOICE_COLOR * CHOICE_STRIDE + i, paper}));
+      lv_obj_add_event_cb(paper, on_click, LV_EVENT_CLICKED, this->add_rows_.back().get());
+    }
+    if (!this->note_colors_.empty()) {
+      lv_obj_set_style_bg_color(this->input_,
+                                lv_color_hex(parse_color(this->note_colors_[this->note_color_].c_str(), NOTE_YELLOW)), 0);
+      lv_obj_set_style_text_color(this->input_, lv_color_hex(0x2b2b2b), 0);
+    }
+  } else {
+    lv_obj_set_style_bg_color(this->input_, lv_color_hex(this->color_(0xffffff, 0x1c1f23)), 0);
+    lv_obj_set_style_text_color(this->input_, lv_color_hex(text), 0);
+  }
+}
+
+void HubbubDisplay::render_details_() {
+  uint32_t muted = this->color_(0x6b7280, 0x9aa0a6);
+  const lv_font_t *body = this->font_body_->get_lv_font();
+  lv_obj_clean(this->details_);
+  auto section = [&](const char *key) {
+    this->label_(this->details_, this->label_text_(key), body, muted);
+    lv_obj_t *row = lv_obj_create(this->details_);
+    plain(row);
+    lv_obj_set_scrollable(row, false);
+    lv_obj_set_size(row, LV_PCT(100), LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW_WRAP);
+    lv_obj_set_style_pad_row(row, 8, 0);
+    lv_obj_set_style_pad_column(row, 8, 0);
+    lv_obj_set_style_pad_bottom(row, 6, 0);
+    return row;
+  };
+
+  lv_obj_t *days = section("when");
+  if (this->form_ == FORM_TASK)
+    this->choice_chip_(days, this->label_text_("no_date"), this->form_day_ < 0, 0, CHOICE_DAY * CHOICE_STRIDE);
+  for (size_t i = 0; i < this->week_.size(); i++) {
+    if (!this->week_[i].date.empty())
+      this->choice_chip_(days, this->week_[i].label, this->form_day_ == static_cast<int>(i), 0,
+                         CHOICE_DAY * CHOICE_STRIDE + i + 1);
+  }
+  // who before the time: the minutes appear below, and nothing moves out of sight
+  lv_obj_t *who = section("who_for");
+  bool anyone = std::none_of(this->form_members_.begin(), this->form_members_.end(), [](bool b) { return b; });
+  this->choice_chip_(who, this->label_text_("everyone"), anyone, 0, CHOICE_EVERYONE * CHOICE_STRIDE);
+  for (size_t i = 0; i < this->members_.size() && i < CHOICE_STRIDE; i++)
+    this->choice_chip_(who, this->members_[i].name, i < this->form_members_.size() && this->form_members_[i],
+                       this->members_[i].color, CHOICE_MEMBER * CHOICE_STRIDE + i);
+  if (this->form_ == FORM_EVENT) {
+    lv_obj_t *hours = section("time");
+    this->choice_chip_(hours, this->label_text_("all_day"), this->form_hour_ < 0, 0, CHOICE_HOUR * CHOICE_STRIDE);
+    for (int hour = FIRST_HOUR; hour <= LAST_HOUR; hour++) {
+      char name[8];
+      if (this->h12_) {
+        snprintf(name, sizeof(name), "%d%s", (hour + 11) % 12 + 1, hour < 12 ? "am" : "pm");
+      } else {
+        snprintf(name, sizeof(name), "%d", hour);
+      }
+      this->choice_chip_(hours, name, this->form_hour_ == hour, 0,
+                         CHOICE_HOUR * CHOICE_STRIDE + static_cast<size_t>(hour - FIRST_HOUR + 1));
+    }
+    if (this->form_hour_ >= 0) {
+      // the minutes right after the hours, a little apart: on a wide screen they fit in the same row
+      lv_obj_t *minutes = hours;
+      lv_obj_t *gap = lv_obj_create(hours);
+      plain(gap);
+      lv_obj_set_size(gap, 8, 46);
+      for (int quarter = 0; quarter < 4; quarter++) {
+        char name[8];
+        snprintf(name, sizeof(name), ":%02d", quarter * 15);
+        this->choice_chip_(minutes, name, this->form_minute_ == quarter * 15, 0,
+                           CHOICE_MINUTE * CHOICE_STRIDE + static_cast<size_t>(quarter));
+      }
+    }
+  }
+
+}
+
+void HubbubDisplay::render_pin_() {
+  // who is typing: the adults with a PIN
+  for (size_t i = 0; i < this->pin_adults_.size(); i++) {
+    const Member &adult = this->members_[this->pin_adults_[i].member];
+    this->choice_chip_(this->add_chips_, adult.name, i == this->pin_adult_, adult.color,
+                       CHOICE_ADULT * CHOICE_STRIDE + i);
+  }
+  lv_obj_set_hidden(this->pin_keys_, this->pin_adults_.empty());
+  this->show_pin_();
+}
+
+void HubbubDisplay::show_pin_() {
+  std::string head = this->pin_status_;
+  uint32_t color = this->pin_status_.empty() ? this->color_(0x1b1f23, 0xe8eaed) : this->pin_status_color_;
+  if (this->pin_adults_.empty()) {
+    head = this->label_text_("no_pin");
+    color = this->color_(0x6b7280, 0x9aa0a6);
+  } else if (head.empty()) {
+    head = this->label_text_("pin_for");
+  }
+  lv_label_set_text(this->pin_head_, head.c_str());
+  lv_obj_set_style_text_color(this->pin_head_, lv_color_hex(color), 0);
+  // a dot per digit, and empty rings up to the four a PIN has at least
+  lv_obj_clean(this->pin_dots_);
+  size_t typed = this->pin_digits_.size();
+  if (this->pin_adults_.empty() || this->pin_running_ || !this->pin_tag_.empty())
+    return;
+  for (size_t i = 0; i < std::max<size_t>(4, typed); i++) {
+    lv_obj_t *dot = this->dot_(this->pin_dots_, 22, i < typed ? this->accent_ : this->color_(0xffffff, 0x1c1f23));
+    lv_obj_set_style_border_width(dot, 2, 0);
+    lv_obj_set_style_border_color(dot, lv_color_hex(i < typed ? this->accent_ : this->line_color_()), 0);
+  }
+}
+
+void HubbubDisplay::pin_key(const char *text) {
+  if (text == nullptr || this->pin_running_ || !this->pin_tag_.empty() || this->pin_adults_.empty())
+    return;
+  if (text == this->kb_back_) {
+    if (!this->pin_digits_.empty())
+      this->pin_digits_.pop_back();
+  } else if (text == this->kb_ok_) {
+    if (this->pin_digits_.size() >= 4) {
+      this->start_pin_();
+      return;
+    }
+  } else if (text[0] >= '0' && text[0] <= '9' && text[1] == '\0' && this->pin_digits_.size() < 8) {
+    this->pin_digits_ += text[0];
+    this->pin_status_.clear();
+  }
+  this->show_pin_();
+}
+
+void HubbubDisplay::start_pin_() {
+  if (this->pin_adult_ >= this->pin_adults_.size())
+    return;
+  const PinAdult &adult = this->pin_adults_[this->pin_adult_];
+  this->pin_member_ = this->members_[adult.member].id;
+  // The PIN goes into the key at once and is forgotten; what is left is the slow part.
+  this->pin_job_.start(this->pin_digits_, reinterpret_cast<const uint8_t *>(adult.salt.data()), adult.salt.size(),
+                       adult.rounds);
+  std::fill(this->pin_digits_.begin(), this->pin_digits_.end(), '0');
+  this->pin_digits_.clear();
+  this->pin_running_ = true;
+  this->pin_retries_ = 0;
+  this->pin_started_ = millis();
+  this->pin_status_ = this->label_text_("checking");
+  this->pin_status_color_ = this->color_(0x6b7280, 0x9aa0a6);
+  this->show_pin_();
+}
+
+void HubbubDisplay::pin_loop_() {
+  uint32_t now = millis();
+  if (this->pin_running_) {
+    while (!this->pin_job_.step(64)) {
+      if (millis() - now >= PIN_SLICE_MS)
+        return;
+    }
+    this->pin_running_ = false;
+    ESP_LOGD(TAG, "PIN key derived in %u ms", (unsigned) (millis() - this->pin_started_));
+    // The key stays for the session (if Hubbub says yes): it signs what is added.
+    this->end_session_();
+    this->session_key_.set(this->pin_job_.result(), 32);
+    this->pin_job_.clear();
+    char tag[17];
+    snprintf(tag, sizeof(tag), "%08x%08x", (unsigned) random_uint32(), (unsigned) random_uint32());
+    this->pin_tag_ = tag;
+    std::string message = this->pin_nonce_ + "|" + this->pin_member_ + "|" + this->pin_tag_;
+    uint8_t mac[32];
+    this->session_key_.mac(reinterpret_cast<const uint8_t *>(message.data()), message.size(), mac);
+    this->pin_sent_at_ = millis();
+    for (auto *trigger : this->on_unlock_)
+      trigger->trigger(this->pin_member_, crypto::to_hex(mac, 32), this->pin_tag_, this->pin_nonce_);
+    return;
+  }
+  if (!this->pin_tag_.empty() && now - this->pin_sent_at_ > PENDING_MS) {
+    this->pin_tag_.clear();
+    this->end_session_();
+    this->pin_status_ = this->label_text_("no_answer");
+    this->pin_status_color_ = RED;
+    if (this->add_open_ && this->step_ == STEP_PIN)
+      this->show_pin_();
+  }
+  if (!this->unlocked_member_.empty() && now - this->unlocked_at_ >= UNLOCKED_MS)
+    this->end_session_();
+}
+
+void HubbubDisplay::pin_result_(const std::string &result) {
+  if (result == "again" && this->pin_retries_ < 3 && !this->pin_nonce_.empty()) {
+    // another display took the number first: sign the new one (the key is still here)
+    this->pin_retries_++;
+    char tag[17];
+    snprintf(tag, sizeof(tag), "%08x%08x", (unsigned) random_uint32(), (unsigned) random_uint32());
+    this->pin_tag_ = tag;
+    std::string message = this->pin_nonce_ + "|" + this->pin_member_ + "|" + this->pin_tag_;
+    uint8_t mac[32];
+    this->session_key_.mac(reinterpret_cast<const uint8_t *>(message.data()), message.size(), mac);
+    this->pin_sent_at_ = millis();
+    for (auto *trigger : this->on_unlock_)
+      trigger->trigger(this->pin_member_, crypto::to_hex(mac, 32), this->pin_tag_, this->pin_nonce_);
+    return;
+  }
+  this->pin_retries_ = 0;
+  if (result != "ok")
+    this->end_session_();
+  std::string tag;
+  tag.swap(this->pin_tag_);
+  if (result == "ok") {
+    this->pin_status_.clear();
+    this->session_tag_ = tag;
+    this->unlocked_member_ = this->pin_member_;
+    this->unlocked_at_ = millis();
+    this->step_ = this->form_title_.empty() ? STEP_TEXT : STEP_DETAILS;
+    this->dirty_ |= DIRTY_ADD;
+    return;
+  }
+  this->pin_status_ = this->label_text_(result.rfind("wait:", 0) == 0 ? "locked" : "wrong_pin");
+  this->pin_status_color_ = RED;
+  if (this->add_open_ && this->step_ == STEP_PIN)
+    this->show_pin_();
+}
+
+void HubbubDisplay::send_form_() {
+  if (!this->unlocked_()) {
+    // the two minutes are over: the PIN again, then straight back here
+    this->step_ = STEP_PIN;
+    this->pin_status_.clear();
+    this->dirty_ |= DIRTY_ADD;
+    return;
+  }
+  std::string members;
+  for (size_t i = 0; i < this->form_members_.size() && i < this->members_.size(); i++) {
+    if (!this->form_members_[i])
+      continue;
+    if (!members.empty())
+      members += ",";
+    members += this->members_[i].id;
+  }
+  bool has_day = this->form_day_ >= 0 && static_cast<size_t>(this->form_day_) < this->week_.size();
+  std::string day = has_day ? this->week_[this->form_day_].date : "";
+  if (this->form_ == FORM_TASK) {
+    ESP_LOGI(TAG, "Task: %s", this->form_title_.c_str());
+    std::string auth = this->sign_("add_task", {&this->form_title_, &members, &day});
+    for (auto *trigger : this->on_add_task_)
+      trigger->trigger(this->form_title_, members, day, auth);
+  } else {
+    if (day.empty())
+      return;
+    char buffer[6] = "";
+    if (this->form_hour_ >= 0)
+      snprintf(buffer, sizeof(buffer), "%02d:%02d", this->form_hour_, this->form_minute_);
+    std::string at = buffer;
+    ESP_LOGI(TAG, "Event: %s on %s %s", this->form_title_.c_str(), day.c_str(), at.c_str());
+    std::string auth = this->sign_("add_event", {&this->form_title_, &day, &at, &members});
+    for (auto *trigger : this->on_add_event_)
+      trigger->trigger(this->form_title_, day, at, members, auth);
+  }
+  this->unlocked_at_ = millis();
+  // ready for the next one
+  int form = this->form_;
+  this->open_form_(form);
+  this->toast_(this->label_text_("added"));
 }
 
 }  // namespace esphome::hubbub_display

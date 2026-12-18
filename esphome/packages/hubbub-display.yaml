@@ -136,3 +136,46 @@ hubbub_display:
           action: add_item
           list: !lambda return list;
           name: !lambda return name;
+  on_add_note:
+    - homeassistant.event:
+        event: esphome.hubbub
+        data:
+          action: add_note
+          text: !lambda return text;
+          color: !lambda return color;
+  # Tasks and events only after an adult's PIN: the display sends a proof that
+  # the PIN was typed, never the PIN (see docs/security-model.md).
+  on_unlock:
+    - homeassistant.event:
+        event: esphome.hubbub
+        data:
+          action: unlock
+          member: !lambda return member;
+          proof: !lambda return proof;
+          tag: !lambda return tag;
+          nonce: !lambda return nonce;
+  on_lock:
+    - homeassistant.event:
+        event: esphome.hubbub
+        data:
+          action: lock
+          session: !lambda return session;
+  on_add_task:
+    - homeassistant.event:
+        event: esphome.hubbub
+        data:
+          action: add_task
+          title: !lambda return title;
+          members: !lambda return members;
+          due: !lambda return due;
+          auth: !lambda return auth;
+  on_add_event:
+    - homeassistant.event:
+        event: esphome.hubbub
+        data:
+          action: add_event
+          title: !lambda return title;
+          date: !lambda return date;
+          time: !lambda return at;
+          members: !lambda return members;
+          auth: !lambda return auth;

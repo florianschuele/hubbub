@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
+import hashlib
+import hmac
 import json
 from pathlib import Path
 import re
@@ -16,6 +18,7 @@ from custom_components.hubbub.domain import (
     Role,
     display,
     new_ulid,
+    pin,
 )
 
 from .test_household import put
@@ -398,3 +401,81 @@ def test_clock_and_day_labels() -> None:
     assert display.clock(datetime(2026, 1, 1, 12, 0, tzinfo=UTC).time(), "en") == "12:00 PM"
     assert display.clock(datetime(2026, 1, 1, 9, 7, tzinfo=UTC).time(), "de-CH") == "09:07"
     assert display.day_label(at("2026-03-01T00:00").date(), "de") == "Sonntag, 1. März"
+
+
+def test_display_pin_helpers() -> None:
+    stored = pin.hash_pin("2468")
+    salt, iterations = pin.pin_parameters(stored) or ("", 0)
+    assert iterations == 60_000 and stored.split("$")[2] == salt
+    for broken in (None, "", "plain", "md5$1$00$00", "pbkdf2_sha256$x$00$" + "00" * 32):
+        assert pin.pin_parameters(broken) is None
+    # the display derives the stored hash from the typed PIN and signs the number with it
+    key = hashlib.pbkdf2_hmac("sha256", b"2468", bytes.fromhex(salt), iterations)
+    expected = hmac.new(key, b"n0|m1|t2", hashlib.sha256).hexdigest()
+    assert pin.display_proof(stored, "n0", "m1", "t2") == expected
+    assert pin.display_proof(stored, "n1", "m1", "t2") != expected
+    assert pin.display_proof("nonsense", "n0", "m1", "t2") is None
+
+
+def test_add_ops_from_a_display() -> None:
+    hh, ids = family()
+    today = hh.today()
+    note = display.add_note_op(hh, "  Frohe   Weihnachten ", "", "o", "r")
+    assert note["fields"] == {"text": "Frohe Weihnachten", "color": "#fff3b0", "position": 1}
+    for text, color in (("", ""), ("x" * 121, ""), ("ok", "#123456")):
+        with pytest.raises(RequestError):
+            display.add_note_op(hh, text, color, "o", "r")
+
+    task = display.add_task_op(hh, "Feed the cat", ids["mia"], "", "o", "r")
+    assert task["fields"] == {
+        "title": "Feed the cat",
+        "assignees": [ids["mia"]],
+        "assignment": "fixed",
+    }
+    for members, due in (("nobody", ""), (ids["mia"], "2026-13-01"), (ids["mia"], "soon")):
+        with pytest.raises(RequestError):
+            display.add_task_op(hh, "x", members, due, "o", "r")
+    late = (today + timedelta(days=display.MAX_DAYS_AHEAD + 1)).isoformat()
+    with pytest.raises(RequestError, match="invalid:due"):
+        display.add_task_op(hh, "x", "", late, "o", "r")
+
+    event = display.add_event_op(hh, "Dentist", today.isoformat(), "08:05", "", "o", "r")
+    assert event["fields"]["start"] == f"{today.isoformat()}T08:05:00"
+    assert event["fields"]["end"] == f"{today.isoformat()}T09:05:00"
+    for at_time in ("8:05", "24:00", "0805", "08:05:00", "noon"):
+        with pytest.raises(RequestError, match="invalid:time"):
+            display.add_event_op(hh, "x", today.isoformat(), at_time, "", "o", "r")
+    # the household applies them like the app's own
+    ops = [
+        display.add_note_op(hh, "Hi", "", new_ulid(), new_ulid()),
+        display.add_task_op(hh, "Feed the cat", ids["mia"], "", new_ulid(), new_ulid()),
+        display.add_event_op(hh, "Dentist", today.isoformat(), "", "", new_ulid(), new_ulid()),
+    ]
+    assert [r.status for r in hh.apply(ops, ADMIN)] == ["applied"] * 3
+
+
+def test_week_days_carry_their_date() -> None:
+    hh, _ids = family()
+    data = overview(hh, "2026-12-12T07:00")
+    assert [d["d"] for d in data["w"]][:2] == ["2026-12-12", "2026-12-13"]
+    assert data["kb"] == "en" and data["nc"][0] == "#fff3b0"
+    assert data["pin"] == {"n": "", "a": [], "r": {}}
+
+
+def test_display_request_signature() -> None:
+    stored = pin.hash_pin("2468")
+    salt, iterations = pin.pin_parameters(stored) or ("", 0)
+    key = hashlib.pbkdf2_hmac("sha256", b"2468", bytes.fromhex(salt), iterations)
+    # what the firmware signs: tag|number|action, then every field as |length:text
+    message = "t|3|add_task|5:Katze|0:|10:2026-12-18"
+    expected = hmac.new(key, message.encode(), hashlib.sha256).hexdigest()
+    assert pin.display_request(stored, "t", 3, "add_task", ["Katze", "", "2026-12-18"]) == expected
+    # the lengths keep fields apart, and they count bytes
+    moved = pin.display_request(stored, "t", 3, "add_task", ["Katze|0:", "", "2026-12-18"])
+    assert moved != expected
+    umlaut = "t|1|add_task|5:Müll|0:|0:"  # ü is two bytes
+    assert (
+        pin.display_request(stored, "t", 1, "add_task", ["Müll", "", ""])
+        == hmac.new(key, umlaut.encode(), hashlib.sha256).hexdigest()
+    )
+    assert pin.display_request("nonsense", "t", 1, "add_task", []) is None

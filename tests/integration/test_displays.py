@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from datetime import timedelta
+import hashlib
+import hmac
 import json
 from typing import Any
 
@@ -13,7 +16,7 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry, async_
 from custom_components.hubbub.displays import EVENT_TYPE, MAX_TAPS
 from custom_components.hubbub.domain import new_ulid
 
-from .helpers import Admin, put
+from .helpers import Admin, adult_id, put
 
 TODAY = "sensor.hubbub_today"
 
@@ -188,3 +191,263 @@ async def test_today_follows_the_language(hass: HomeAssistant, setup_hubbub, ws)
     assert len(data["w"]) == 7
     assert data["t"][0]["s"] == "Müll"
     assert "Müll" in hass.states.get(TODAY).attributes["display"]
+
+
+def pin_key(adult: dict[str, Any], pin: str) -> bytes:
+    """What the display derives from a typed PIN: the stored hash (domain/pin.py)."""
+    return hashlib.pbkdf2_hmac("sha256", pin.encode(), bytes.fromhex(adult["s"]), adult["i"])
+
+
+def pin_proof(adult: dict[str, Any], pin: str, nonce: str, member_id: str, tag: str) -> str:
+    key = pin_key(adult, pin)
+    return hmac.new(key, f"{nonce}|{member_id}|{tag}".encode(), hashlib.sha256).hexdigest()
+
+
+class Session:
+    """A display after an adult's PIN: signs its requests like the firmware does."""
+
+    def __init__(self, hass: HomeAssistant, device: str, key: bytes, tag: str) -> None:
+        self.hass, self.device, self.key, self.tag, self.counter = hass, device, key, tag, 0
+
+    def auth(self, action: str, fields: list[str], counter: int | None = None) -> str:
+        if counter is None:
+            self.counter += 1
+            counter = self.counter
+        message = f"{self.tag}|{counter}|{action}" + "".join(
+            f"|{len(f.encode())}:{f}" for f in fields
+        )
+        mac = hmac.new(self.key, message.encode(), hashlib.sha256).hexdigest()
+        return f"{self.tag}:{counter}:{mac}"
+
+    async def add_task(self, title: str, members: str = "", due: str = "") -> str:
+        auth = self.auth("add_task", [title, members, due])
+        await tap(
+            self.hass,
+            self.device,
+            action="add_task",
+            title=title,
+            members=members,
+            due=due,
+            auth=auth,
+        )
+        return auth
+
+    async def add_event(self, title: str, date: str, time: str = "", members: str = "") -> None:
+        auth = self.auth("add_event", [title, date, time, members])
+        await tap(
+            self.hass,
+            self.device,
+            action="add_event",
+            title=title,
+            date=date,
+            time=time,
+            members=members,
+            auth=auth,
+        )
+
+    def result(self) -> str | None:
+        found: str | None = shown(self.hass)["pin"]["r"].get(self.tag)
+        return found
+
+
+async def unlock(hass: HomeAssistant, device: str, member_id: str, pin: str, tag: str) -> str:
+    """Type a PIN at a display; returns how it went."""
+    data = shown(hass)
+    index = next(i for i, m in enumerate(data["m"]) if m["id"] == member_id)
+    [adult] = [a for a in data["pin"]["a"] if a["m"] == index]
+    proof = pin_proof(adult, pin, data["pin"]["n"], member_id, tag)
+    nonce = data["pin"]["n"]
+    await tap(hass, device, action="unlock", member=member_id, proof=proof, tag=tag, nonce=nonce)
+    result: str = shown(hass)["pin"]["r"][tag]
+    return result
+
+
+async def open_session(
+    hass: HomeAssistant, device: str, member_id: str, pin: str, tag: str
+) -> Session:
+    assert await unlock(hass, device, member_id, pin, tag) == "ok"
+    data = shown(hass)
+    index = next(i for i, m in enumerate(data["m"]) if m["id"] == member_id)
+    [adult] = [a for a in data["pin"]["a"] if a["m"] == index]
+    return Session(hass, device, pin_key(adult, pin), tag)
+
+
+async def test_display_adds_tasks_and_events_with_an_adults_pin(
+    hass: HomeAssistant, setup_hubbub, ws, freezer
+) -> None:
+    household = setup_hubbub.runtime_data.household
+    anna, mia = adult_id(setup_hubbub), new_ulid()
+    await apply(ws, put("members", mia, name="Mia", kind="child"))
+    await ws.call("hubbub/member/set_pin", member_id=anna, pin="2468")
+    kitchen = make_device(hass, "esphome", "Kitchen display")
+    hall = make_device(hass, "esphome", "Hall display")
+    today = household.today()
+
+    # the display learns how to check a PIN, but not the PIN or its hash
+    state = hass.states.get(TODAY)
+    stored = household.get("members", anna)["pin_hash"]
+    assert stored.split("$")[3] not in state.attributes["display"]
+    data = shown(hass)
+    assert [data["m"][a["m"]]["id"] for a in data["pin"]["a"]] == [anna]
+    assert data["can"] == ["note", "task", "event"]
+
+    # without a PIN: no task, no event
+    await tap(hass, kitchen, action="add_task", title="Feed the cat", members=mia)
+    await tap(hass, kitchen, action="add_event", title="Dentist", date=today.isoformat())
+    assert household.records("tasks") == [] and household.records("events") == []
+    assert setup_hubbub.runtime_data.displays.seen[kitchen].last_error == "invalid:auth"
+
+    # a wrong PIN, and the right one with an old number, are both refused
+    old = shown(hass)["pin"]["n"]
+    assert await unlock(hass, kitchen, anna, "1111", "0000000000000001") == "no"
+    assert shown(hass)["pin"]["n"] != old
+    data = shown(hass)
+    adult = data["pin"]["a"][0]
+    replay = pin_proof(adult, "2468", old, anna, "0000000000000002")
+    await tap(
+        hass, kitchen, action="unlock", member=anna, proof=replay, tag="0000000000000002", nonce=old
+    )
+    assert shown(hass)["pin"]["r"]["0000000000000002"] == "again"  # not counted, not opened
+    current = shown(hass)["pin"]["n"]
+    await tap(
+        hass,
+        kitchen,
+        action="unlock",
+        member=anna,
+        proof=replay,
+        tag="0000000000000002",
+        nonce=current,
+    )
+    assert shown(hass)["pin"]["r"]["0000000000000002"] == "no"
+
+    # nonsense from any ESPHome device: refused, nothing lands in the sensor
+    await tap(
+        hass,
+        hall,
+        action="unlock",
+        member=anna,
+        proof="ä" * 64,
+        tag="0000000000000009",
+        nonce=current,
+    )
+    await tap(hass, hall, action="unlock", member=anna, proof="0" * 64, tag="x" * 64, nonce=current)
+    await tap(hass, hall, action="add_task", title="x", auth="y" * 390 + ":1:" + "0" * 64)
+    await tap(hass, hall, action="add_task", title="x", auth="0000000000000009:1:" + "0" * 64)
+    assert set(shown(hass)["pin"]["r"]) == {"0000000000000001", "0000000000000002"}
+
+    session = await open_session(hass, kitchen, anna, "2468", "0000000000000003")
+    tomorrow = (today + timedelta(days=1)).isoformat()
+    await session.add_task("Feed the cat", mia, tomorrow)
+    [task] = household.records("tasks")
+    assert (task["title"], task["assignees"], task["created_by"]) == ("Feed the cat", [mia], anna)
+    assert task["due"] == tomorrow
+    assert not task["points"] and not task["needs_approval"] and not task["repeat"]
+    assert task["assignment"] == "fixed"
+    assert session.result() == "1:ok"
+    # for nobody in particular: everyone's
+    await session.add_task("Water the plants")
+    plants = next(t for t in household.records("tasks") if t["title"] == "Water the plants")
+    assert (plants["assignees"], plants["assignment"]) == ([], "open")
+    assert any(t["s"] == "Water the plants" for t in shown(hass)["t"])
+    delete = {"id": new_ulid(), "type": "delete", "collection": "tasks", "record_id": plants["id"]}
+    await apply(ws, delete)
+
+    await session.add_event("Dentist", today.isoformat(), "15:30", f"{anna},{mia}")
+    await session.add_event("Holiday", today.isoformat())
+    dentist, holiday = sorted(household.records("events"), key=lambda e: e["summary"])
+    assert dentist["start"] == f"{today.isoformat()}T15:30:00"
+    assert dentist["end"] == f"{today.isoformat()}T16:30:00"
+    assert (dentist["participants"], dentist["created_by"]) == ([anna, mia], anna)
+    assert holiday["start"] == today.isoformat()
+    assert holiday["end"] == (today + timedelta(days=1)).isoformat()
+
+    # Another ESPHome device can name the kitchen display (Home Assistant lets it),
+    # and it sees the requests on the bus, but it cannot send one again ...
+    sent = await session.add_task("Once", mia)
+    await tap(hass, hall, action="add_task", title="Once", members=mia, due="", auth=sent)
+    assert sorted(t["title"] for t in household.records("tasks")) == ["Feed the cat", "Once"]
+    # ... nor change what was signed, nor sign one: that ends the session (as "lock"
+    # would), and the display hears so with its next request
+    following = session.auth("add_task", ["Mine", mia, ""])
+    await tap(
+        hass, kitchen, action="add_task", title="Changed", members=mia, due="", auth=following
+    )
+    await session.add_task("After the forgery", mia)
+    assert session.result() == f"{session.counter}:locked"
+    assert sorted(t["title"] for t in household.records("tasks")) == ["Feed the cat", "Once"]
+    session = await open_session(hass, kitchen, anna, "2468", "000000000000000a")
+    forged = f"000000000000000a:1:{'0' * 64}"
+    await tap(hass, hall, action="add_task", title="Forged", members=mia, due="", auth=forged)
+    await session.add_task("Mine", mia)
+    assert session.result() == "1:locked"
+    assert sorted(t["title"] for t in household.records("tasks")) == ["Feed the cat", "Once"]
+    session = await open_session(hass, kitchen, anna, "2468", "000000000000000b")
+
+    # two minutes after the last use the session is over, and the display is told so
+    freezer.tick(timedelta(seconds=119))
+    await session.add_task("Still open", mia)
+    freezer.tick(timedelta(seconds=121))
+    await session.add_task("Too late", mia)
+    assert session.result() == f"{session.counter}:locked"
+    titles = sorted(t["title"] for t in household.records("tasks"))
+    assert titles == ["Feed the cat", "Once", "Still open"]
+
+    # "lock" closes it at once
+    session = await open_session(hass, kitchen, anna, "2468", "0000000000000004")
+    await tap(hass, kitchen, action="lock", session="0000000000000004")
+    await session.add_task("After lock", mia)
+    assert session.result() == "1:locked"
+    assert len(household.records("tasks")) == 3
+
+    # a new PIN ends every session opened with the old one
+    session = await open_session(hass, kitchen, anna, "2468", "0000000000000005")
+    await ws.call("hubbub/member/set_pin", member_id=anna, pin="1357")
+    await session.add_task("Old PIN", mia)
+    assert len(household.records("tasks")) == 3
+
+    # what a display cannot do even when open
+    session = await open_session(hass, kitchen, anna, "1357", "0000000000000006")
+    await session.add_task("x" * 61, mia)
+    await session.add_task("Nobody", new_ulid())
+    await session.add_task("Far", mia, (today + timedelta(days=61)).isoformat())
+    await session.add_task("Twice", f"{mia},{mia}")
+    await session.add_event("Late", today.isoformat(), "25:00")
+    assert len(household.records("tasks")) == 3 and len(household.records("events")) == 2
+    assert session.result() == f"{session.counter}:error"
+
+
+async def test_wrong_pins_at_a_display_lock_the_adult(
+    hass: HomeAssistant, setup_hubbub, ws
+) -> None:
+    anna = adult_id(setup_hubbub)
+    await ws.call("hubbub/member/set_pin", member_id=anna, pin="2468")
+    kitchen = make_device(hass, "esphome", "Kitchen display")
+    locked = async_capture_events(hass, "hubbub_pin_locked")
+    results = [await unlock(hass, kitchen, anna, "0000", f"{i + 16:016x}") for i in range(5)]
+    assert results == ["no", "no", "no", "no", "wait:60"]
+    assert len(locked) == 1
+    # now even the right PIN waits, here and on the wall tablet
+    assert (await unlock(hass, kitchen, anna, "2468", "0000000000000007")).startswith("wait:")
+    assert setup_hubbub.runtime_data.wall.guard.retry_after(anna) > 0
+    # a child has no PIN to try, and a member without one cannot be opened
+    child = new_ulid()
+    await apply(ws, put("members", child, name="Mia", kind="child"))
+    await tap(hass, kitchen, action="unlock", member=child, proof="0" * 64, tag="0000000000000008")
+    assert "0000000000000008" not in shown(hass)["pin"]["r"]
+
+
+async def test_display_pins_a_note(hass: HomeAssistant, setup_hubbub, ws) -> None:
+    household = setup_hubbub.runtime_data.household
+    kitchen = make_device(hass, "esphome", "Kitchen display")
+    await tap(hass, kitchen, action="add_note", text=" Frohe  Weihnachten! ")
+    await tap(hass, kitchen, action="add_note", text="Pink", color="#ffd6e0")
+    await tap(hass, kitchen, action="add_note", text="Red", color="#ff0000")
+    await tap(hass, kitchen, action="add_note", text="x" * 121)
+    notes = sorted(household.records("notes"), key=lambda n: n["position"])
+    assert [(n["text"], n["color"]) for n in notes] == [
+        ("Frohe Weihnachten!", "#fff3b0"),
+        ("Pink", "#ffd6e0"),
+    ]
+    assert notes[0]["created_by"] is None
+    # newest first on the display
+    assert [n["t"] for n in shown(hass)["n"]] == ["Pink", "Frohe Weihnachten!"]

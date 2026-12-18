@@ -2,8 +2,10 @@
 
 The interface is built at runtime from ``sensor.hubbub_today`` (attribute
 ``display``), so it shows as many members, tasks and items as there are.
-Taps are handed to ``on_complete``, ``on_check`` and ``on_add_item``; the
-package turns them into ``esphome.hubbub`` events for Home Assistant.
+Taps are handed to ``on_complete``, ``on_check``, ``on_add_item``,
+``on_add_note``, ``on_add_task``, ``on_add_event``, ``on_unlock`` and
+``on_lock``; the package turns them into ``esphome.hubbub`` events for Home
+Assistant.
 """
 
 import esphome.codegen as cg
@@ -33,6 +35,11 @@ CONF_RESET_AFTER = "reset_after"
 CONF_ON_COMPLETE = "on_complete"
 CONF_ON_CHECK = "on_check"
 CONF_ON_ADD_ITEM = "on_add_item"
+CONF_ON_ADD_NOTE = "on_add_note"
+CONF_ON_ADD_TASK = "on_add_task"
+CONF_ON_ADD_EVENT = "on_add_event"
+CONF_ON_UNLOCK = "on_unlock"
+CONF_ON_LOCK = "on_lock"
 
 hubbub_ns = cg.esphome_ns.namespace("hubbub_display")
 HubbubDisplay = hubbub_ns.class_("HubbubDisplay", cg.Component)
@@ -40,6 +47,24 @@ CompleteTrigger = hubbub_ns.class_(
     "CompleteTrigger", automation.Trigger.template(cg.std_string, cg.std_string, cg.std_string)
 )
 CheckTrigger = hubbub_ns.class_("CheckTrigger", automation.Trigger.template(cg.std_string))
+AddNoteTrigger = hubbub_ns.class_(
+    "AddNoteTrigger", automation.Trigger.template(cg.std_string, cg.std_string)
+)
+AddTaskTrigger = hubbub_ns.class_(
+    "AddTaskTrigger",
+    automation.Trigger.template(cg.std_string, cg.std_string, cg.std_string, cg.std_string),
+)
+AddEventTrigger = hubbub_ns.class_(
+    "AddEventTrigger",
+    automation.Trigger.template(
+        cg.std_string, cg.std_string, cg.std_string, cg.std_string, cg.std_string
+    ),
+)
+UnlockTrigger = hubbub_ns.class_(
+    "UnlockTrigger",
+    automation.Trigger.template(cg.std_string, cg.std_string, cg.std_string, cg.std_string),
+)
+LockTrigger = hubbub_ns.class_("LockTrigger", automation.Trigger.template(cg.std_string))
 AddItemTrigger = hubbub_ns.class_(
     "AddItemTrigger", automation.Trigger.template(cg.std_string, cg.std_string)
 )
@@ -94,6 +119,21 @@ CONFIG_SCHEMA = cv.All(
             ),
             cv.Optional(CONF_ON_ADD_ITEM): automation.validate_automation(
                 {cv.GenerateID(CONF_TRIGGER_ID): cv.declare_id(AddItemTrigger)}
+            ),
+            cv.Optional(CONF_ON_ADD_NOTE): automation.validate_automation(
+                {cv.GenerateID(CONF_TRIGGER_ID): cv.declare_id(AddNoteTrigger)}
+            ),
+            cv.Optional(CONF_ON_ADD_TASK): automation.validate_automation(
+                {cv.GenerateID(CONF_TRIGGER_ID): cv.declare_id(AddTaskTrigger)}
+            ),
+            cv.Optional(CONF_ON_ADD_EVENT): automation.validate_automation(
+                {cv.GenerateID(CONF_TRIGGER_ID): cv.declare_id(AddEventTrigger)}
+            ),
+            cv.Optional(CONF_ON_UNLOCK): automation.validate_automation(
+                {cv.GenerateID(CONF_TRIGGER_ID): cv.declare_id(UnlockTrigger)}
+            ),
+            cv.Optional(CONF_ON_LOCK): automation.validate_automation(
+                {cv.GenerateID(CONF_TRIGGER_ID): cv.declare_id(LockTrigger)}
             ),
         }
     ).extend(cv.COMPONENT_SCHEMA),
@@ -164,3 +204,17 @@ async def to_code(config):
         await automation.build_automation(
             trigger, [(cg.std_string, "list"), (cg.std_string, "name")], conf
         )
+    text = cg.std_string
+    for key, arguments in (
+        (CONF_ON_ADD_NOTE, [(text, "text"), (text, "color")]),
+        (CONF_ON_ADD_TASK, [(text, "title"), (text, "members"), (text, "due"), (text, "auth")]),
+        (
+            CONF_ON_ADD_EVENT,
+            [(text, "title"), (text, "date"), (text, "at"), (text, "members"), (text, "auth")],
+        ),
+        (CONF_ON_UNLOCK, [(text, "member"), (text, "proof"), (text, "tag"), (text, "nonce")]),
+        (CONF_ON_LOCK, [(text, "session")]),
+    ):
+        for conf in config.get(key, []):
+            trigger = cg.new_Pvariable(conf[CONF_TRIGGER_ID], var)
+            await automation.build_automation(trigger, arguments, conf)

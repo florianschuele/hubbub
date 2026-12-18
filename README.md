@@ -83,7 +83,8 @@ Assistant itself.
   ```
 - **ESP32 touch display** with ESPHome: today with its meals and notes, the
   week ahead, everyone's tasks to check off and the shopping list to tick off and add to
-  (with pictures to tap for children), on a Waveshare 7" or Guition 4" board,
+  (with pictures to tap for children), notes to pin, and tasks and events to add
+  after an adult's PIN, on a Waveshare 7" or Guition 4" board,
   or in a window on your computer. It needs no permission to perform Home Assistant actions
   and cannot approve anything; see [docs/esp32-display.md](docs/esp32-display.md).
 - `sensor.hubbub_today` (today at a glance), `sensor.hubbub_meal_today`,

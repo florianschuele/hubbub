@@ -31,6 +31,8 @@ async def async_setup_entry(
     """Add sensors; member sensors follow the member list."""
     household = entry.runtime_data.household
     today = TodaySensor(entry, household)
+    # a PIN typed at a display: the display reads how it went from this sensor
+    entry.async_on_unload(entry.runtime_data.displays.listen(today.refresh))
     meal = MealSensor(entry, household)
     async_add_entities([PairedDevicesSensor(entry), today, meal])
     entities: dict[str, list[MemberSensor]] = {}
@@ -187,6 +189,7 @@ class TodaySensor(SensorEntity):
 
     def __init__(self, entry: HubbubConfigEntry, household: Household) -> None:
         """Bind to the household."""
+        self._entry = entry
         self._household = household
         self._attr_unique_id = f"{entry.entry_id}_today"
         self._attr_device_info = device_info(entry)
@@ -204,7 +207,12 @@ class TodaySensor(SensorEntity):
             self.async_write_ha_state()
 
     def _compute(self) -> dict[str, Any]:
-        return display_format.overview(self._household, dt_util.now(), self.hass.config.language)
+        return display_format.overview(
+            self._household,
+            dt_util.now(),
+            self.hass.config.language,
+            self._entry.runtime_data.displays.unlock_info(),
+        )
 
     @property
     def native_value(self) -> date | None:

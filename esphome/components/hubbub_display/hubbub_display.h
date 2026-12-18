@@ -1,6 +1,8 @@
 #pragma once
 
+#include <initializer_list>
 #include <map>
+#include <set>
 #include <memory>
 #include <string>
 #include <vector>
@@ -10,6 +12,7 @@
 #include "esphome/components/font/font.h"
 #include "esphome/components/lvgl/lvgl_esphome.h"
 #include "esphome/components/text_sensor/text_sensor.h"
+#include "hubbub_crypto.h"
 #ifdef USE_TIME
 #include "esphome/components/time/real_time_clock.h"
 #endif
@@ -31,7 +34,7 @@ struct Event {
 
 /// One day of the week ahead.
 struct Day {
-  std::string label;
+  std::string label, date;
   std::vector<Event> events;
   int more{0};
   std::vector<std::string> birthdays;
@@ -80,6 +83,13 @@ struct AddList {
   std::string id, name;
 };
 
+/// An adult whose PIN can be typed here: how Hubbub hashed it (not the hash).
+struct PinAdult {
+  int member{-1};
+  std::string salt;  // bytes
+  uint32_t rounds{0};
+};
+
 class HubbubDisplay;
 
 /// What a tapped row stands for; lives until the next render.
@@ -110,6 +120,17 @@ class HubbubDisplay : public Component {
   void add_on_complete(Trigger<std::string, std::string, std::string> *trigger) { this->on_complete_.push_back(trigger); }
   void add_on_check(Trigger<std::string> *trigger) { this->on_check_.push_back(trigger); }
   void add_on_add_item(Trigger<std::string, std::string> *trigger) { this->on_add_item_.push_back(trigger); }
+  void add_on_add_note(Trigger<std::string, std::string> *trigger) { this->on_add_note_.push_back(trigger); }
+  void add_on_add_task(Trigger<std::string, std::string, std::string, std::string> *trigger) {
+    this->on_add_task_.push_back(trigger);
+  }
+  void add_on_add_event(Trigger<std::string, std::string, std::string, std::string, std::string> *trigger) {
+    this->on_add_event_.push_back(trigger);
+  }
+  void add_on_unlock(Trigger<std::string, std::string, std::string, std::string> *trigger) {
+    this->on_unlock_.push_back(trigger);
+  }
+  void add_on_lock(Trigger<std::string> *trigger) { this->on_lock_.push_back(trigger); }
 
   void setup() override;
   void loop() override;
@@ -122,6 +143,8 @@ class HubbubDisplay : public Component {
   void tapped(Row *row);
   /// Called from LVGL when a key of the on-screen keyboard is pressed.
   void key(const char *text);
+  /// Called from LVGL when a key of the PIN pad is pressed.
+  void pin_key(const char *text);
 
   bool has_data() const { return this->has_data_; }
   size_t task_count() const { return this->tasks_.size(); }
@@ -146,8 +169,24 @@ class HubbubDisplay : public Component {
   void open_add_(bool open);
   void set_keyboard_(int mode);
   void submit_();
-  void toast_(const std::string &text);
+  void toast_(const std::string &text, uint32_t color = 0x44af69);
   bool can_add_() const { return !this->add_lists_.empty() && !this->on_add_item_.empty(); }
+  // notes, tasks and events: the same sheet, with a PIN first for tasks and events
+  bool can_(const char *what) const;
+  void open_form_(int form);
+  void close_sheet_();
+  void render_form_();
+  void render_details_();
+  void render_pin_();
+  void show_pin_();
+  void start_pin_();
+  void choice_chip_(lv_obj_t *parent, const std::string &text, bool chosen, uint32_t color, size_t index);
+  void send_form_();
+  void pin_loop_();
+  void pin_result_(const std::string &result);
+  bool unlocked_() const;
+  lv_obj_t *plus_(lv_obj_t *parent, int kind, std::vector<std::unique_ptr<Row>> &rows);
+  void room_for_plus_(lv_obj_t *parent);
   bool on_list_(const Quick &quick) const;
   uint32_t icon_color_(const std::string &icon) const;
   uint32_t picture_color_(uint32_t color) const;
@@ -177,6 +216,11 @@ class HubbubDisplay : public Component {
   std::vector<Trigger<std::string, std::string, std::string> *> on_complete_;
   std::vector<Trigger<std::string> *> on_check_;
   std::vector<Trigger<std::string, std::string> *> on_add_item_;
+  std::vector<Trigger<std::string, std::string> *> on_add_note_;
+  std::vector<Trigger<std::string, std::string, std::string, std::string> *> on_add_task_;
+  std::vector<Trigger<std::string, std::string, std::string, std::string, std::string> *> on_add_event_;
+  std::vector<Trigger<std::string, std::string, std::string, std::string> *> on_unlock_;
+  std::vector<Trigger<std::string> *> on_lock_;
 
   // data
   bool has_data_{false};
@@ -198,6 +242,10 @@ class HubbubDisplay : public Component {
   std::vector<AddList> add_lists_;
   std::vector<Quick> quick_;
   std::string keyboard_{"en"};
+  std::vector<std::string> can_add_what_;  // "note", "task", "event"
+  std::vector<std::string> note_colors_;
+  std::string pin_nonce_;
+  std::vector<PinAdult> pin_adults_;
 
   // state on the display
   int selected_{-1};
@@ -231,6 +279,35 @@ class HubbubDisplay : public Component {
   lv_obj_t *add_grid_{nullptr}, *add_typing_{nullptr}, *input_{nullptr}, *keys_{nullptr};
   std::vector<std::unique_ptr<Row>> sheet_rows_;  // its fixed buttons
   std::vector<std::unique_ptr<Row>> add_rows_;    // lists and pictures, rebuilt with the data
+
+  // what the sheet is for (FORM_*), and how far along (STEP_*)
+  int form_{0}, step_{0};
+  std::string form_title_;
+  std::vector<bool> form_members_;
+  int form_day_{-1};  // index into week_, -1: no date
+  int form_hour_{-1};  // -1: all day
+  int form_minute_{0};
+  size_t note_color_{0};
+  lv_obj_t *details_{nullptr}, *pin_panel_{nullptr}, *pin_head_{nullptr}, *pin_dots_{nullptr}, *pin_keys_{nullptr};
+  lv_obj_t *tasks_plus_{nullptr};
+  std::vector<const char *> pin_map_;
+  // an adult's PIN: typed digits, the check running in slices, the answer awaited
+  size_t pin_adult_{0};
+  std::string pin_digits_, pin_status_;
+  uint32_t pin_status_color_{0};
+  bool pin_running_{false};
+  crypto::Pbkdf2 pin_job_;
+  std::string pin_member_, pin_tag_;
+  uint32_t pin_started_{0}, pin_sent_at_{0};
+  uint8_t pin_retries_{0};
+  std::string unlocked_member_;
+  uint32_t unlocked_at_{0};
+  // after the PIN: the key derived from it signs each request (see pin.display_request)
+  crypto::HmacKey session_key_;
+  std::string session_tag_;
+  uint32_t counter_{0}, answered_{0};
+  std::string sign_(const char *action, std::initializer_list<const std::string *> fields);
+  void end_session_();
 };
 
 class CompleteTrigger : public Trigger<std::string, std::string, std::string> {
@@ -246,6 +323,31 @@ class CheckTrigger : public Trigger<std::string> {
 class AddItemTrigger : public Trigger<std::string, std::string> {
  public:
   explicit AddItemTrigger(HubbubDisplay *parent) { parent->add_on_add_item(this); }
+};
+
+class AddNoteTrigger : public Trigger<std::string, std::string> {
+ public:
+  explicit AddNoteTrigger(HubbubDisplay *parent) { parent->add_on_add_note(this); }
+};
+
+class AddTaskTrigger : public Trigger<std::string, std::string, std::string, std::string> {
+ public:
+  explicit AddTaskTrigger(HubbubDisplay *parent) { parent->add_on_add_task(this); }
+};
+
+class AddEventTrigger : public Trigger<std::string, std::string, std::string, std::string, std::string> {
+ public:
+  explicit AddEventTrigger(HubbubDisplay *parent) { parent->add_on_add_event(this); }
+};
+
+class UnlockTrigger : public Trigger<std::string, std::string, std::string, std::string> {
+ public:
+  explicit UnlockTrigger(HubbubDisplay *parent) { parent->add_on_unlock(this); }
+};
+
+class LockTrigger : public Trigger<std::string> {
+ public:
+  explicit LockTrigger(HubbubDisplay *parent) { parent->add_on_lock(this); }
 };
 
 }  // namespace esphome::hubbub_display

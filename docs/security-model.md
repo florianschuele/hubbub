@@ -184,10 +184,40 @@ Assistant, so a bug in it is a bug in Home Assistant.
   modified firmware can claim to be another display; that gains it nothing,
   because all displays have the same rights.
 - A display acts as `Role.SCREEN`: it may check off a task for a member the
-  task is open for, tick off shopping items and put new items on a shopping
-  list. It never counts as an adult (it has no PIN entry), so a child's chore
-  that needs approval stays pending, and it cannot write tasks, events,
-  members or rewards. At most 30 taps a minute per device are applied.
+  task is open for, tick off shopping items, put new items on a shopping
+  list and pin a note. It never counts as an adult, so a child's chore that
+  needs approval stays pending, and it cannot change members or rewards. At
+  most 30 taps a minute per device are applied.
+- Pinning a note is open to whoever stands at the display, like adding to a
+  shopping list: a text of at most 120 characters in one of the app's colors,
+  without an author. A display cannot change or remove notes.
+- Adding a task or an event needs an adult's PIN, typed at the display. The
+  PIN must not travel: integrations can listen to the event bus, and the
+  recorder writes events to its database. So the sensor carries, per adult
+  with a PIN, the salt and rounds of the stored PBKDF2 hash (not the hash)
+  and a random number that changes with every try. The display derives the
+  stored hash from the typed PIN and sends an HMAC over that number, the
+  adult's ID and a tag it chose. Hubbub checks it with the stored hash, counts
+  it with the wall tablet's `PinGuard` (counted before the check), and opens
+  a session under that tag for two minutes after its last use.
+- Each task or event after that carries `auth`: the tag, a counter that must
+  rise, and an HMAC with the same key over the tag, the counter, the action
+  and every field with its length. Home Assistant lets an ESPHome device put
+  any device ID into its events, so the device ID proves nothing; the
+  signature does. A request that was sent before, that was changed, or that
+  does not come with the key is refused; a bad signature also ends the
+  session, as does `lock` (anyone who sees a tag can make that display ask
+  for the PIN again, nothing more). A new PIN ends every session.
+- What an adult can add this way is narrow: a title of at most 60
+  characters, members of the household, a day from yesterday to 60 days
+  ahead, and for an event an hour; no points, approval or repeat. It is
+  applied as that adult. Changing or deleting stays in the app.
+- The limit, stated plainly: anyone who can read the event bus or the
+  recorder's database sees an `unlock` and could try all PINs against it
+  offline, as they could against the stored hash in `.storage`. A four-digit
+  PIN does not withstand that. What protects it is that only Home Assistant
+  admins and integrations get that far; the PIN keeps out the children at
+  the display, not an admin.
 - Adding to a shopping list is open to whoever stands at the display, without
   a PIN and without saying who they are: that is the point (a child adds
   bananas). What it can do is narrow: a name of at most 60 characters on an

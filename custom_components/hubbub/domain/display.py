@@ -26,13 +26,21 @@ import json
 import re
 from typing import Any
 
-from . import agenda, meals
+from . import agenda, meals, pin
 from .household import Household, RequestError
 from .notifications import external_today
 from .rules import responsible
 
 FORMAT = 1
 MAX_EVENTS = 8
+MAX_TITLE = 60  # of a task or event typed on a display
+MAX_NOTE_TEXT = 120  # of a note typed on a display
+# the app's note colors (frontend/src/views/pinboard.ts); the first is the default
+NOTE_COLORS = ("#fff3b0", "#ffd6e0", "#cdeac0", "#c9e4ff", "#e5d4ff")
+# What a display may offer to add besides shopping items. "task" and "event" need an
+# adult's PIN first (see ``pin.display_proof``).
+CAN_ADD = ("note", "task", "event")
+MAX_DAYS_AHEAD = 60  # how far ahead a display may put a task or an event
 WEEK_DAYS = 7  # today and the six days after it
 MAX_DAY_EVENTS = 5  # per day of the week (today's own list shows more)
 MAX_TASKS = 40
@@ -63,6 +71,25 @@ LABELS: dict[str, dict[str, str]] = {
         "lunch": "Lunch",
         "dinner": "Dinner",
         "snack": "Snack",
+        "note": "New note",
+        "task": "New task",
+        "event": "New event",
+        "pinned": "Pinned!",
+        "added": "Added!",
+        "who_for": "Who is it for?",
+        "everyone": "Everyone",
+        "when": "When?",
+        "no_date": "No date",
+        "time": "What time?",
+        "pin": "PIN",
+        "pin_for": "An adult's PIN",
+        "checking": "Checking ...",
+        "wrong_pin": "Wrong PIN",
+        "locked": "Too many tries. Try again later.",
+        "no_answer": "No answer from Home Assistant",
+        "pin_again": "Please type the PIN again",
+        "not_added": "Not added",
+        "no_pin": "An adult needs a PIN for this. Set one in Hubbub under Members.",
         "week": "Week",
         "tomorrow": "Tomorrow",
         "free": "Nothing planned",
@@ -90,6 +117,25 @@ LABELS: dict[str, dict[str, str]] = {
         "lunch": "Mittag",
         "dinner": "Abend",
         "snack": "Snack",
+        "note": "Neue Notiz",
+        "task": "Neue Aufgabe",
+        "event": "Neuer Termin",
+        "pinned": "Angepinnt!",
+        "added": "Eingetragen!",
+        "who_for": "Für wen?",
+        "everyone": "Alle",
+        "when": "Wann?",
+        "no_date": "Ohne Datum",
+        "time": "Um wie viel Uhr?",
+        "pin": "PIN",
+        "pin_for": "PIN eines Erwachsenen",
+        "checking": "Prüfe ...",
+        "wrong_pin": "Falsche PIN",
+        "locked": "Zu viele Versuche. Später noch einmal.",
+        "no_answer": "Keine Antwort von Home Assistant",
+        "pin_again": "Bitte die PIN noch einmal",
+        "not_added": "Nicht eingetragen",
+        "no_pin": "Dafür braucht ein Erwachsener eine PIN. In Hubbub unter Mitglieder festlegen.",
         "week": "Woche",
         "tomorrow": "Morgen",
         "free": "Nichts geplant",
@@ -196,6 +242,7 @@ TASK_PICTURES: tuple[tuple[str, str, str], ...] = (
 )
 
 _WORD = re.compile(r"\w+")
+_CLOCK = re.compile(r"([01][0-9]|2[0-3]):[0-5][0-9]")
 
 _ICONS = {name.casefold(): emoji for emoji, en, de, _color in QUICK_ITEMS for name in (en, de)}
 _WEEKDAYS = {
@@ -354,8 +401,17 @@ def icon(name: str) -> str:
     return _ICONS.get(name.strip().casefold(), "")
 
 
-def overview(household: Household, now: datetime, language: str = "en") -> dict[str, Any]:
-    """Today for a display: events, meals, notes, members with points, tasks, shopping."""
+def overview(
+    household: Household,
+    now: datetime,
+    language: str = "en",
+    unlock: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Today for a display: events, meals, notes, members with points, tasks, shopping.
+
+    ``unlock`` is what ``Displays`` has for PIN entry at a display: the number
+    for the next try (``nonce``) and how the last tries went (``results``).
+    """
     lang = _lang(language)
     tz = household.tz
     day = now.astimezone(tz).date()
@@ -429,6 +485,7 @@ def overview(household: Household, now: datetime, language: str = "en") -> dict[
         week.append(
             {
                 "l": short_day_label(that, day, language),
+                "d": that.isoformat(),
                 "e": [{"t": e["t"], "s": e["s"], "c": e["c"]} for e in on_day[:MAX_DAY_EVENTS]],
                 "more": max(0, len(on_day) - MAX_DAY_EVENTS),
                 "b": [
@@ -470,6 +527,21 @@ def overview(household: Household, now: datetime, language: str = "en") -> dict[
         "t": tasks[:MAX_TASKS],
         "sl": lists,
         "w": week,
+    }
+    # What else a display may offer to add, and what it needs for an adult's PIN: the
+    # number for the next try, per adult with a PIN the salt and rounds of the stored
+    # hash (not the hash), and how the last tries went.
+    data["kb"] = lang
+    data["can"] = list(CAN_ADD)
+    data["nc"] = list(NOTE_COLORS)
+    adults = []
+    for i, member in enumerate(members):
+        if member["kind"] == "adult" and (found := pin.pin_parameters(member.get("pin_hash"))):
+            adults.append({"m": i, "s": found[0], "i": found[1]})
+    data["pin"] = {
+        "n": (unlock or {}).get("nonce", ""),
+        "a": adults,
+        "r": dict((unlock or {}).get("results", {})),
     }
     if shopping_lists:
         # Where a display may add items (every list, also the empty ones) and what
@@ -545,4 +617,111 @@ def add_item_op(
         "collection": "shopping_items",
         "record_id": record_id,
         "fields": {"list_id": list_id, "name": name, "checked": False, "position": position},
+    }
+
+
+def _title(text: str, limit: int, field: str) -> str:
+    """What was typed on a display, tidied: one line, no stray spaces."""
+    text = " ".join(text.split())
+    if not text or len(text) > limit:
+        raise RequestError(f"invalid:{field}")
+    return text
+
+
+def _members(household: Household, text: str) -> list[str]:
+    """Member IDs from "id,id": every one must exist, none twice."""
+    ids = [part for part in text.split(",") if part]
+    if len(ids) > 20 or len(set(ids)) != len(ids):
+        raise RequestError("invalid:members")
+    if any(household.get("members", member_id) is None for member_id in ids):
+        raise RequestError("invalid:members")
+    return ids
+
+
+def _day(household: Household, text: str, field: str) -> date:
+    """A day a display may plan for: today up to ``MAX_DAYS_AHEAD`` days from now."""
+    try:
+        day = date.fromisoformat(text)
+    except ValueError:
+        raise RequestError(f"invalid:{field}") from None
+    today = household.today()
+    # yesterday too: the display may still show the day that just ended
+    if not today - timedelta(days=1) <= day <= today + timedelta(days=MAX_DAYS_AHEAD):
+        raise RequestError(f"invalid:{field}")
+    return day
+
+
+def add_note_op(
+    household: Household, text: str, color: str, op_id: str, record_id: str
+) -> dict[str, Any]:
+    """A display pinning a note: a line of text in one of the app's colors."""
+    text = _title(text, MAX_NOTE_TEXT, "text")
+    if color and color not in NOTE_COLORS:
+        raise RequestError("invalid:color")
+    position = max((n["position"] or 0 for n in household.records("notes")), default=0) + 1
+    return {
+        "id": op_id,
+        "type": "put",
+        "collection": "notes",
+        "record_id": record_id,
+        "fields": {"text": text, "color": color or NOTE_COLORS[0], "position": position},
+    }
+
+
+def add_task_op(
+    household: Household, title: str, members: str, due: str, op_id: str, record_id: str
+) -> dict[str, Any]:
+    """A task typed on a display by an adult: a title, for whom, and perhaps a day.
+
+    Nothing else: no points, no approval, no repeat. Those are set in the app.
+    For nobody in particular it is open to everyone.
+    """
+    assignees = _members(household, members)
+    fields: dict[str, Any] = {
+        "title": _title(title, MAX_TITLE, "title"),
+        "assignees": assignees,
+        "assignment": "fixed" if assignees else "open",
+    }
+    if due:
+        fields["due"] = _day(household, due, "due").isoformat()
+    return {
+        "id": op_id,
+        "type": "put",
+        "collection": "tasks",
+        "record_id": record_id,
+        "fields": fields,
+    }
+
+
+def add_event_op(
+    household: Household,
+    title: str,
+    day: str,
+    at: str,
+    members: str,
+    op_id: str,
+    record_id: str,
+) -> dict[str, Any]:
+    """An event typed on a display by an adult: all day, or an hour from ``at``."""
+    on = _day(household, day, "date")
+    fields: dict[str, Any] = {
+        "summary": _title(title, MAX_TITLE, "title"),
+        "participants": _members(household, members),
+    }
+    if at:
+        # "HH:MM" only: Python would also take "24:00" (as midnight) and "0805"
+        if not _CLOCK.fullmatch(at):
+            raise RequestError("invalid:time")
+        begins = datetime.combine(on, time.fromisoformat(at))
+        fields["start"] = begins.isoformat(timespec="seconds")
+        fields["end"] = (begins + timedelta(hours=1)).isoformat(timespec="seconds")
+    else:
+        fields["start"] = on.isoformat()
+        fields["end"] = (on + timedelta(days=1)).isoformat()
+    return {
+        "id": op_id,
+        "type": "put",
+        "collection": "events",
+        "record_id": record_id,
+        "fields": fields,
     }

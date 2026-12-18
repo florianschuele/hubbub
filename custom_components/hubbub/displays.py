@@ -9,16 +9,26 @@ display needs no extra permission.
 
 Only devices that belong to the ESPHome integration are listened to (an HA
 admin adopted them), and they act as ``Role.SCREEN``: they can check off a
-task for the member it is open for, tick off shopping items and put new items
-on a shopping list, nothing else. A child's chore that needs approval stays
-pending until a parent approves it.
+task for the member it is open for, tick off shopping items, put new items
+on a shopping list and pin a note, nothing else. A child's chore that needs
+approval stays pending until a parent approves it.
+
+A task or a calendar event can be added at a display once an adult has typed
+their PIN there. The display proves that with ``pin.display_proof`` (the PIN
+itself never leaves it) and then signs each task or event with the same key
+(``pin.display_request``), for two minutes after its last use, like the
+wall tablet. It still cannot change or remove anything.
 """
 
 from __future__ import annotations
 
 from collections import deque
+from collections.abc import Callable
 from dataclasses import dataclass, field
+import hmac
 import logging
+import re
+import secrets
 import time
 from typing import Any
 
@@ -27,6 +37,8 @@ from homeassistant.helpers import device_registry as dr
 
 from .domain import Household, Principal, RequestError, Role, new_ulid
 from .domain import display as display_format
+from .domain.pin import PinGuard, display_proof, display_request
+from .events import EVENT_PIN_LOCKED
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -36,6 +48,26 @@ ESPHOME_DOMAIN = "esphome"
 MAX_TAPS = 30
 PER_SECONDS = 60.0
 MAX_ID = 64
+# An adult's PIN opens one display for this long after its last use (as on the wall).
+SESSION_IDLE_SECONDS = 120.0
+# How a try went is shown to the displays for this long, and not more than this many.
+RESULT_SECONDS = 60.0
+MAX_RESULTS = 16
+MAX_TEXT = 600  # of any text a display sends (20 member IDs); the operations have their own limits
+MAX_SESSIONS = 8  # displays open with a PIN at the same time
+# What a display chooses for a try (and then its session), and what it signs with.
+_TAG = re.compile(r"[0-9a-f]{16}")
+_MAC = re.compile(r"[0-9a-f]{64}")
+_AUTH = re.compile(r"([0-9a-f]{16}):([1-9][0-9]{0,8}):([0-9a-f]{64})")
+
+
+@dataclass
+class PinSession:
+    """An adult's PIN typed at a display: who, until when, the last request's number."""
+
+    member_id: str
+    expires: float
+    counter: int = 0
 
 
 @dataclass
@@ -53,13 +85,156 @@ class DisplayInfo:
 class Displays:
     """Listens to displays and applies what they ask for."""
 
-    def __init__(self, hass: HomeAssistant, household: Household, clock: Any = time.time) -> None:
-        """Bind to the household; call ``async_start`` to listen."""
+    def __init__(
+        self,
+        hass: HomeAssistant,
+        household: Household,
+        guard: PinGuard | None = None,
+        clock: Callable[[], float] | None = None,
+    ) -> None:
+        """Bind to the household; call ``async_start`` to listen.
+
+        ``guard`` counts wrong PINs; pass the wall tablet's, so that guessing
+        at a display and at the wall count together.
+        """
         self._hass = hass
         self._household = household
-        self._clock = clock
+        # looked up at each call, not bound once, so tests can move the time
+        self._clock = clock or (lambda: time.monotonic())
+        self._guard = guard or PinGuard()
         self.seen: dict[str, DisplayInfo] = {}
         self._warned: set[str] = set()
+        # PIN entry: the number the next proof must contain, how the last tries and
+        # requests went, and the open sessions; all by the tag the display chose.
+        self._nonce = secrets.token_hex(16)
+        self._results: dict[str, tuple[str, float]] = {}
+        self._sessions: dict[str, PinSession] = {}
+        # sessions that ended lately: their displays are told when they still send
+        self._ended: dict[str, float] = {}
+        self._listeners: list[Callable[[], None]] = []
+
+    def listen(self, listener: Callable[[], None]) -> Callable[[], None]:
+        """Call ``listener`` when ``unlock_info`` changes; returns how to stop."""
+        self._listeners.append(listener)
+        return lambda: self._listeners.remove(listener)
+
+    def unlock_info(self) -> dict[str, Any]:
+        """What the displays need for PIN entry (see ``display.overview``)."""
+        now = self._clock()
+        self._results = {
+            tag: (result, at)
+            for tag, (result, at) in self._results.items()
+            if at > now - RESULT_SECONDS
+        }
+        return {
+            "nonce": self._nonce,
+            "results": {tag: result for tag, (result, _at) in self._results.items()},
+        }
+
+    def _unlock(self, info: DisplayInfo, data: Any) -> None:
+        """An adult typed their PIN at a display."""
+        member_id, proof, tag = _text(data, "member"), _text(data, "proof"), _text(data, "tag")
+        if not _TAG.fullmatch(tag):
+            raise RequestError("invalid:tag")
+        if not _MAC.fullmatch(proof):
+            raise RequestError("invalid:proof")
+        member = self._household.get("members", member_id)
+        pin_hash = member.get("pin_hash") if member else None
+        if member is None or member["kind"] != "adult" or not pin_hash:
+            raise RequestError("invalid:member")
+        if _text(data, "nonce", required=False) != self._nonce:
+            # Another display took this number a moment ago: not a wrong PIN, and not
+            # a try either. The display signs the new number and sends again.
+            self._report(tag, "again")
+            return
+        nonce, self._nonce = self._nonce, secrets.token_hex(16)  # one try per number
+        if (retry := self._guard.retry_after(member_id)) > 0:
+            result = f"wait:{int(retry) + 1}"
+        else:
+            # Counted before the check, as on the wall: guesses sent at once all count.
+            locked_for = self._guard.failed(member_id)
+            expected = display_proof(pin_hash, nonce, member_id, tag)
+            if expected is not None and hmac.compare_digest(expected, proof):
+                self._guard.succeeded(member_id)
+                self._open(tag, member_id)
+                result = "ok"
+            else:
+                result = f"wait:{int(locked_for)}" if locked_for else "no"
+                if locked_for:
+                    # someone is guessing: let automations tell a parent
+                    self._hass.bus.async_fire(
+                        EVENT_PIN_LOCKED,
+                        {
+                            "member_id": member_id,
+                            "name": member["name"],
+                            "seconds": int(locked_for),
+                        },
+                    )
+        self._report(tag, result)
+        info.last_error = None if result == "ok" else result
+
+    def _report(self, tag: str, result: str) -> None:
+        """Tell the displays how a try or a request went (through the sensor)."""
+        if tag not in self._results and len(self._results) >= MAX_RESULTS:
+            del self._results[min(self._results, key=lambda t: self._results[t][1])]
+        self._results[tag] = (result, self._clock())
+        for listener in list(self._listeners):
+            listener()
+
+    def _open(self, tag: str, member_id: str) -> None:
+        now = self._clock()
+        for old in [t for t, s in self._sessions.items() if s.expires <= now]:
+            self._end(old)
+        if tag not in self._sessions and len(self._sessions) >= MAX_SESSIONS:
+            self._end(min(self._sessions, key=lambda t: self._sessions[t].expires))
+        self._sessions[tag] = PinSession(member_id, now + SESSION_IDLE_SECONDS)
+
+    def _end(self, tag: str) -> None:
+        if self._sessions.pop(tag, None) is None:
+            return
+        if len(self._ended) >= MAX_SESSIONS:
+            del self._ended[min(self._ended, key=self._ended.__getitem__)]
+        self._ended[tag] = self._clock()
+
+    def _adult(self, data: Any, action: str, fields: list[str]) -> tuple[Principal, str, int]:
+        """The adult whose PIN signed this request; extends their two minutes.
+
+        Returns the principal, the session's tag and the request's number.
+        """
+        found = _AUTH.fullmatch(_long(data, "auth"))
+        if found is None:
+            raise RequestError("invalid:auth")
+        tag, counter, mac = found[1], int(found[2]), found[3]
+        session = self._sessions.get(tag)
+        now = self._clock()
+        if session is not None and session.expires <= now:
+            self._end(tag)
+            session = None
+        if session is None:
+            # Only a display whose session just ended hears about it; a made-up tag
+            # gets nothing into the sensor.
+            if tag in self._ended:
+                raise _Refused(tag, counter, "locked")
+            raise RequestError("invalid:auth")
+        member = self._household.get("members", session.member_id)
+        pin_hash = member.get("pin_hash") if member else None
+        expected = (
+            display_request(pin_hash, tag, counter, action, fields)
+            if member is not None and member["kind"] == "adult" and pin_hash
+            else None
+        )
+        if expected is None or not hmac.compare_digest(expected, mac):
+            # The PIN changed since (or someone who knows the tag is guessing, which
+            # gets them no more than "lock" does): the PIN has to be typed again.
+            self._end(tag)
+            raise _Refused(tag, counter, "locked")
+        if counter <= session.counter:
+            raise RequestError("invalid:auth")  # sent before
+        session.counter = counter
+        session.expires = now + SESSION_IDLE_SECONDS
+        # As that adult, like their own phone: Hubbub builds the operation itself, so
+        # all the display decides is a title, a day and for whom.
+        return Principal(Role.MEMBER, session.member_id), tag, counter
 
     @callback
     def async_start(self) -> Any:
@@ -110,6 +285,7 @@ class Displays:
             version = data.get("version")
             info.version = version[:MAX_ID] if isinstance(version, str) else None
             return
+        session, counter = "", 0
         try:
             match action:
                 case "complete":
@@ -128,13 +304,61 @@ class Displays:
                         self._household, _text(data, "list"), name, new_ulid(), new_ulid()
                     )
                     principal = Principal(Role.SCREEN)
+                case "add_note":
+                    op = display_format.add_note_op(
+                        self._household,
+                        _long(data, "text"),
+                        _text(data, "color", required=False),
+                        new_ulid(),
+                        new_ulid(),
+                    )
+                    principal = Principal(Role.SCREEN)
+                case "unlock":
+                    self._unlock(info, data)
+                    return
+                case "lock":
+                    # Anyone may close a session early; that only costs a PIN.
+                    self._end(_text(data, "session"))
+                    return
+                case "add_task":
+                    fields = [
+                        _long(data, "title"),
+                        _long(data, "members", required=False),
+                        _text(data, "due", required=False),
+                    ]
+                    principal, session, counter = self._adult(data, action, fields)
+                    title, members, due = fields
+                    op = display_format.add_task_op(
+                        self._household, title, members, due, new_ulid(), new_ulid()
+                    )
+                case "add_event":
+                    fields = [
+                        _long(data, "title"),
+                        _text(data, "date"),
+                        _text(data, "time", required=False),
+                        _long(data, "members", required=False),
+                    ]
+                    principal, session, counter = self._adult(data, action, fields)
+                    title, day, at, members = fields
+                    op = display_format.add_event_op(
+                        self._household, title, day, at, members, new_ulid(), new_ulid()
+                    )
                 case _:
                     raise RequestError("unknown_action")
             [result] = self._household.apply([op], principal)
+        except _Refused as err:
+            # the display thinks it is open: tell it to ask for the PIN again
+            info.last_error = err.reason
+            self._report(err.tag, f"{err.counter}:{err.reason}")
+            return
         except RequestError as err:
             info.last_error = str(err)
             _LOGGER.debug("Display %s sent an invalid request: %s", info.name, err)
+            if session:
+                self._report(session, f"{counter}:error")  # signed, but not something Hubbub takes
             return
+        if session:
+            self._report(session, f"{counter}:{'ok' if result.status == 'applied' else 'error'}")
         info.last_error = result.error
         if result.status == "rejected":
             # already_done is the usual case: someone else was quicker.
@@ -146,5 +370,23 @@ def _text(data: Any, key: str, *, required: bool = True) -> str:
     if value in (None, "") and not required:
         return ""
     if not isinstance(value, str) or not 0 < len(value) <= MAX_ID:
+        raise RequestError(f"invalid:{key}")
+    return value
+
+
+class _Refused(RequestError):
+    """A signed request for a session that is over: the display is told."""
+
+    def __init__(self, tag: str, counter: int, reason: str) -> None:
+        super().__init__(reason)
+        self.tag, self.counter, self.reason = tag, counter, reason
+
+
+def _long(data: Any, key: str, *, required: bool = True) -> str:
+    """A text typed on the display, or a list of IDs (longer than one ID)."""
+    value = data.get(key)
+    if value in (None, "") and not required:
+        return ""
+    if not isinstance(value, str) or not 0 < len(value) <= MAX_TEXT:
         raise RequestError(f"invalid:{key}")
     return value

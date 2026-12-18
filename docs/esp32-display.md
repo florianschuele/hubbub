@@ -8,7 +8,7 @@ included; planning happens in the app.
 
 | Today | Week | Tasks | Shopping |
 |---|---|---|---|
-| Today's events, birthdays, meals and pinned notes, and every member with points and open tasks | Today and the six days after it, each with its events and birthdays | "Who are you?", then that member's tasks; tap to check one off | Everything left to buy, list by list; tap to tick it off, **+** to add |
+| Today's events, birthdays, meals and pinned notes, and every member with points and open tasks; **+** to pin a note | Today and the six days after it, each with its events and birthdays; **+** to add an event | "Who are you?", then that member's tasks; tap to check one off; **+** to add a task | Everything left to buy, list by list; tap to tick it off, **+** to add |
 
 - Texts, dates and times follow Home Assistant's language (English and German).
 - Every tab has a symbol next to its name, so children find their way without
@@ -28,9 +28,22 @@ included; planning happens in the app.
   them is for everything else. Something that is already on the list is
   marked and not added twice; something that was bought comes back. With
   several lists, the list is chosen at the top. Needs Hubbub 1.2 or newer.
+- **+** on Today pins a note, like the app's pinboard: type it, pick one of
+  the paper colors. Anyone may, as with the shopping list.
+- **+** on Week adds an event and **+** on Tasks adds a task, but only after
+  an adult has typed their PIN (the one set in Hubbub under Members; an adult
+  without one cannot). Then: the title on the keyboard, then the day (for a
+  task also "no date"), for an event all day or an hour and minutes, and for
+  whom ("everyone" if nobody in particular), and the green check mark. The
+  display stays open for further entries until it is closed or two minutes
+  have passed without one; the next person types their own PIN. A task added
+  here has no points, approval or repeat; an event lasts an hour. Change them
+  in the app if needed. Checking the PIN takes about a second.
+- Notes, tasks and events need a Hubbub newer than 1.2; with an older one
+  the **+** on those tabs is not shown.
 - A child's chore that needs approval goes to the parents; their phones get
   the request ([notifications.md](notifications.md)). The display cannot
-  approve anything, so no PIN is needed on it.
+  approve anything.
 - After two minutes without a touch, the display forgets who was using it and
   goes back to Today. After five minutes the screen switches off; a tap wakes it.
 - A red dot next to the clock means there is no connection to Home Assistant.
@@ -119,15 +132,25 @@ The mouse is the finger.
   for, the shopping lists, and the events and birthdays of the week ahead
   (up to five events a day). ESPHome devices can read any entity without extra permission.
 - A tap is sent as an `esphome.hubbub` event (`action: complete` with `task`,
-  `member` and `due`, `action: check` with `item`, or `action: add_item` with
-  `list` and `name`). Home Assistant forwards these from every ESPHome device
-  and adds the device's ID.
+  `member` and `due`, `action: check` with `item`, `action: add_item` with
+  `list` and `name`, `action: add_note` with `text` and `color`, and for an
+  adult `unlock`, `add_task`, `add_event` and `lock`, see below). Home
+  Assistant forwards these from every ESPHome device and adds the device's ID.
 - Hubbub accepts them only from enabled devices of the ESPHome integration
   (devices an admin added), at most 30 a minute per device, and applies them as
   a display: it may check off a task for a member it is open for, tick off
   shopping items and put new items on a shopping list (a name of up to 60
   characters), nothing else. It cannot approve, change plans, change or
   delete anything, and it never counts as a parent.
+- The PIN never leaves the display. Hubbub stores a PIN as a salted PBKDF2
+  hash; the sensor carries the salt and rounds of each adult's hash (not the
+  hash) and a random number that changes with every try. The display derives
+  the hash from the typed PIN (on the ESP32-S3 with its SHA unit, about half a
+  second), sends an HMAC of that number made with it (`unlock`), and signs
+  every task and event after that with the same key and a rising counter
+  (`auth`). Hubbub checks both against the stored hash. Wrong PINs count
+  together with those at the wall tablet: after five, that adult waits a
+  minute, then longer. See [security-model.md](security-model.md).
 - The pictures are emoji drawn from a font on the display (Noto Emoji), in
   one color each. Hubbub sends which ones to offer and their names; the
   display can only draw those its font holds, which is why the list is fixed.

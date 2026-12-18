@@ -120,9 +120,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: HubbubConfigEntry) -> bo
     mirror = ExternalMirror(hass, household)
     weather = WeatherMirror(hass, entry, household)
     notifier = Notifier(hass, entry, household, remote.state)
-    displays = Displays(hass, household)
+    wall = WallSessions()
+    # one guard for both: wrong PINs at a display and at the wall count together
+    displays = Displays(hass, household, wall.guard)
     entry.runtime_data = HubbubData(
-        household, storage, remote, WallSessions(), mirror, weather, notifier, displays
+        household, storage, remote, wall, mirror, weather, notifier, displays
     )
     entry.async_on_unload(async_setup_events(hass, household))
     entry.async_on_unload(displays.async_start())
