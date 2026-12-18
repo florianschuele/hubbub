@@ -4,6 +4,15 @@ All notable changes are listed here. The project follows semantic versioning.
 
 ## [Unreleased]
 
+### Fixed
+
+- The ESP32 display restarted when the Tasks tab was opened: drawing its
+  screens needed more stack than ESPHome's default. The example device files
+  now set `loop_task_stack_size: 16384`, and installing a display without it
+  stops with a message that says which line to add. **If you made your device
+  file from an example before, add that line** (see Troubleshooting in
+  [docs/esp32-display.md](docs/esp32-display.md)).
+
 ## [1.2.0] - 2026-12-18
 
 ### Added

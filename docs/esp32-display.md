@@ -146,6 +146,12 @@ The other attributes of `sensor.hubbub_today` are handy in templates:
   exists under exactly that name (`hubbub_entity`, see step 3 above); the
   device's log says "Unexpected data" if Hubbub and the display package do
   not fit together (update both).
+- **"The Hubbub display needs more stack" when installing, or a display that
+  restarts when a tab is opened:** drawing Hubbub's screens takes more stack
+  than the 8192 bytes ESPHome gives its loop on an ESP32. Add
+  `loop_task_stack_size: 16384` under `esp32:` → `framework:` → `advanced:`
+  in your device file, as the example files have it, and install again.
+  Device files copied from an example before this was found lack the line.
 - **Installed again, but nothing new on the screen:** ESPHome keeps its copy
   of the package and fetches a new one only after a day. Delete the folders
   `.esphome/packages` and `.esphome/external_components` next to your device

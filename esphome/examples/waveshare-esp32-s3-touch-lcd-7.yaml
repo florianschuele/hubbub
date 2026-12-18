@@ -19,6 +19,9 @@ esp32:
   flash_size: 8MB
   framework:
     type: esp-idf
+    advanced:
+      # Hubbub's screens need more than ESPHome's 8192 bytes to draw.
+      loop_task_stack_size: 16384
 
 psram:
   mode: octal

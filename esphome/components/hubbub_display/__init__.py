@@ -11,6 +11,8 @@ from esphome.components.lvgl import defines as lv_defines
 from esphome.components.lvgl.lvcode import LvglComponent
 import esphome.config_validation as cv
 from esphome.const import CONF_ID, CONF_SOURCE, CONF_TIME_ID, CONF_TRIGGER_ID
+from esphome.core import CORE
+import esphome.final_validate as fv
 
 from esphome import automation
 from esphome.components import font, text_sensor
@@ -97,6 +99,35 @@ CONFIG_SCHEMA = cv.All(
     ).extend(cv.COMPONENT_SCHEMA),
     _use_widgets,
 )
+
+
+# Drawing takes about 600 bytes of stack for every object inside another, and the
+# screens go eight deep (screen, tab view, its content, page, list, row, column, text)
+# before the text itself needs another 1500. ESPHome's 8192 bytes for its loop on an
+# ESP32 are then used up to the last few hundred, and one level more (measured: the
+# faces of "Who are you?" in a box of their own) overwrote what lies below the stack
+# and restarted the display. Twice that leaves room.
+MIN_LOOP_TASK_STACK = 16384
+
+
+def _enough_stack(config):
+    if not CORE.is_esp32:
+        return config
+    framework = fv.full_config.get().get("esp32", {}).get("framework", {})
+    size = framework.get("advanced", {}).get("loop_task_stack_size", 8192)
+    if size < MIN_LOOP_TASK_STACK:
+        raise cv.Invalid(
+            "The Hubbub display needs more stack than ESPHome gives its loop by default "
+            f"({size} bytes); without it the display restarts when it draws the Tasks tab. "
+            "Add this to the esp32 section of your device file and install again:\n\n"
+            "esp32:\n  framework:\n    advanced:\n"
+            f"      loop_task_stack_size: {MIN_LOOP_TASK_STACK}\n\n"
+            "(see docs/esp32-display.md, Troubleshooting)"
+        )
+    return config
+
+
+FINAL_VALIDATE_SCHEMA = _enough_stack
 
 
 async def to_code(config):

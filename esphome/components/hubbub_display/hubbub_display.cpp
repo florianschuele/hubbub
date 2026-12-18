@@ -1041,23 +1041,21 @@ void HubbubDisplay::render_tasks_() {
 
   // Nobody chosen yet: instead of the small names at the top, a big face for everyone.
   // A child finds its own color and letter without reading.
+  // The faces sit in the list itself, wrapping, rather than in a box of their own:
+  // every object inside another costs stack when it is drawn (see MIN_LOOP_TASK_STACK
+  // in __init__.py).
   lv_obj_set_hidden(this->picker_, this->selected_ < 0);
+  lv_obj_set_flex_flow(this->task_list_, this->selected_ < 0 ? LV_FLEX_FLOW_ROW_WRAP : LV_FLEX_FLOW_COLUMN);
+  lv_obj_set_flex_align(this->task_list_, this->selected_ < 0 ? LV_FLEX_ALIGN_CENTER : LV_FLEX_ALIGN_START,
+                        LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+  lv_obj_set_style_pad_column(this->task_list_, 12, 0);
   if (this->selected_ < 0) {
     lv_obj_t *prompt = this->label_(this->task_list_, this->label_text_("who"), large, muted);
     lv_obj_set_width(prompt, LV_PCT(100));
     lv_obj_set_style_text_align(prompt, LV_TEXT_ALIGN_CENTER, 0);
-    lv_obj_t *faces = lv_obj_create(this->task_list_);
-    plain(faces);
-    lv_obj_set_scrollable(faces, false);
-    lv_obj_set_size(faces, LV_PCT(100), LV_SIZE_CONTENT);
-    lv_obj_set_flex_flow(faces, LV_FLEX_FLOW_ROW_WRAP);
-    lv_obj_set_flex_align(faces, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
-    lv_obj_set_style_pad_column(faces, 12, 0);
-    lv_obj_set_style_pad_row(faces, 12, 0);
-    lv_obj_set_style_pad_top(faces, 8, 0);
     for (size_t i = 0; i < this->members_.size(); i++) {
       const Member &member = this->members_[i];
-      lv_obj_t *face = this->card_(faces);
+      lv_obj_t *face = this->card_(this->task_list_);
       lv_obj_set_clickable(face, true);
       lv_obj_set_size(face, 176, LV_SIZE_CONTENT);
       lv_obj_set_style_pad_ver(face, 16, 0);
