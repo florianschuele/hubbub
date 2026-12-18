@@ -31,7 +31,12 @@ release gets the next version number.
    against what this one saved.
 5. Push a signed tag `v<version>` on a commit in `main`
    (`git tag -s v1.2.3 -m "Hubbub 1.2.3" && git push origin v1.2.3`); the
-   release workflow refuses tags GitHub cannot verify. It builds the frontend,
-   checks the version against the tag and attaches `hubbub.zip` and
-   `SHA256SUMS`. Then it waits for approval to upload the phone app to the
-   central host ([docs/central-app.md](docs/central-app.md#deployment)).
+   release workflow refuses tags GitHub cannot verify. It builds the frontend
+   and the display firmware (`esphome/firmware/`, about 15 minutes), checks
+   both versions against the tag and attaches `hubbub.zip`, for each board
+   `<board>.factory.bin`, `<board>.ota.bin` and `<board>.manifest.json`, and
+   `SHA256SUMS` over all of them (attested). A failed firmware build fails the
+   release. Displays with the firmware offer the update in Home Assistant as
+   soon as the release is published. Then it waits for approval to upload the
+   phone app to the central host
+   ([docs/central-app.md](docs/central-app.md#deployment)).

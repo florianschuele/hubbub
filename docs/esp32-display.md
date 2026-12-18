@@ -126,29 +126,77 @@ one of the examples and replace the display, touchscreen and backlight parts.
 
 ## Setting it up
 
-You need ESPHome 2026.11 or newer (for example the ESPHome Device Builder
-add-on) and Hubbub 0.7 or newer.
+For the Waveshare 7" board there is a ready firmware with every release; for
+other boards, or to change anything, [build your own](#building-your-own).
+You need Hubbub 1.8 or newer and a Home Assistant that sets the key of new
+ESPHome devices itself (2026.10 does).
+
+1. **Flash it once.** Download `waveshare-esp32-s3-touch-lcd-7.factory.bin`
+   from the [latest release](https://github.com/florianschuele/hubbub/releases/latest).
+   Connect the board's USB-C socket labelled **UART** to a computer, open
+   [web.esphome.io](https://web.esphome.io) in Chrome or Edge, **Connect**,
+   choose the board's port, **Install** and pick the file. (Or by USB from a
+   terminal: `esptool --chip esp32s3 write-flash 0x0 waveshare-esp32-s3-touch-lcd-7.factory.bin`.)
+   A display that had another firmware before: erase it first (web.esphome.io
+   asks), so nothing of the old one stays.
+2. **Give it your Wi-Fi.** It opens a hotspot named **Hubbub Display**. Join it
+   with a phone; a page opens (or go to `http://192.168.4.1`): pick your
+   network and type the password. Right after flashing, web.esphome.io can
+   do this over USB too.
+3. **Add it in Home Assistant.** It shows up under **Settings → Devices &
+   services** as a discovered ESPHome device (`hubbub-display-` and six
+   characters). **Add** it; Home Assistant gives it its encryption key. No
+   key to type, no permission to perform actions to allow.
+4. **Pick lights and heating**, if you like: in Hubbub's panel under
+   **Devices → Lights and heating** (see below).
+
+Steps 2 and 3 have to happen within 15 minutes after the display is switched
+on; after that it waits to be unplugged and plugged in again (see
+[security-model.md](security-model.md), *ESP32 display firmware*).
+
+The display reads `sensor.hubbub_today` and `sensor.hubbub_home`. If Hubbub
+was set up before 1.4, its "Today" sensor may have another name (for example
+`sensor.kitchen_hubbub_heute`); rename it to `sensor.hubbub_today` under
+**Settings → Devices & services → Hubbub → Entities**, as the firmware cannot
+be told another name.
+
+## Updating
+
+The display has an update entity, **Firmware**. When a new Hubbub release is
+out (it looks every six hours), Home Assistant shows the update under
+**Settings → Updates**; **Install** downloads it from GitHub over HTTPS and
+installs it. The display restarts and keeps its Wi-Fi and key. Update Hubbub
+itself first, so the display finds the version of Hubbub it was made for.
+
+Nothing can be pushed to this firmware over the network, not even from the
+ESPHome Device Builder: it installs only what the release on GitHub offers,
+after checking it (see [security-model.md](security-model.md)). If an update
+does not start, the display goes back to the firmware it had.
+
+## Building your own
+
+Any board, any change: start from an example in
+[esphome/examples](../esphome/examples). You need ESPHome 2026.11 or newer (for
+example the ESPHome Device Builder add-on).
 
 1. Copy the example for your board into your ESPHome folder.
 2. Add to your `secrets.yaml`: `wifi_ssid`, `wifi_password`,
    `hubbub_display_api_key` (a random key; the Device Builder makes one for
    new devices, or run `openssl rand -base64 32`) and
    `hubbub_display_ota_password`.
-3. Hubbub's "Today" sensor is `sensor.hubbub_today`, whatever the language
-   of Home Assistant. Only if Hubbub was set up before version 1.4 it may
-   have another name (**Settings → Devices & services → Hubbub →
-   Entities**), for example `sensor.kitchen_hubbub_heute` when Home
-   Assistant runs in German or the Hubbub device is in an area. Then add that
-   name to the `substitutions:` of the device file as `hubbub_entity`, or
-   rename the entity to `sensor.hubbub_today` there.
+3. If Hubbub's "Today" sensor has another name (see above), add it to the
+   `substitutions:` of the device file as `hubbub_entity`.
 4. Install it: over USB the first time, wirelessly after that. The first build
    takes a while. On the Waveshare board use the USB-C socket labelled UART;
    on the other one the board drops off the computer a second after it starts.
 5. Home Assistant finds the new device: **Settings → Devices & services →
    ESPHome → Add**, with the API key from step 2.
 
-That's all. The device does **not** need "Allow the device to perform Home
-Assistant actions".
+Such a display updates the way you install it, not from Hubbub's releases. To
+work on the official firmware itself, build
+[esphome/firmware](../esphome/firmware) from a checkout and flash it over USB
+(`esphome run esphome/firmware/waveshare-esp32-s3-touch-lcd-7.yaml --device /dev/ttyACM0`):
+it takes no updates over the network.
 
 ## Adjusting it
 
@@ -156,8 +204,9 @@ Set these in the `substitutions:` of your device file:
 
 | Substitution | Default | |
 |---|---|---|
-| `hubbub_entity` | `sensor.hubbub_today` | Hubbub's "Today" sensor in your Home Assistant (see step 3) |
-| `hubbub_dark` | `"false"` | dark colors |
+| `hubbub_entity` | `sensor.hubbub_today` | Hubbub's "Today" sensor in your Home Assistant |
+| `hubbub_home_entity` | `sensor.hubbub_home` | Hubbub's lights and heating |
+| `hubbub_dark` | `"false"` (the firmware: `"true"`) | dark colors |
 | `hubbub_accent` | `"#3f88c5"` | the accent color |
 | `hubbub_font` | `Roboto` | any Google font |
 | `hubbub_font_small` / `_body` / `_large` | `"18"` / `"22"` / `"28"` | text sizes |
@@ -174,55 +223,56 @@ branch. To keep a display on a known version, replace `@main` with a release
 tag in the `packages:` line and add
 `hubbub_components: github://florianschuele/hubbub@<tag>` to the substitutions.
 
-## Tabs for lights and heating
+## Lights and heating
 
 The display can also switch lights and set thermostats, on a tab for lights
-and switches and one for heating. List them in your device file, under any
-heading you like:
+and switches and one for heating. They are the ones picked in Hubbub's panel
+under **Devices → Lights and heating**, the same as in the app and on the
+wall:
 
 <p>
   <img src="screenshots/display-lights.png" alt="Lights: a tile for each light and socket, by room" width="400">
   <img src="screenshots/display-heating.png" alt="Heating: each room's temperature with − and +" width="400">
 </p>
 
-```yaml
-hubbub_display:
-  home:
-    - section: Living room
-      entity: light.living_room
-      name: Ceiling
-    - section: Living room
-      entity: switch.christmas_tree
-      name: Tree
-    # several thermostats of one room: one row, and - or + sets them all
-    - section: Living room
-      entity: climate.living_room, climate.living_room_window
-      name: Radiators
-    # a switch that belongs with the heating
-    - section: Living room
-      entity: switch.heater_socket
-      name: Heater
-      tab: heating
-```
-
+- Tick lights, switches, fans, `input_boolean`s and thermostats. Under
+  **Names, groups and the heating** a row can get a name of its own,
+  thermostats of one room can act as one (**Together with …**; − and + set
+  them all, within the narrowest limits), and a switch can go with the
+  heating (a heater's socket).
 - Lights, switches, fans and `input_boolean`s are tiles: a tap switches them
   on or off. A thermostat shows how warm it is and, if it has a setpoint, the
-  setpoint between **−** and **+** (half a degree a tap, sent a moment after
-  the last tap, within the thermostat's own limits). One that reports no
+  setpoint between **−** and **+** (half a degree a tap, or the thermostat's
+  own step if larger, sent a moment after the last tap). One that reports no
   setpoint (some KNX room controllers) only shows the temperature.
-- Thermostats go on the heating tab, everything else on the lights tab;
-  `tab: heating` or `tab: lights` puts an entry on the other one. A tab with
-  nothing on it is left out. In each tab the entries keep the order of the
-  list, with a heading wherever the section changes.
-- With five or six tabs, the tab bar shows only the symbols on screens
-  narrower than 1000 pixels.
-- Switching needs Home Assistant's permission: **Settings → Devices &
-  services → ESPHome**, the display's **Configure**, **Allow the device to
-  perform Home Assistant actions**. Hubbub itself does not need it. With it,
-  the device may call any action in Home Assistant, not only for the entities
-  listed, and anyone at the display may use the tab, without a PIN.
-- Hubbub's server takes no part: the display reads the states and calls the
-  actions like any ESPHome device.
+- Headings are the rooms (areas) in Home Assistant. A tab with nothing on it
+  is left out, and comes back when something is picked for it, without
+  installing the display again. With five or six tabs, the tab bar shows only
+  the symbols on screens narrower than 1000 pixels.
+- Hubbub switches them for the display: the display sends `home_switch` or
+  `home_temperature` events, and Hubbub acts only on what is picked. Anyone
+  at the display may use the tabs, without a PIN, as anyone with the app may.
+  The display needs no permission to perform Home Assistant actions.
+
+### Moving from the home list
+
+Displays built before Hubbub 1.8 listed their lights and heating in the device
+file (`home:` under `hubbub_display:`). That list is gone; ESPHome now stops
+with a message pointing here. To move:
+
+1. Update Hubbub to 1.8 or newer.
+2. In Hubbub's panel, **Devices → Lights and heating**, tick the same lights,
+   switches and thermostats. Give rows the names they had in the list; for
+   entries with several thermostats (`entity: climate.a, climate.b`) choose
+   **Together with …** on the first; for `tab: heating` tick **With the
+   heating**. The headings are now the rooms in Home Assistant, not the
+   `section:` of the list.
+3. Remove `home:` from the device file (and, if you copied them, the
+   `on_home_switch` and `on_home_temperature` actions) and install it again,
+   or switch to the [ready firmware](#setting-it-up).
+4. Switch off **Allow the device to perform Home Assistant actions** for the
+   display (**Settings → Devices & services → ESPHome**, the display's
+   **Configure**). It is not needed any more.
 
 ## Trying it without hardware
 
@@ -251,16 +301,25 @@ The mouse is the finger.
   `reward` and `member`, `action: edit_item` with `item` and `name`,
   `action: edit_note` with `note`, `text` and `color` (no name or text
   deletes), and for an adult `unlock`, `add_task`, `add_event`, `edit_task`,
-  `edit_event`, `decide` and `lock`, see below). Home
-  Assistant forwards these from every ESPHome device and adds the device's ID.
+  `edit_event`, `decide` and `lock`, see below; `action: home_switch` with
+  `entity` and `on`, `action: home_temperature` with `entity` and
+  `temperature`). Home Assistant forwards these from every ESPHome device and
+  adds the device's ID.
 - Hubbub accepts them only from enabled devices of the ESPHome integration
   (devices an admin added), at most 30 a minute per device, and applies them as
   a display: it may check off a task for a member it is open for, tick off
   shopping items, put new items on a shopping list (a name of up to 60
   characters) or a meal's ingredients, rename or delete shopping items, pin,
   change or delete a note, and ask for a reward for a member with enough
-  points, nothing else. It cannot approve or change plans, and it never counts
-  as a parent; what an adult does at it is signed with their PIN.
+  points, switch a picked light or set a picked thermostat (a group all at
+  once; reported as `hubbub_home_action` with the device's ID), nothing else.
+  It cannot approve or change plans, and it never counts as a parent; what an
+  adult does at it is signed with their PIN.
+- Lights and heating come from `sensor.hubbub_home`: its `display` attribute
+  holds the picked rows with their names, rooms and states (on or off; the
+  temperature, setpoint and limits of a thermostat). Hubbub updates it half a
+  second after one of them changes, apart from the household, so a light
+  switched does not redraw the other tabs.
 - The PIN never leaves the display. Hubbub stores a PIN as a salted PBKDF2
   hash; the sensor carries the salt and rounds of each adult's hash (not the
   hash) and a random number that changes with every try. The display derives
@@ -316,6 +375,23 @@ The other attributes of `sensor.hubbub_today` are handy in templates:
   other USB socket by default. Add `hardware_uart: UART0` under `logger:` to
   read the log on the socket labelled UART.
 - **Taps do nothing:** look at Home Assistant's log for "Ignoring
-  esphome.hubbub": the device is disabled or not an ESPHome device.
+  esphome.hubbub": the device is disabled or not an ESPHome device. A light
+  that does not switch: the display shows it as tapped for ten seconds, then
+  as it is; Hubbub logs why (for example not picked any more).
+- **No tabs for lights and heating:** nothing is picked in Hubbub's panel, or
+  the display reads another sensor than `sensor.hubbub_home` (Hubbub older
+  than 1.8 has none).
+- **"The list of lights and heating moved" when installing:** see [Moving
+  from the home list](#moving-from-the-home-list).
+- **No "Hubbub Display" hotspot:** it is there only while the display has no
+  Wi-Fi it can reach, and for 15 minutes after it is switched on. Unplug it
+  and plug it in again.
+- **Home Assistant asks for an encryption key:** the display already has one
+  from an earlier Home Assistant. Flash it again with erasing (step 1), or
+  remove it from the old Home Assistant first, which clears the key.
+- **The update fails:** the display needs to reach github.com and
+  release-assets.githubusercontent.com over HTTPS. Its log says why (a
+  checksum that does not match, no connection); it keeps running the firmware
+  it had.
 - **Boxes instead of letters:** the font lacks those characters; the examples
   include Latin letters with accents and umlauts.

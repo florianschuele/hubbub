@@ -4,6 +4,36 @@ All notable changes are listed here. The project follows semantic versioning.
 
 ## [Unreleased]
 
+### Added
+
+- A ready firmware for the ESP32 display on the Waveshare 7" board comes with
+  every release (`waveshare-esp32-s3-touch-lcd-7.factory.bin`, `.ota.bin` and
+  `.manifest.json`), built from the signed tag, in `SHA256SUMS` and the build
+  attestation. Flash it once from the browser or by USB, give it Wi-Fi from
+  its "Hubbub Display" hotspot, add it in Home Assistant (which gives it its
+  key), and install new versions from Home Assistant's update button. It
+  takes updates only from GitHub's releases over HTTPS, nothing over the
+  network. See docs/esp32-display.md and docs/security-model.md.
+- Lights and heating: thermostats of one room can act as one row (− and +
+  set them all), a switch can go with the heating (a heater's socket), and
+  rows can have names of their own, in the panel's list. The app, the wall
+  and the displays show the same.
+- `sensor.hubbub_home` holds the picked lights and thermostats with their
+  states for displays.
+
+### Changed
+
+- ESP32 displays show the lights and heating picked in Hubbub's panel instead
+  of a `home:` list in the device file, and switch them through Hubbub. The
+  tabs come and go as things are picked, without installing the display
+  again. The display needs no permission to perform Home Assistant actions
+  any more; switch it off for displays that had it. A device file with a
+  `home:` list now stops with a message: move the list to the panel (see
+  *Moving from the home list* in docs/esp32-display.md). Update Hubbub before
+  the display.
+- The panel's list is called "Lights and heating" now, as it is for the
+  displays too.
+
 ## [1.7.0] - 2026-12-18
 
 ### Added

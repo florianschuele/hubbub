@@ -227,9 +227,10 @@ Assistant, so a bug in it is a bug in Home Assistant.
 
 ## ESP32 displays
 
-- Displays are ESPHome devices. They read `sensor.hubbub_today` like any
-  ESPHome device reads a state, and report taps as `esphome.hubbub` events.
-  They need no permission to perform Home Assistant actions.
+- Displays are ESPHome devices. They read `sensor.hubbub_today` and
+  `sensor.hubbub_home` like any ESPHome device reads a state, and report taps
+  as `esphome.hubbub` events. They need no permission to perform Home
+  Assistant actions.
 - Hubbub accepts these events only from enabled devices that belong to the
   ESPHome integration, i.e. devices an admin added with their API key. The
   device ID comes from Home Assistant's ESPHome integration. A device with
@@ -305,13 +306,82 @@ Assistant, so a bug in it is a bug in Home Assistant.
   events, the meals and the birthdays of the six days after it. Like every entity it is visible to all Home
   Assistant users and devices; it is kept out of the recorder's history.
 
-- The optional tabs for lights and heating are not Hubbub's: the display
-  reads those entities and calls `homeassistant.turn_on`/`turn_off`
-  and `climate.set_temperature` as any ESPHome device can, which needs the
-  admin to allow the device to perform Home Assistant actions. That
-  permission is not limited to the listed entities, and the tabs have no PIN.
-  A household that does not want a display to switch anything leaves the
-  permission off; the rest of the display does not need it.
+- Lights and heating at a display are the ones an admin picked in the panel,
+  the same list as for the phones and the wall. The display asks Hubbub
+  (`home_switch`, `home_temperature`); Hubbub switches only a picked row (a
+  group of thermostats all at once, within the limits every one of them
+  takes), counts it with the display's other taps (30 a minute), and reports
+  it as `hubbub_home_action` with the display's device ID. Turning a light on
+  or off does not touch the household, so it wakes no display's overview.
+  The display no longer needs Home Assistant's "Allow the device to perform
+  Home Assistant actions", which would let it call any action on any entity;
+  displays set up before 1.8 can switch it off.
+- The tabs have no PIN, like the wall and the phones: anyone at a display may
+  switch what is picked. And any device of the ESPHome integration can send
+  these events, not only a display: a compromised ESPHome device on the same
+  Home Assistant could switch the picked lights and thermostats, as it could
+  already shop and pin notes. It cannot reach anything that is not picked.
+  Pick only what anyone in the family may switch.
+
+## ESP32 display firmware
+
+Each release builds one firmware per supported board (now the Waveshare
+ESP32-S3-Touch-LCD-7) from the release's signed tag, with nothing of a
+household in it, and installs updates only from there.
+
+- **From tag to release.** `release.yml` runs only for a tag that GitHub
+  verifies as signed and that is on `main`. It checks that the firmware's
+  version (the package's `hubbub_version`) is the tag's, builds
+  `esphome/firmware/<board>.yaml` from that checkout with a pinned ESPHome
+  (no `github://` packages, no build cache), and attaches `<board>.factory.bin`,
+  `<board>.ota.bin` and `<board>.manifest.json` to the release. Their SHA-256
+  are in the release's `SHA256SUMS`, which the build-provenance attestation
+  covers: `gh attestation verify <file> -R florianschuele/hubbub` ties each
+  file to the workflow run and the tag. A failed firmware build fails the
+  release.
+- **From release to display.** The display's update entity reads
+  `releases/latest/download/<board>.manifest.json` from GitHub every six
+  hours. Home Assistant shows an update when the manifest's version differs
+  from the display's; installing it is an admin's tap in Home Assistant. The
+  display downloads the `ota.path` the manifest names (the tag's own
+  download, not "latest") and flashes it only if its MD5 matches the
+  manifest's. Both downloads go over HTTPS with the certificate checked
+  against ESP-IDF's bundle of root certificates (github.com and
+  release-assets.githubusercontent.com, following GitHub's redirects).
+  ESP-IDF's rollback starts the previous firmware again if the new one does
+  not come up.
+- **What this rests on.** The MD5 only guards against a broken download; the
+  trust is TLS to GitHub and whoever can publish a release there. Someone who
+  can publish releases in this repository (or break into GitHub) can ship a
+  firmware the displays would install once an admin presses **Install**. The
+  firmware is not signed and the displays have no secure boot: someone with
+  the display in their hands, at the USB port, can flash anything, and read
+  the Wi-Fi password and the API key from its flash. ESP-IDF can verify
+  signed updates; that would need a signing key kept outside GitHub and is
+  not done.
+- **Nothing over the network.** The firmware has no ESPHome OTA and no web
+  server on the home network (the setup page runs only on the hotspot, and
+  takes a network, not a firmware): nobody on the network can push a
+  firmware to it, and the ESPHome Device Builder cannot either. Development
+  flashes over USB.
+- **Wi-Fi.** Without a network it can reach, the display opens an open
+  hotspot, "Hubbub Display", with a page to enter one (and Improv over USB).
+  Whoever is in range while it is open can give it another network; with
+  that they get nothing from it (the API needs the key, updates come from
+  GitHub over TLS) but can cut it off. The hotspot and Improv close 15
+  minutes after it is switched on if it is not set up by then (ESPHome's
+  `provisioning:` window), and open again only after it is unplugged.
+- **The encryption key, trust on first use.** The firmware has no API key.
+  While it has none, anyone on the network can connect to it and give it a
+  key (ESPHome encrypts that exchange against eavesdroppers, but it
+  authenticates nobody). Home Assistant does this when the display is added:
+  it makes a random key, sends it, and keeps it; from then on only that Home
+  Assistant can talk to it. Someone on the network faster than Home
+  Assistant would own the display (and could send taps as it, which gains
+  nothing over any other display) until it is flashed again; Home Assistant
+  would then ask for a key. The window is the same 15 minutes after power-on
+  as for Wi-Fi. Removing the display from Home Assistant while it is
+  reachable clears its key; otherwise flashing with erasing does.
 
 ## Calendar feeds
 

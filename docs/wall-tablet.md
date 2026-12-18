@@ -95,8 +95,8 @@ switched, and the wall's Home Assistant user needs permission to control it.
 3. Give adults a PIN (panel → Members) so only they can approve rewards and
    add or change events and tasks on the wall.
 4. To have lights and heating on the wall, tick them in the panel under
-   **Devices → Lights and heating in the app** (the same list as for the
-   phones).
+   **Devices → Lights and heating** (the same list as for the phones and the
+   ESP32 displays).
 
 ## Keeping it running
 

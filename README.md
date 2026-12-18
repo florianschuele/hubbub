@@ -111,10 +111,13 @@ made up.
 - **ESP32 touch display** with ESPHome: today with its meals and notes, the
   week ahead, everyone's tasks and rewards, the shopping list to tick off and add to
   (with pictures to tap for children), notes to pin, tasks and events to add or
-  change after an adult's PIN, and optionally tabs for lights and heating, on a
-  Waveshare 7" or Guition 4" board, or in a window on your computer. Only the
-  lights and heating need permission to perform Home Assistant actions;
-  approving a wish takes an adult's PIN. See [docs/esp32-display.md](docs/esp32-display.md).
+  change after an adult's PIN, and tabs for the lights and heating picked in
+  the panel, on a Waveshare 7" or Guition 4" board, or in a window on your
+  computer. For the Waveshare board every release comes with a ready
+  firmware: flash it once from the browser, give it Wi-Fi, add it in Home
+  Assistant, and update it from there. It needs no permission to perform Home
+  Assistant actions; approving a wish takes an adult's PIN. See
+  [docs/esp32-display.md](docs/esp32-display.md).
 - `sensor.hubbub_today` (today at a glance), `sensor.hubbub_meal_today`,
   `sensor.hubbub_<member>_points` and `sensor.hubbub_<member>_open_tasks`,
   events (`hubbub_task_completed`, `hubbub_task_overdue`,
@@ -132,10 +135,12 @@ made up.
   to Home Assistant itself. Children can have one too: their phone or tablet
   acts as the child, ticks off their chores and asks for rewards, and never
   approves anything.
-- **Lights and heating in the app**: an admin ticks lights, switches and
-  thermostats in the panel (Devices); every paired phone and tablet then has a
-  *Home* tab to switch them and turn the heating up or down, by room, with
-  live states. Nothing else in Home Assistant can be reached this way
+- **Lights and heating**: an admin ticks lights, switches and thermostats in
+  the panel (Devices), names them, groups the thermostats of a room into one
+  row and puts a heater's socket with the heating; every paired phone and
+  tablet then has a *Home* tab to switch them and turn the heating up or
+  down, by room, with live states, and the wall and the ESP32 displays show
+  the same. Nothing else in Home Assistant can be reached this way
   ([docs/lights-and-heating.md](docs/lights-and-heating.md)).
 - **Notifications** on paired phones, on Android and on iPhone (from the home
   screen): event reminders, a morning summary, open tasks in the evening with a
@@ -186,7 +191,8 @@ Hubbub needs Home Assistant 2026.10 or newer.
 - `custom_components/hubbub/`: the Home Assistant glue: storage, config flow,
   WebSocket commands, entities, the panel and the self-check.
 - `esphome/`: the ESP32 display: an ESPHome package, a component that draws
-  the interface with LVGL, and example devices.
+  the interface with LVGL, example devices, and the firmware each release
+  builds (`esphome/firmware/`).
 - `frontend/`: Lit + TypeScript. A local replica with an outbox of pending
   operations, so the UI never waits for the network. The same code powers the
   HA panel and the phone app (`frontend/src/app/`).
