@@ -13,9 +13,12 @@ chore that needs approval stays pending until a parent approves it).
 
 Adding is made for children: ``add.q`` is a set of things a family buys
 often, each with a picture, so a child who cannot read yet taps the banana.
-The pictures are emoji; a display can only draw the ones in its icon font, so
-``QUICK_ITEMS`` and the glyph list in ``esphome/packages/hubbub-display.yaml``
-must hold the same emoji (a test compares them).
+Tasks get a picture too: the one chosen in the app, or one guessed from the
+title. The pictures are emoji; a display can only draw the ones in its icon
+font, so ``QUICK_ITEMS``, ``TASK_PICTURES`` and ``REWARD_PICTURES`` together
+and the glyph list in ``esphome/packages/hubbub-display.yaml`` must hold the
+same emoji (a test compares them, and the app's lists in
+``frontend/src/data/pictures.ts`` with these).
 """
 
 from __future__ import annotations
@@ -190,8 +193,9 @@ QUICK_ITEMS: tuple[tuple[str, str, str, str], ...] = (
     ("🪥", "Toothpaste", "Zahnpasta", "#3f88c5"),
 )
 # Any of the names, in either language, finds the picture ("milch" -> 🥛).
-# Pictures for chores, for children who cannot read yet: (emoji, color, words). A task
-# gets the first picture one of whose words is a word of its title, in either language
+# Pictures for chores, for children who cannot read yet: (emoji, color, words), in the
+# order the app offers them. A task gets the picture chosen for it in the app; without
+# one, the first picture one of whose words is a word of its title, in either language
 # ("Zähne putzen", "Brush your teeth"); a word ending in * stands for every word that
 # begins so ("wäsche*" for "Wäschekorb"). More particular pictures come first: "Zimmer
 # saugen" is a broom, "Zimmer aufräumen" a teddy. Whole words, because "table" is not
@@ -240,11 +244,45 @@ TASK_PICTURES: tuple[tuple[str, str, str], ...] = (
     ("🛒", "#44af69", "einkaufen einkauf shopping groceries"),
     ("🍳", "#f6ae2d", "kochen frühstück cook cooking breakfast"),
 )
+# Pictures for rewards, chosen in the app (a reward's picture is never guessed):
+# (emoji, color), in the order the app offers them. The same rules as for chores: one
+# glyph each, in the display's icon font.
+REWARD_PICTURES: tuple[tuple[str, str], ...] = (
+    ("🍦", "#ffc8dd"),  # ice cream
+    ("🍭", "#ff6f91"),  # sweets
+    ("🍕", "#f4a259"),  # pizza
+    ("🍔", "#d9a05b"),  # eating out
+    ("🧁", "#f4a6c0"),  # baking, cake
+    ("📺", "#3f88c5"),  # TV, screen time
+    ("🎮", "#8e5ea2"),  # video games
+    ("🍿", "#f6d55c"),  # movie night, cinema
+    ("🎲", "#e94f37"),  # a board game together
+    ("🧸", "#c68b59"),  # a toy
+    ("📖", "#2ec4b6"),  # a book, a bedtime story
+    ("🎧", "#b388eb"),  # audio stories, music
+    ("🎨", "#f79d2a"),  # painting, crafts
+    ("⚽", "#e8eaed"),  # playing outside, football
+    ("🎡", "#e94f37"),  # funfair, theme park
+    ("🦁", "#f6ae2d"),  # the zoo
+    ("🏊", "#4fa3d1"),  # swimming
+    ("🚲", "#44af69"),  # a bike ride
+    ("⛺", "#2ec4b6"),  # camping, a sleepover
+    ("🌙", "#f6e05e"),  # staying up later
+    ("💰", "#c9a66b"),  # pocket money
+    ("🎁", "#e63946"),  # a present
+    ("🏆", "#f2c14e"),  # something special
+)
 
 _WORD = re.compile(r"\w+")
 _CLOCK = re.compile(r"([01][0-9]|2[0-3]):[0-5][0-9]")
 
 _ICONS = {name.casefold(): emoji for emoji, en, de, _color in QUICK_ITEMS for name in (en, de)}
+# Every picture a display can draw, with its color: a task or reward may have any of them
+# (set through the API, or by an older or newer app). A picture in more than one list
+# keeps the color it has as a chore's or as a reward's picture.
+_ANY_COLOR = {emoji: color for emoji, _en, _de, color in QUICK_ITEMS}
+_TASK_COLORS = _ANY_COLOR | dict(REWARD_PICTURES) | {e: c for e, c, _w in TASK_PICTURES}
+_REWARD_COLORS = _TASK_COLORS | dict(REWARD_PICTURES)
 _WEEKDAYS = {
     "en": ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"),
     "de": ("Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"),
@@ -383,8 +421,24 @@ def _events(
     return [item for _sort, item in entries]
 
 
-def task_picture(title: str) -> tuple[str, str] | None:
-    """The (emoji, color) for a chore of this title, if one of the pictures fits."""
+def _chosen(icon: str | None, colors: Mapping[str, str]) -> tuple[str, str] | None:
+    """The (emoji, color) of a picture chosen in the app, if a display can draw it.
+
+    Not every keyboard leaves out the variation selector that asks for the
+    colored form ("🗑️"); the display's font has the one form only.
+    """
+    emoji = (icon or "").strip().replace("\ufe0f", "")
+    color = colors.get(emoji)
+    return (emoji, color) if color else None
+
+
+def task_picture(title: str, icon: str | None = None) -> tuple[str, str] | None:
+    """The (emoji, color) for a chore: the picture chosen for it, else one that fits the title.
+
+    A chosen picture the display cannot draw counts as none chosen.
+    """
+    if chosen := _chosen(icon, _TASK_COLORS):
+        return chosen
     words = _WORD.findall(title.casefold())
     for emoji, color, keys in TASK_PICTURES:
         for key in keys.split():
@@ -394,6 +448,11 @@ def task_picture(title: str) -> tuple[str, str] | None:
             elif key in words:
                 return emoji, color
     return None
+
+
+def reward_picture(icon: str | None) -> tuple[str, str] | None:
+    """The (emoji, color) chosen for a reward, if a display can draw it."""
+    return _chosen(icon, _REWARD_COLORS)
 
 
 def icon(name: str) -> str:
@@ -443,7 +502,7 @@ def overview(
             "o": 1 if task["due"] is not None and task["due"] < today else 0,
             "f": open_for,
         }
-        if picture := task_picture(task["title"]):
+        if picture := task_picture(task["title"], task.get("icon")):
             entry["e"], entry["k"] = picture
         tasks.append(entry)
     tasks.sort(key=lambda t: (t["d"] == "", t["d"], t["s"].casefold()))

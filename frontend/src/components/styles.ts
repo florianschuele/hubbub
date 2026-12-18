@@ -88,6 +88,54 @@ export const sharedStyles = css`
   }
 `;
 
+/** A task's or reward's picture, and the grid to choose one (components/pictures.ts). */
+export const pictureStyles = css`
+  .picture {
+    flex: none;
+    width: 1.4em;
+    font-size: 1.4em;
+    line-height: 1;
+    text-align: center;
+  }
+  .picture-grid {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+  .picture-grid button {
+    min-width: 40px;
+    height: 40px;
+    min-height: 40px;
+    padding: 0;
+    font-size: 1.35em;
+    line-height: 1;
+    border: 1px solid var(--divider-color, #e0e0e0);
+    background: var(--card-background-color, #fff);
+  }
+  .picture-grid button.none {
+    padding: 0 12px;
+    font-size: 0.9em;
+  }
+  .picture-grid button[aria-checked="true"] {
+    border-color: var(--primary-color, #03a9f4);
+    box-shadow: inset 0 0 0 1px var(--primary-color, #03a9f4);
+  }
+  button.picture-slot {
+    flex: none;
+    width: 40px;
+    height: 40px;
+    min-height: 40px;
+    padding: 0;
+    font-size: 1.4em;
+    line-height: 1;
+  }
+  button.picture-slot.empty {
+    border: 1px dashed var(--divider-color, #bdbdbd);
+    color: var(--secondary-text-color, #727272);
+    font-size: 1.1em;
+  }
+`;
+
 /** Round member badge with initials in the member's color. */
 export const avatarStyles = css`
   .avatar {

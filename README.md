@@ -52,7 +52,8 @@ Assistant itself.
 - Typing "2 kg Flour" or "Eggs 10" fills in quantity and unit
 - **Tasks and chores**: one-off or repeating (daily, weekly on chosen days,
   monthly), for one person, everyone, taking turns or whoever is first; overdue
-  chores move on to the next date when done instead of piling up
+  chores move on to the next date when done instead of piling up. Each can
+  have a picture, for children who cannot read yet
 - **Meal plan**: a week at a time, breakfast to snack, with who cooks, the
   ingredients and the recipe link. One tap puts the ingredients on a shopping
   list ("500 g spaghetti" arrives as spaghetti, 500 g; what is already on the
@@ -60,8 +61,9 @@ Assistant itself.
 - **Pinboard**: notes for everyone, optionally until a date, on the Today view,
   the wall and the ESP32 display
 - **Points and rewards**: chores can earn points, optionally confirmed by a
-  parent first; children ask for rewards, parents approve. Points are only ever
-  credited by Home Assistant, from a ledger that keeps every change
+  parent first; children ask for rewards (each can have a picture), parents
+  approve. Points are only ever credited by Home Assistant, from a ledger that
+  keeps every change
 - **Today**: weather, what's left of today's schedule, tomorrow, what's due,
   today's meals, the pinboard and upcoming birthdays, on the phone (the first tab) and in the panel. The
   weather comes from any `weather` entity an admin picks.

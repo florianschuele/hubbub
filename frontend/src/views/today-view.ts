@@ -3,7 +3,8 @@ import { define } from "../components/define";
 import { styleMap } from "lit/directives/style-map.js";
 
 import { avatar } from "../components/avatar";
-import { avatarStyles, sharedStyles } from "../components/styles";
+import { picture } from "../components/pictures";
+import { avatarStyles, pictureStyles, sharedStyles } from "../components/styles";
 import { dayStart, type Occurrence } from "../data/agenda";
 import { candidates, defaultDoer, pendingCompletions } from "../data/chores";
 import { mealsOn, slotOf } from "../data/meals";
@@ -275,6 +276,7 @@ export class HubbubTodayView extends LitElement {
       : task.assignees ?? []);
     return html`<li>
       <button class="check" aria-label=${t("tasks.check")} @click=${() => this.check(task)}>✓</button>
+      ${picture(task.icon)}
       <span class="title">${task.title}
         ${overdue ? html`<span class="meta overdue">${t("tasks.overdue")}</span>` : nothing}
       </span>
@@ -322,6 +324,7 @@ export class HubbubTodayView extends LitElement {
     sharedStyles,
     avatarStyles,
     weatherStyles,
+    pictureStyles,
     css`
       .hello h1 {
         margin: 0;

@@ -5,7 +5,8 @@ import { styleMap } from "lit/directives/style-map.js";
 
 import { avatar } from "../components/avatar";
 import { define } from "../components/define";
-import { avatarStyles, sharedStyles } from "../components/styles";
+import { picture } from "../components/pictures";
+import { avatarStyles, pictureStyles, sharedStyles } from "../components/styles";
 import { addDays, covers, dayStart, localDay } from "../data/agenda";
 import { balance, candidates, defaultDoer, reserved, responsible } from "../data/chores";
 import type { HaConnection } from "../data/ha-transport";
@@ -104,6 +105,7 @@ abstract class HubbubCard extends LitElement {
   static override styles = [
     sharedStyles,
     avatarStyles,
+    pictureStyles,
     css`
       :host {
         display: block;
@@ -232,6 +234,7 @@ class TasksCard extends HubbubCard {
     if (!tasks.length) return html`<p class="empty">${t("today.all_done")}</p>`;
     return html`<ul>${tasks.map((task) => html`<li>
         <button class="check" aria-label=${t("tasks.check")} @click=${() => this.check(store, task)}>✓</button>
+        ${picture(task.icon)}
         <span class="title">${task.title}
           ${task.due && task.due < today ? html`<span class="meta">· ${t("tasks.overdue")}</span>` : nothing}
           ${task.due && task.due > today

@@ -4,6 +4,17 @@ All notable changes are listed here. The project follows semantic versioning.
 
 ## [Unreleased]
 
+### Added
+
+- Tasks and rewards can have a picture, for children who cannot read yet:
+  the task editor and each reward (tap the square in front of it) offer a
+  small grid of emoji, 24 for chores and 23 for rewards (treats, screen time,
+  toys, outings, staying up later, pocket money, ...). The picture shows in
+  the task lists, on Today, on the wall tablet and in the tasks card. The
+  ESP32 display shows a task's chosen picture instead of guessing one from
+  the title; **Automatic** keeps guessing. The display's icon font now also
+  holds the rewards' pictures, for when it shows rewards.
+
 ## [1.3.0] - 2026-12-18
 
 ### Added

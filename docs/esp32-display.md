@@ -16,13 +16,15 @@ included; planning happens in the app.
 - The week needs Hubbub 1.2 or newer; with an older one the tab is not shown.
 - The Tasks tab asks "Who are you?" with a big colored circle for every
   member, so a child finds itself by color and first letter.
-- Chores get a picture when their title has a word Hubbub knows, in English
-  or German: a toothbrush for "Zähne putzen" or "Brush your teeth", a bin for
-  "Müll rausbringen", books for "Hausaufgaben". There are 24 pictures: teeth,
-  trash, laundry, bed, table and dishes, school bag, homework, instrument,
-  dog, cat, rabbit, fish, plants, sweeping, tidying, shower, bath, washing
-  hands, getting dressed, shoes, medicine, mail, shopping, cooking. A task
-  without such a word has no picture. Needs Hubbub 1.2 or newer.
+- Chores get a picture: the one chosen for the task in the app (**Picture**
+  when editing it), or else, with **Automatic**, one for a word in its title
+  that Hubbub knows, in English or German: a toothbrush for "Zähne putzen" or
+  "Brush your teeth", a bin for "Müll rausbringen", books for "Hausaufgaben".
+  There are 24 pictures: teeth, trash, laundry, bed, table and dishes, school
+  bag, homework, instrument, dog, cat, rabbit, fish, plants, sweeping,
+  tidying, shower, bath, washing hands, getting dressed, shoes, medicine,
+  mail, shopping, cooking. A task without a chosen picture or such a word has
+  none. Guessing needs Hubbub 1.2 or newer.
 - **+** on the shopping tab opens pictures of things a family buys often:
   children who cannot read yet tap the banana. The keyboard button next to
   them is for everything else. Something that is already on the list is
@@ -98,7 +100,7 @@ Set these in the `substitutions:` of your device file:
 | `hubbub_accent` | `"#3f88c5"` | the accent color |
 | `hubbub_font` | `Roboto` | any Google font |
 | `hubbub_font_small` / `_body` / `_large` | `"18"` / `"22"` / `"28"` | text sizes |
-| `hubbub_font_icons` | `"44"` | size of the pictures of things to buy |
+| `hubbub_font_icons` | `"44"` | size of the pictures of things to buy and of chores |
 | `hubbub_reset_after` | `2min` | when the display forgets who was using it |
 | `screen_off_after` | `5min` | when the screen switches off (in the examples) |
 
@@ -153,7 +155,9 @@ The mouse is the finger.
   minute, then longer. See [security-model.md](security-model.md).
 - The pictures are emoji drawn from a font on the display (Noto Emoji), in
   one color each. Hubbub sends which ones to offer and their names; the
-  display can only draw those its font holds, which is why the list is fixed.
+  display can only draw those its font holds, which is why the list is fixed,
+  and why the app offers only these for tasks and rewards. The font also
+  holds the rewards' pictures, for when the display shows rewards.
 - What `sensor.hubbub_today` contains is visible to everyone with access to
   Home Assistant, as any entity is. It holds today's overview and the
   events and birthdays of the six days after it, nothing further ahead.

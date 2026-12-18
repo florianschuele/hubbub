@@ -83,8 +83,9 @@ font:
         glyphs:
           - "\U0000e145\U0000e5cd\U0000e5ca\U0000e14a\U0000e312\U0000e5d8\U0000e5c3"
           - "\U0000e88a\U0000ebcc\U0000e2e6\U0000e8cc"
-  # Pictures for things to buy, so children who cannot read yet can add them.
-  # The same emoji as QUICK_ITEMS in custom_components/hubbub/domain/display.py.
+  # Pictures for things to buy, so children who cannot read yet can add them,
+  # and for chores and rewards. The same emoji as QUICK_ITEMS, TASK_PICTURES and
+  # REWARD_PICTURES in custom_components/hubbub/domain/display.py, each once.
   - file: gfonts://Noto Emoji
     id: hubbub_font_icons
     size: ${hubbub_font_icons}
@@ -96,6 +97,7 @@ font:
       - "🐟🍕🥨🥜🍯🧂🍫🍪🍬🍦🧃💧"
       - "☕🧻🧼🧴🪥"
       - "🗑🧺🛏🍽🎒📚🎵🐶🐱🐰🌱🧹🧸🚿🛁👕👟💊📬🛒🍳"
+      - "🍭🍔🧁📺🎮🍿🎲📖🎧🎨⚽🎡🦁🏊🚲⛺🌙💰🎁🏆"
       # pictures:end
 
 lvgl:

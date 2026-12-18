@@ -2,7 +2,8 @@ import { css, html, LitElement, nothing } from "lit";
 import { define } from "../components/define";
 
 import { avatar } from "../components/avatar";
-import { avatarStyles, sharedStyles } from "../components/styles";
+import { picture, pictureGrid } from "../components/pictures";
+import { avatarStyles, pictureStyles, sharedStyles } from "../components/styles";
 import {
   bucket,
   byDue,
@@ -12,6 +13,7 @@ import {
   memberName,
   type Bucket,
 } from "../data/chores";
+import { pictureChoices, TASK_PICTURES } from "../data/pictures";
 import { addDays, localToday, parseRule, WEEKDAYS } from "../data/recurrence";
 import type { Replica } from "../data/replica";
 import type { Assignment, Member, Task } from "../data/types";
@@ -63,6 +65,7 @@ export class HubbubTasksView extends LitElement {
     editing: { state: true },
     choosing: { state: true },
     editorFreq: { state: true },
+    editorIcon: { state: true },
   };
 
   declare replica: Replica;
@@ -74,6 +77,7 @@ export class HubbubTasksView extends LitElement {
   declare editing: string | undefined; // task id, or "new"
   declare choosing: string | undefined; // task id waiting for "who did it?"
   declare editorFreq: string;
+  declare editorIcon: string | null; // the picture chosen in the editor; null = automatic
 
   constructor() {
     super();
@@ -81,6 +85,7 @@ export class HubbubTasksView extends LitElement {
     this.isAdult = false;
     this.filter = "all";
     this.editorFreq = "";
+    this.editorIcon = null;
   }
 
   private members(): Member[] {
@@ -150,6 +155,7 @@ export class HubbubTasksView extends LitElement {
       <li>
         <button class="check" aria-label=${t("tasks.check")} title=${t("tasks.check")}
           @click=${() => this.check(task)}>✓</button>
+        ${picture(task.icon)}
         <div class="body" @click=${() => this.mayEdit(task) && this.edit(task.id)}>
           <span class="title">${task.title}</span>
           <span class="meta">${meta.join(" · ")}</span>
@@ -265,6 +271,7 @@ export class HubbubTasksView extends LitElement {
     this.editing = id;
     const task = id === "new" ? undefined : this.replica.get("tasks", id);
     this.editorFreq = (task?.repeat && parseRule(task.repeat)?.freq) || "";
+    this.editorIcon = task?.icon || null;
   }
 
   private renderEditor() {
@@ -341,6 +348,17 @@ export class HubbubTasksView extends LitElement {
             ${t("tasks.needs_approval")}
           </label>`
         : nothing}
+      <fieldset class="pictures">
+        <legend>${t("pictures.picture")}</legend>
+        ${pictureGrid({
+          pictures: pictureChoices(TASK_PICTURES, task?.icon),
+          current: this.editorIcon,
+          none: t("pictures.automatic"),
+          noneTitle: t("pictures.automatic_hint"),
+          label: t("pictures.picture"),
+          pick: (icon) => (this.editorIcon = icon),
+        })}
+      </fieldset>
       <textarea name="notes" maxlength="1000" placeholder=${t("tasks.notes")}
         .value=${task?.notes ?? ""}></textarea>
       <div class="actions">
@@ -371,6 +389,7 @@ export class HubbubTasksView extends LitElement {
         buildRepeat(freq, Number(data.get("interval") ?? 1), data.getAll("byday").map(String), due) ||
         null,
       notes: String(data.get("notes") ?? "") || null,
+      icon: this.editorIcon,
       // points and approval are for adults to set
       ...(this.isAdult
         ? {
@@ -408,6 +427,7 @@ export class HubbubTasksView extends LitElement {
   static override styles = [
     sharedStyles,
     avatarStyles,
+    pictureStyles,
     css`
       .chips {
         display: flex;
@@ -541,6 +561,9 @@ export class HubbubTasksView extends LitElement {
         font-size: 0.9em;
         color: var(--secondary-text-color, #727272);
         margin-bottom: 4px;
+      }
+      fieldset.pictures {
+        display: block;
       }
       textarea {
         font: inherit;

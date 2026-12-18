@@ -3,7 +3,8 @@ import { define } from "../components/define";
 import { styleMap } from "lit/directives/style-map.js";
 
 import { avatar } from "../components/avatar";
-import { avatarStyles, sharedStyles } from "../components/styles";
+import { picture } from "../components/pictures";
+import { avatarStyles, pictureStyles, sharedStyles } from "../components/styles";
 import { addDays, covers, dayStart, localDay } from "../data/agenda";
 import { balance, bucket, byDue, memberName, reserved, responsible } from "../data/chores";
 import type { HaError, HaWall, WallSession } from "../data/ha-transport";
@@ -364,6 +365,7 @@ export class HubbubWallView extends LitElement {
                   [this.put("completions", ulid(), { task_id: task.id, member_id: session.member_id, due: task.due })],
                   t("wall.great"),
                 )}>✓</button>
+              ${picture(task.icon)}
               <span class="title">${task.title}</span>
               ${task.points ? html`<span class="points">★ ${task.points}</span>` : nothing}
             </li>`,
@@ -382,6 +384,7 @@ export class HubbubWallView extends LitElement {
                       [this.put("redemptions", ulid(), { reward_id: r.id, member_id: session.member_id })],
                       session.is_adult ? t("wall.great") : t("wall.ask_sent"),
                     )}>
+                  ${picture(r.icon)}
                   <span class="title">${r.title}</span>
                   <span class="points">★ ${r.cost}</span>
                   ${asked ? html`<span class="meta">${t("rewards.requested")}</span>` : nothing}
@@ -547,6 +550,7 @@ export class HubbubWallView extends LitElement {
     sharedStyles,
     avatarStyles,
     weatherStyles,
+    pictureStyles,
     css`
       :host {
         /* full screen, over Home Assistant's sidebar and header */
@@ -835,6 +839,9 @@ export class HubbubWallView extends LitElement {
         border-radius: 12px;
         border: 2px solid var(--divider-color, #e0e0e0);
         font-size: inherit;
+      }
+      button.reward .picture {
+        font-size: 2.4em;
       }
       button.reward[disabled] {
         opacity: 0.45;

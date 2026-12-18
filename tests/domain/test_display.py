@@ -24,6 +24,8 @@ from custom_components.hubbub.domain import (
 from .test_household import put
 from .test_notifications import ADMIN, add, at, family
 
+ROOT = Path(__file__).parents[2]
+
 
 def overview(hh: Household, when: str = "2026-12-15T07:00", language: str = "en") -> dict:
     return display.overview(hh, at(when), language)
@@ -332,14 +334,38 @@ def test_pictures() -> None:
     assert set(display.LABELS["de"]) == set(display.LABELS["en"])
 
     # the display's icon font must hold every picture Hubbub can send
-    package = (Path(__file__).parents[2] / "esphome/packages/hubbub-display.yaml").read_text()
-    glyphs = package.split("# pictures:start", 1)[1].split("# pictures:end", 1)[0]
+    package = (ROOT / "esphome/packages/hubbub-display.yaml").read_text()
+    glyphs = "".join(
+        re.findall(
+            r'"([^"]+)"', package.split("# pictures:start", 1)[1].split("# pictures:end", 1)[0]
+        )
+    )
     chores = [e for e, _color, _words in display.TASK_PICTURES]
+    rewards = [e for e, _color in display.REWARD_PICTURES]
     assert len(set(chores)) == len(chores)
-    assert set("".join(re.findall(r'"([^"]+)"', glyphs))) == set(emoji) | set(chores)
+    assert len(set(rewards)) == len(rewards)
+    assert set(glyphs) == set(emoji) | set(chores) | set(rewards)
+    # ESPHome refuses a glyph listed twice
+    assert len(set(glyphs)) == len(glyphs)
     # one glyph each: no joined or colored variants, which the font could not draw
-    assert all(len(e) == 1 for e in emoji + chores)
-    assert all(re.fullmatch("#[0-9a-f]{6}", color) for _e, color, _words in display.TASK_PICTURES)
+    assert all(len(e) == 1 for e in emoji + chores + rewards)
+    colors = [c for _e, c, _words in display.TASK_PICTURES] + [
+        c for _e, c in display.REWARD_PICTURES
+    ]
+    assert all(re.fullmatch("#[0-9a-f]{6}", color) for color in colors)
+
+
+def test_the_app_offers_the_same_pictures() -> None:
+    """The app's picture choosers offer exactly the server's pictures, in order."""
+    source = (ROOT / "frontend/src/data/pictures.ts").read_text()
+
+    def listed(name: str) -> list[str]:
+        found = re.search(rf"export const {name}\b[^=]*=\s*\[(.*?)\];", source, re.DOTALL)
+        assert found, name
+        return re.findall(r'"([^"]+)"', found.group(1))
+
+    assert listed("TASK_PICTURES") == [e for e, _color, _words in display.TASK_PICTURES]
+    assert listed("REWARD_PICTURES") == [e for e, _color in display.REWARD_PICTURES]
 
 
 def test_task_pictures() -> None:
@@ -375,6 +401,50 @@ def test_task_pictures() -> None:
     shown = {t["id"]: t for t in overview(hh)["t"]}
     assert (shown[teeth]["e"], shown[teeth]["k"]) == ("🪥", "#8ecae6")
     assert "e" not in shown[taxes] and "k" not in shown[taxes]
+
+
+def test_chosen_pictures() -> None:
+    picture = display.task_picture
+    # the picture chosen in the app wins over the title
+    assert picture("Zähne putzen", "🐶") == ("🐶", "#c68b59")
+    assert picture("Steuererklärung", "🧹") == ("🧹", "#e0a458")
+    # any picture the display can draw, in the color it has elsewhere; a chore's own first
+    assert picture("Swimming", "🏊") == ("🏊", "#4fa3d1")
+    assert picture("Milk the cow", "🥛") == ("🥛", "#8ecae6")
+    assert picture("Fish food", "🐟") == ("🐟", "#8ecae6")  # not the shopping item's blue
+    # with the variation selector some keyboards add, without stray spaces
+    assert picture("Something", " 🗑\ufe0f ") == ("🗑", "#9aa0a6")
+    # what the display cannot draw falls back to the guess
+    assert picture("Zähne putzen", "🦄") == ("🪥", "#8ecae6")
+    assert picture("Zähne putzen", "mdi:broom") == ("🪥", "#8ecae6")
+    assert picture("Steuererklärung", "👨‍👩‍👧") is None
+    assert picture("Zähne putzen", "") == picture("Zähne putzen", None) == ("🪥", "#8ecae6")
+
+    reward = display.reward_picture
+    assert reward("🍦") == ("🍦", "#ffc8dd")
+    assert reward("🧸") == ("🧸", "#c68b59")
+    assert reward("🪥") == ("🪥", "#8ecae6")  # a chore's picture is fine too
+    assert reward("🦄") is None
+    assert reward(None) is None
+    assert reward("") is None
+
+    hh, ids = family()
+    teeth, taxes, swim = new_ulid(), new_ulid(), new_ulid()
+    hh.apply(
+        [
+            put("tasks", teeth, title="Zähne putzen", icon="🦄", assignees=[ids["mia"]]),
+            put("tasks", taxes, title="Steuererklärung", icon="📬", assignees=[ids["anna"]]),
+            put("tasks", swim, title="Schwimmen", icon="🏊", assignees=[ids["mia"]]),
+        ],
+        ADMIN,
+    )
+    shown = {t["id"]: t for t in overview(hh)["t"]}
+    assert (shown[teeth]["e"], shown[teeth]["k"]) == ("🪥", "#8ecae6")
+    assert (shown[taxes]["e"], shown[taxes]["k"]) == ("📬", "#3f88c5")
+    assert (shown[swim]["e"], shown[swim]["k"]) == ("🏊", "#4fa3d1")
+    # cleared in the app: the guess again
+    hh.apply([put("tasks", taxes, icon=None)], ADMIN)
+    assert "e" not in {t["id"]: t for t in overview(hh)["t"]}[taxes]
 
 
 def test_limits() -> None:

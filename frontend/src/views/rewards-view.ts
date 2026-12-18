@@ -2,9 +2,11 @@ import { css, html, LitElement, nothing } from "lit";
 import { define } from "../components/define";
 
 import { avatar } from "../components/avatar";
-import { avatarStyles, sharedStyles } from "../components/styles";
+import { picture, pictureGrid, shown } from "../components/pictures";
+import { avatarStyles, pictureStyles, sharedStyles } from "../components/styles";
 import { balance, memberName, reserved } from "../data/chores";
 import type { HaAdmin } from "../data/ha-transport";
+import { pictureChoices, REWARD_PICTURES } from "../data/pictures";
 import type { Replica } from "../data/replica";
 import type { Member, Reward } from "../data/types";
 import type { Localize } from "../localize";
@@ -20,6 +22,8 @@ export class HubbubRewardsView extends LitElement {
     isAdmin: { type: Boolean },
     admin: { attribute: false },
     redeeming: { state: true },
+    picking: { state: true },
+    newIcon: { state: true },
     message: { state: true },
   };
 
@@ -31,6 +35,8 @@ export class HubbubRewardsView extends LitElement {
   declare isAdmin: boolean;
   declare admin: HaAdmin | undefined;
   declare redeeming: string | undefined;
+  declare picking: string | undefined; // reward id, or "new", whose picture is being chosen
+  declare newIcon: string | null; // the picture for the reward being added
   declare message: string | undefined;
 
   constructor() {
@@ -38,6 +44,7 @@ export class HubbubRewardsView extends LitElement {
     this.me = null;
     this.isAdult = false;
     this.isAdmin = false;
+    this.newIcon = null;
   }
 
   private members(): Member[] {
@@ -78,10 +85,14 @@ export class HubbubRewardsView extends LitElement {
         <ul>${this.rewards().map((r) => this.renderReward(r))}</ul>
         ${this.isAdmin
           ? html`<form class="add" @submit=${this.addReward}>
+              ${this.pictureSlot("new", this.newIcon)}
               <input name="title" required maxlength="120" placeholder=${t("rewards.title")} />
               <input name="cost" type="number" min="1" max="1000000" required
                 placeholder=${t("rewards.cost")} class="cost" />
               <button class="primary" type="submit">+</button>
+              ${this.picking === "new"
+                ? this.renderPictures(this.newIcon, (icon) => (this.newIcon = icon))
+                : nothing}
             </form>`
           : nothing}
       </section>
@@ -93,6 +104,7 @@ export class HubbubRewardsView extends LitElement {
   private renderReward(reward: Reward) {
     const t = this.localize;
     return html`<li class=${reward.active === false ? "inactive" : ""}>
+      ${this.isAdmin ? this.pictureSlot(reward.id, reward.icon) : picture(reward.icon)}
       <span class="body">
         <span class="title">${reward.title}</span>
         ${reward.active === false ? html`<span class="meta">${t("rewards.inactive")}</span>` : nothing}
@@ -107,6 +119,13 @@ export class HubbubRewardsView extends LitElement {
               this.replica.delete("rewards", reward.id)}>×</button>`
         : nothing}
     </li>
+    ${this.picking === reward.id
+      ? html`<li class="chooser">
+          ${this.renderPictures(reward.icon, (icon) => {
+            if (icon !== (reward.icon || null)) this.replica.put("rewards", reward.id, { icon });
+          })}
+        </li>`
+      : nothing}
     ${this.redeeming === reward.id
       ? html`<li class="chooser">
           ${this.members().map((m) => {
@@ -119,6 +138,29 @@ export class HubbubRewardsView extends LitElement {
           <button class="icon" @click=${() => (this.redeeming = undefined)}>×</button>
         </li>`
       : nothing}`;
+  }
+
+  /** The picture of a reward (or the one being added); tap to choose another (admins). */
+  private pictureSlot(id: string, icon: string | null) {
+    const t = this.localize;
+    return html`<button type="button" class="picture-slot ${icon ? "" : "empty"}"
+      aria-label=${t("pictures.choose")} title=${t("pictures.choose")}
+      aria-expanded=${this.picking === id ? "true" : "false"}
+      @click=${() => (this.picking = this.picking === id ? undefined : id)}>${icon ? shown(icon) : "+"}</button>`;
+  }
+
+  private renderPictures(current: string | null, pick: (icon: string | null) => void) {
+    const t = this.localize;
+    return pictureGrid({
+      pictures: pictureChoices(REWARD_PICTURES, current),
+      current,
+      none: t("pictures.none"),
+      label: t("pictures.picture"),
+      pick: (icon) => {
+        this.picking = undefined;
+        pick(icon);
+      },
+    });
   }
 
   private renderRedeem(reward: Reward) {
@@ -230,8 +272,10 @@ export class HubbubRewardsView extends LitElement {
     const cost = Math.floor(Number(data.get("cost")));
     if (!title || !(cost > 0)) return;
     const position = Math.max(0, ...this.rewards().map((r) => r.position ?? 0)) + 1;
-    this.replica.create("rewards", { title, cost, active: true, position });
+    this.replica.create("rewards", { title, cost, icon: this.newIcon, active: true, position });
     form.reset();
+    this.newIcon = null;
+    if (this.picking === "new") this.picking = undefined;
   }
 
   private async adjust(e: Event) {
@@ -251,6 +295,7 @@ export class HubbubRewardsView extends LitElement {
   static override styles = [
     sharedStyles,
     avatarStyles,
+    pictureStyles,
     css`
       .balances {
         display: flex;
@@ -311,7 +356,8 @@ export class HubbubRewardsView extends LitElement {
         flex: 1;
         display: flex;
         flex-direction: column;
-        min-width: 0;
+        /* on a narrow phone the buttons move to a line of their own */
+        min-width: 7em;
       }
       .meta {
         color: var(--secondary-text-color, #727272);
@@ -332,10 +378,13 @@ export class HubbubRewardsView extends LitElement {
       }
       .add input:not(.cost) {
         flex: 1;
-        min-width: 8em;
+        min-width: 5em;
       }
       .add .cost {
         width: 7em;
+      }
+      .add .picture-grid {
+        flex-basis: 100%;
       }
       .requests {
         border-color: var(--warning-color, #ffa600);
