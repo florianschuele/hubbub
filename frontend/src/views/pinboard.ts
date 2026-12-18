@@ -12,7 +12,7 @@ import type { Localize } from "../localize";
 /** Paper colors a note can have; the first is the default. */
 export const NOTE_COLORS = ["#fff3b0", "#ffd6e0", "#cdeac0", "#c9e4ff", "#e5d4ff"];
 
-/** Notes on the fridge: anyone can pin one, anyone can take it down. */
+/** Notes on the fridge: anyone can pin one, change it (a tap on it) or take it down. */
 export class HubbubPinboard extends LitElement {
   static override properties = {
     replica: { attribute: false },
@@ -21,6 +21,7 @@ export class HubbubPinboard extends LitElement {
     /** the wall shows notes big and without the date field */
     large: { type: Boolean, reflect: true },
     adding: { state: true },
+    editing: { state: true },
   };
 
   declare replica: Replica;
@@ -28,6 +29,7 @@ export class HubbubPinboard extends LitElement {
   declare revision: number;
   declare large: boolean;
   declare adding: boolean;
+  declare editing: Note | undefined;
 
   constructor() {
     super();
@@ -41,10 +43,10 @@ export class HubbubPinboard extends LitElement {
     return html`
       <header>
         <h2>${t("notes.title")}</h2>
-        <button class="icon" aria-label=${t("notes.add")} aria-expanded=${this.adding}
-          @click=${() => this.toggle()}>${this.adding ? "×" : "+"}</button>
+        <button class="icon" aria-label=${t("notes.add")} aria-expanded=${this.adding || !!this.editing}
+          @click=${() => this.toggle()}>${this.adding || this.editing ? "×" : "+"}</button>
       </header>
-      ${this.adding ? this.renderForm() : nothing}
+      ${this.adding || this.editing ? this.renderForm(this.editing) : nothing}
       ${notes.length
         ? html`<ul>${notes.map((note) => this.renderNote(note))}</ul>`
         : this.adding
@@ -57,7 +59,7 @@ export class HubbubPinboard extends LitElement {
     const t = this.localize;
     const color = note.color ?? NOTE_COLORS[0];
     return html`<li style=${styleMap({ background: color })}>
-      <p>${note.text}</p>
+      <p role="button" tabindex="0" aria-label=${t("notes.edit")} @click=${() => this.edit(note)}>${note.text}</p>
       ${note.until
         ? html`<span class="until">${t("notes.until", {
             day: new Date(`${note.until}T12:00:00`).toLocaleDateString(undefined, {
@@ -72,48 +74,68 @@ export class HubbubPinboard extends LitElement {
     </li>`;
   }
 
-  private renderForm() {
+  private renderForm(note?: Note) {
     const t = this.localize;
-    return html`<form @submit=${this.add}>
-      <textarea name="text" required maxlength="500" rows="3" placeholder=${t("notes.placeholder")}></textarea>
+    const current = note?.color ?? NOTE_COLORS[0];
+    return html`<form @submit=${this.save}>
+      <textarea name="text" required maxlength="500" rows="3" placeholder=${t("notes.placeholder")}
+        .value=${note?.text ?? ""}></textarea>
       <div class="row">
         <div class="colors" role="radiogroup" aria-label=${t("notes.color")}>
           ${NOTE_COLORS.map(
-            (c, i) => html`<label style=${styleMap({ background: c })}>
-              <input type="radio" name="color" value=${c} ?checked=${i === 0} />
+            (c) => html`<label style=${styleMap({ background: c })}>
+              <input type="radio" name="color" value=${c} ?checked=${c === current} />
             </label>`,
           )}
         </div>
         ${this.large
           ? nothing
           : html`<label class="until-field">${t("notes.until_field")}
-              <input type="date" name="until" min=${localToday()} />
+              <input type="date" name="until" min=${localToday()} .value=${note?.until ?? ""} />
             </label>`}
-        <button type="submit" class="primary">${t("notes.pin")}</button>
+        <button type="submit" class="primary">${note ? t("common.save") : t("notes.pin")}</button>
       </div>
     </form>`;
   }
 
   private toggle() {
-    this.adding = !this.adding;
-    if (this.adding) {
-      this.updateComplete.then(() => this.renderRoot.querySelector("textarea")?.focus());
+    if (this.editing) {
+      this.editing = undefined;
+      return;
     }
+    this.adding = !this.adding;
+    if (this.adding) this.focusText();
   }
 
-  private add(e: Event) {
+  private edit(note: Note) {
+    this.adding = false;
+    this.editing = note;
+    this.focusText();
+  }
+
+  private focusText() {
+    this.updateComplete.then(() => this.renderRoot.querySelector("textarea")?.focus());
+  }
+
+  private save(e: Event) {
     e.preventDefault();
     const data = new FormData(e.target as HTMLFormElement);
     const text = String(data.get("text") ?? "").trim();
     if (!text) return;
     const color = String(data.get("color") ?? "");
-    this.replica.create("notes", {
+    const fields = {
       text,
       color: color && color !== NOTE_COLORS[0] ? color : null,
-      until: String(data.get("until") ?? "") || null,
-      position: nextNotePosition(this.replica),
-    });
+      // the wall has no date field: a note keeps its date there
+      ...(this.large ? {} : { until: String(data.get("until") ?? "") || null }),
+    };
+    if (this.editing) {
+      this.replica.put("notes", this.editing.id, fields);
+    } else {
+      this.replica.create("notes", { until: null, ...fields, position: nextNotePosition(this.replica) });
+    }
     this.adding = false;
+    this.editing = undefined;
   }
 
   static override styles = [
@@ -147,6 +169,7 @@ export class HubbubPinboard extends LitElement {
         min-height: 56px;
       }
       li p {
+        cursor: pointer;
         margin: 0;
         white-space: pre-wrap;
         overflow-wrap: anywhere;

@@ -1,7 +1,9 @@
 # Lights and heating in the app
 
 The phone app can switch lights and sockets and turn the heating up or down,
-for whoever holds a paired phone or tablet, children included. An admin
+for whoever holds a paired phone or tablet, children included. The
+[wall tablet](wall-tablet.md) shows the same things under its **Lights** and
+**Heating** tabs. An admin
 decides which lights, switches and thermostats appear; nothing else in Home
 Assistant can be reached this way.
 
@@ -45,6 +47,7 @@ is no PIN. So tick only what anyone in the family may switch, and leave
 heating that must not be turned up off the list.
 
 Each switch and each temperature from a phone fires a `hubbub_home_action`
-event with the member and the device, for the logbook or an automation. A
+event with the member and the device (from the wall tablet: its Home
+Assistant user), for the logbook or an automation. A
 phone may do 30 of these a minute. Revoking a phone (Devices) ends it at
 once. The [security model](security-model.md) has the details.

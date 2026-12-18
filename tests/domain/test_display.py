@@ -424,6 +424,15 @@ def test_the_app_offers_the_same_pictures() -> None:
     assert listed("REWARD_PICTURES") == [e for e, _color in display.REWARD_PICTURES]
 
 
+def test_the_wall_offers_the_same_things_to_buy() -> None:
+    """The wall's pictures for the shopping list are the display's, in order."""
+    source = (ROOT / "frontend/src/data/shopping.ts").read_text()
+    found = re.search(r"export const QUICK_ITEMS\b[^=]*=\s*\[(.*?)\n\];", source, re.DOTALL)
+    assert found
+    rows = re.findall(r'\["([^"]+)", "([^"]+)", "([^"]+)", "([^"]+)"\]', found.group(1))
+    assert tuple(rows) == display.QUICK_ITEMS
+
+
 def test_task_pictures() -> None:
     picture = display.task_picture
     # whole words in either language, whatever the capitals

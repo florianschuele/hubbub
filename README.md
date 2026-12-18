@@ -88,10 +88,14 @@ made up.
 - **Today**: weather, what's left of today's schedule, tomorrow, what's due,
   today's meals, the pinboard and upcoming birthdays, on the phone (the first tab) and in the panel. The
   weather comes from any `weather` entity an admin picks.
-- **Wall mode** (`/hubbub/wall`) for a shared tablet, full screen: clock and
-  weather, the coming week with its meals, everyone with their chores and
-  points, the shopping list and the pinboard. Tap your name (and PIN) to check off chores, see your day and
-  ask for rewards; parents approve with their PIN. Dims to a slowly moving
+- **Wall mode** (`/hubbub/wall`) for a shared tablet, full screen, with tabs
+  like the ESP32 display: clock and weather, the coming week with its meals,
+  everyone with their chores and points, the shopping list and the pinboard;
+  the calendar as a list, a day with a column per member or a week; the
+  shopping list with pictures to tap; and the lights and heating picked for
+  the phones. Tap your name (and PIN) to check off chores, see your day and
+  ask for rewards; parents approve with their PIN, and add or change events
+  and tasks with it. Dims to a slowly moving
   clock at night and keeps running for weeks on its own (reconnects after
   restarts, optional nightly refresh). See
   [docs/wall-tablet.md](docs/wall-tablet.md).

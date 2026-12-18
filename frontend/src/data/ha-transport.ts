@@ -1,6 +1,7 @@
 /** Transport over Home Assistant's WebSocket (HA panel and wall tablet). */
 
 import type { CreatedFeed, Feed, FeedScope } from "./feeds";
+import type { HomeApi, HomeThing } from "./home";
 import type { IcsDrafts } from "./ics-import";
 import type { Op, OpResult, PointsEntry, SyncResponse, Transport } from "./types";
 
@@ -55,6 +56,43 @@ export class HaWall {
     });
   lock = (token: string) =>
     this.connection.sendMessagePromise<null>({ type: "hubbub/wall/lock", token });
+}
+
+/**
+ * Lights and heating on the wall tablet: what an admin picked for the phones,
+ * over Home Assistant's WebSocket, as the user logged in there.
+ */
+export class HaHome implements HomeApi {
+  constructor(private readonly connection: HaConnection) {}
+
+  /** The things now and whenever they change; returns the unsubscribe. */
+  subscribe(onThings: (things: HomeThing[]) => void): Promise<() => Promise<void>> {
+    return this.connection.subscribeMessage<{ things: HomeThing[] }>((m) => onThings(m.things), {
+      type: "hubbub/home/subscribe",
+    });
+  }
+
+  things = () =>
+    new Promise<HomeThing[]>((resolve, reject) => {
+      let stop: (() => Promise<void>) | undefined;
+      let first: HomeThing[] | undefined;
+      this.subscribe((things) => {
+        first ??= things;
+        resolve(things);
+        void stop?.();
+      }).then((unsubscribe) => {
+        stop = unsubscribe;
+        if (first) void unsubscribe();
+      }, reject);
+    });
+
+  private act = (body: Record<string, unknown>) =>
+    this.connection
+      .sendMessagePromise<{ things: HomeThing[] }>({ type: "hubbub/home/act", ...body })
+      .then((r) => r.things);
+
+  switchTo = (id: string, on: boolean) => this.act({ entity_id: id, on });
+  setTemperature = (id: string, temperature: number) => this.act({ entity_id: id, temperature });
 }
 
 export interface HaUser {

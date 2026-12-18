@@ -11,6 +11,24 @@ All notable changes are listed here. The project follows semantic versioning.
   who cooks. Holding a meal changes or deletes it, also with an adult's PIN;
   its ingredients, notes and recipe link stay as they are. The Day view shows
   the day's meals above the hours.
+- The wall tablet does what the ESP32 display does, with a tab bar along the
+  bottom: Overview, Calendar, Shopping, and Lights and Heating when something
+  is picked for the phones.
+  - Calendar as a list, a day with a column per member (each event a block
+    from start to end, side by side when they overlap, a red line for now) or
+    a week with a column per day; includes the calendars from Home Assistant.
+  - Shopping with the display's grid of pictures and the keyboard; an item
+    already on the list is not added twice, a ticked-off one comes back. Hold
+    an item to rename or delete it.
+  - Adults add and change events and tasks on the wall with their PIN (hold an
+    entry to change it); repeating ones are changed in the app.
+  - The 🛒 next to a meal puts its ingredients on a shopping list.
+  - Notes on the pinboard can be changed by tapping their text.
+  - Rewards show a bar for the points saved up and how many are still to go.
+- `hubbub/home/subscribe` and `hubbub/home/act` over the WebSocket: the
+  lights and thermostats picked for the phones, for any Home Assistant user
+  allowed to control them; switching fires `hubbub_home_action` with the
+  `user_id`.
 
 ## [1.5.0] - 2026-12-18
 

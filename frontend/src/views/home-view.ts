@@ -5,7 +5,7 @@ import { byArea, type HomeApi, type HomeThing, stepTarget } from "../data/home";
 import type { Localize } from "../localize";
 import { sharedStyles } from "../components/styles";
 
-type Part = "lights" | "heating";
+export type Part = "lights" | "heating";
 
 /** How long after the last tap on − or + the temperature goes out. */
 const SEND_AFTER_MS = 1200;
@@ -21,6 +21,8 @@ export class HubbubHomeView extends LitElement {
     api: { attribute: false },
     things: { attribute: false },
     localize: { attribute: false },
+    only: { attribute: false },
+    wide: { type: Boolean, reflect: true },
     showing: { state: true },
     switched: { state: true },
     wanted: { state: true },
@@ -30,6 +32,10 @@ export class HubbubHomeView extends LitElement {
   declare api: HomeApi;
   declare things: HomeThing[];
   declare localize: Localize;
+  /** one part only, without the switch between them (the wall has a tab for each) */
+  declare only: Part | undefined;
+  /** a big screen: the rooms side by side, bigger tiles */
+  declare wide: boolean;
   declare showing: Part;
   /** tapped, not yet confirmed: shown so until Home Assistant agrees */
   declare switched: Record<string, boolean>;
@@ -42,6 +48,7 @@ export class HubbubHomeView extends LitElement {
   constructor() {
     super();
     this.things = [];
+    this.wide = false;
     this.switched = {};
     this.wanted = {};
     this.showing = localStorage.getItem("hubbub.app.home") === "heating" ? "heating" : "lights";
@@ -71,9 +78,9 @@ export class HubbubHomeView extends LitElement {
     const t = this.localize;
     const lights = this.things.filter((thing) => thing.kind !== "climate");
     const heating = this.things.filter((thing) => thing.kind === "climate");
-    const part: Part = !heating.length ? "lights" : !lights.length ? "heating" : this.showing;
+    const part: Part = this.only ?? (!heating.length ? "lights" : !lights.length ? "heating" : this.showing);
     return html`
-      ${lights.length && heating.length
+      ${lights.length && heating.length && !this.only
         ? html`<div class="parts" role="tablist">
             ${(["lights", "heating"] as Part[]).map(
               (p) => html`<button role="tab" aria-selected=${part === p ? "true" : "false"}
@@ -270,6 +277,31 @@ export class HubbubHomeView extends LitElement {
       .tile:disabled {
         opacity: 0.5;
         cursor: default;
+      }
+      :host([wide]) {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+        gap: 4px 28px;
+        align-content: start;
+      }
+      :host([wide]) .parts,
+      :host([wide]) .error {
+        grid-column: 1 / -1;
+      }
+      :host([wide]) .tiles {
+        grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+        gap: 14px;
+      }
+      :host([wide]) .tile {
+        min-height: 140px;
+        justify-content: center;
+        font-size: 1.15rem;
+      }
+      :host([wide]) .tile .symbol {
+        font-size: 2.6rem;
+      }
+      :host([wide]) h3 {
+        font-size: 1.05rem;
       }
       .rows {
         display: flex;

@@ -11,6 +11,7 @@ import {
   type HaConnection,
   HaTransport,
   type HaUser,
+  HaHome,
   HaWall,
   type HubbubInfo,
 } from "../data/ha-transport";
@@ -80,6 +81,7 @@ export class HubbubPanel extends LitElement {
   private readIcs?: (text: string) => Promise<IcsDrafts>;
   private admin?: HaAdmin;
   private wall?: HaWall;
+  private home?: HaHome;
   private localize: Localize = localizer(undefined);
   private connected = false;
 
@@ -118,6 +120,7 @@ export class HubbubPanel extends LitElement {
     this.readIcs = (text: string) => transport.readIcs(text);
     this.admin = new HaAdmin(this.hass.connection);
     this.wall = new HaWall(this.hass.connection);
+    this.home = new HaHome(this.hass.connection);
     const replica = new Replica();
     this.replica = replica;
     replica.addEventListener("change", () => this.revision++);
@@ -158,7 +161,7 @@ export class HubbubPanel extends LitElement {
     if (this.wallMode) {
       return this.replica && this.info && this.wall
         ? html`<hubbub-wall-view .replica=${this.replica} .localize=${this.localize}
-            .revision=${this.revision} .wall=${this.wall}
+            .revision=${this.revision} .wall=${this.wall} .home=${this.home}
             .householdName=${this.info.household_name} .status=${this.engine?.status ?? "idle"}
             @exit=${() => this.navigate("")}></hubbub-wall-view>`
         : nothing;
