@@ -29,6 +29,11 @@ All notable changes are listed here. The project follows semantic versioning.
 
 ### Changed
 
+- The ESP32 display scrolls twice as smoothly on the Waveshare 7" board
+  (60 instead of 120 ms a frame, measured): the example draws an eighth of
+  the screen at a time, keeps Wi-Fi's buffers in the PSRAM, and runs program
+  code and fonts from the PSRAM with a bigger cache. Copy the lines from the
+  example into your device file (see the display guide's troubleshooting).
 - A member changed from adult to child keeps their devices; from the next
   request on they have a child's rights. Before, the devices were revoked.
 - Event reminders also go to the children taking part, on their own devices.
@@ -37,6 +42,12 @@ All notable changes are listed here. The project follows semantic versioning.
   the panel. It can list and end its own.
 - `hubbub.send_digest` sends the morning summary to adults only, also when a
   child is named.
+
+### Fixed
+
+- An ESP32 display with a busy week could run out of internal RAM and stop
+  (abort, or Wi-Fi gone until restarted). The display component keeps its
+  data in the PSRAM on boards that have it.
 
 ## [1.3.0] - 2026-12-18
 

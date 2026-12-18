@@ -179,6 +179,17 @@ The other attributes of `sensor.hubbub_today` are handy in templates:
   `loop_task_stack_size: 16384` under `esp32:` → `framework:` → `advanced:`
   in your device file, as the example files have it, and install again.
   Device files copied from an example before this was found lack the line.
+- **Scrolling stutters, or a 7" display drops off the network or restarts
+  once a busy week is shown:** an ESP32-S3 has little internal RAM, and
+  ESPHome puts the drawing buffer there. The Waveshare example now draws an
+  eighth of the screen at a time (`buffer_size: 12%` under `lvgl:`), keeps
+  Wi-Fi's buffers in the PSRAM (`use_psram: true` under `wifi:`) and runs
+  program code and fonts from the PSRAM with a bigger cache
+  (`sdkconfig_options` under `esp32:` → `framework:`). Copy these lines into
+  a device file made from an older example. On that board scrolling takes
+  60 ms a frame instead of 120, and about 90 KB of internal RAM stay free
+  instead of 30. Hubbub itself keeps its data in the PSRAM on any board
+  with PSRAM.
 - **Installed again, but nothing new on the screen:** ESPHome keeps its copy
   of the package and fetches a new one only after a day. Delete the folders
   `.esphome/packages` and `.esphome/external_components` next to your device

@@ -7,6 +7,9 @@
 #include "esphome/core/hal.h"
 #include "esphome/core/helpers.h"
 #include "esphome/core/log.h"
+#if defined(USE_ESP32) && defined(CONFIG_SPIRAM)
+#include "esp_heap_caps.h"
+#endif
 #ifdef USE_API
 #include "esphome/components/api/api_server.h"
 #endif
@@ -179,6 +182,15 @@ static void plain(lv_obj_t *obj) {
 }
 
 void HubbubDisplay::setup() {
+#if defined(USE_ESP32) && defined(CONFIG_SPIRAM)
+  // ESPHome lets malloc() use only the internal RAM, of which an S3 with Wi-Fi and a
+  // 7" screen has about 20 KB left. Hubbub's data alone needs more than that when a
+  // family is busy, and running out aborts. From here on, allocations from 64 bytes
+  // up go to the PSRAM, and either kind falls back to the other when its own is full
+  // (what CONFIG_SPIRAM_USE_MALLOC does). Wi-Fi, DMA and task stacks ask for
+  // internal RAM explicitly and are not affected.
+  heap_caps_malloc_extmem_enable(64);
+#endif
   this->source_->add_on_state_callback([this](const std::string &state) { this->pending_json_ = state; });
   if (!this->source_->state.empty())
     this->pending_json_ = this->source_->state;
