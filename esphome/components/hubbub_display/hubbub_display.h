@@ -34,6 +34,7 @@ struct Event {
   bool has_color{false};
   std::string id, at;    // only for an event this display may change; at: "HH:MM", or "" all day
   std::vector<int> who;  // member indexes
+  int from{-1}, to{-1};  // minutes after midnight on the day; -1: all day
 };
 
 struct Meal {
@@ -227,6 +228,18 @@ class HubbubDisplay : public Component {
   void render_header_();
   void render_today_();
   void render_week_();
+  // the calendar tab as a list, or the day or the week on a time grid
+  void render_views_();
+  void render_day_grid_();
+  void render_week_grid_();
+  const std::vector<Event> &events_on_(size_t day) const;
+  lv_obj_t *time_grid_(int from, int to);
+  lv_obj_t *grid_block_(const Event &event, int32_t x, int32_t width, uint32_t color,
+                        const std::vector<uint32_t> &more, bool with_time);
+  void all_day_chip_(lv_obj_t *parent, const std::string &text, uint32_t color, bool birthday, bool narrow);
+  void grid_scroll_to_(int first, bool today);
+  void place_now_line_();
+  int now_hour_() const;
   lv_obj_t *avatar_(lv_obj_t *parent, const Member &member, int size, const lv_font_t *font);
   lv_obj_t *event_row_(lv_obj_t *parent, uint32_t color, const std::string &when, const std::string &title);
   void meal_row_(lv_obj_t *parent, const Meal &meal, int tab, size_t index);
@@ -355,6 +368,12 @@ class HubbubDisplay : public Component {
   std::string selected_id_;
   std::map<std::string, uint32_t> done_;  // tapped (ID -> when), waiting for Home Assistant
   int last_minute_{-1};
+  int cal_view_{0};      // VIEW_*: the list, a day, or the week
+  size_t cal_day_{0};    // the day the day view shows (0: today)
+  bool grid_fresh_{false};  // another view or day: scroll to what matters, not to where it was
+  int32_t grid_scroll_{-1};
+  int grid_from_{0}, grid_to_{24};  // the hours on the grid
+  lv_obj_t *grid_{nullptr}, *now_line_{nullptr};
   bool was_connected_{true};
 
   // widgets

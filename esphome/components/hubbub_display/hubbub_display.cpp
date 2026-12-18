@@ -38,6 +38,17 @@ static const int KIND_NOTE = 15;      // a note on the today tab (held to change
 static const int KIND_EVENT = 16;     // an event (index: day * EVENT_STRIDE + n), held to change it
 static const int KIND_DELETE = 17;    // the trash on a sheet that changes something
 static const int KIND_HOME = 18;      // on the home tab (index: thing * HOME_STRIDE + HOME_*)
+static const int KIND_VIEW = 19;      // List, Day or Week on the calendar tab (index: VIEW_*)
+static const int KIND_DAY_STEP = 20;  // the arrows over the day view (index: 0 back, 1 on)
+static const int KIND_OPEN_DAY = 21;  // a day's name or event in the week view (index: day)
+static const int VIEW_LIST = 0;
+static const int VIEW_DAY = 1;
+static const int VIEW_WEEK = 2;
+static const int GRID_HOUR = 40;          // pixels an hour takes on the time grid
+static const int GRID_MIN_BLOCK = 24;     // the smallest event on it, so its title shows
+static const size_t GRID_MAX_BLOCKS = 64; // per view, to keep the objects few
+static const uint32_t NOW_RED = 0xff453a;
+static const uint32_t BIRTHDAY = 0xff6f91;
 static const size_t HOME_STRIDE = 4;
 static const int HOME_SWITCH = 0;
 static const int HOME_DOWN = 1;
@@ -134,6 +145,12 @@ static const char *const SYMBOL_BULB = "\xEE\x83\xB0";       // U+E0F0
 static const char *const SYMBOL_PLUG = "\xEE\x98\xBC";       // U+E63C
 static const char *const SYMBOL_THERMOSTAT = "\xEE\x87\xBF"; // U+E1FF
 static const char *const SYMBOL_REMOVE = "\xEE\x85\x9B";     // U+E15B
+static const char *const SYMBOL_LIST = "\xEE\xA3\xAF";       // U+E8EF
+static const char *const SYMBOL_DAY = "\xEE\xA3\xAD";        // U+E8ED
+static const char *const SYMBOL_WEEK_VIEW = "\xEE\xA3\xB3";  // U+E8F3
+static const char *const SYMBOL_LEFT = "\xEE\x97\x8B";       // U+E5CB
+static const char *const SYMBOL_RIGHT = "\xEE\x97\x8C";      // U+E5CC
+static const char *const SYMBOL_CAKE = "\xEE\x9F\xA9";       // U+E7E9
 
 // The keyboard. \x01 is shift, \x02 backspace, \x03 "put it on the list".
 static const int KB_LOWER = 0;
@@ -214,6 +231,41 @@ static void on_key(lv_event_t *e) {
   uint32_t button = lv_buttonmatrix_get_selected_button(keys);
   if (button != LV_BUTTONMATRIX_BUTTON_NONE)
     display->key(lv_buttonmatrix_get_button_text(keys, button));
+}
+
+// "16:30", "4:30 PM": minutes after midnight, or -1
+static int clock_minutes(const std::string &text) {
+  int hour = 0, minute = 0;
+  char half[3] = {0};
+  if (sscanf(text.c_str(), "%d:%d %2s", &hour, &minute, half) < 2 || hour > 23 || minute > 59)
+    return -1;
+  if ((half[0] == 'P' || half[0] == 'p') && hour < 12)
+    hour += 12;
+  else if ((half[0] == 'A' || half[0] == 'a') && hour == 12)
+    hour = 0;
+  return hour * 60 + minute;
+}
+
+// Where an event sits on the time grid. A Hubbub before 1.5 sends no "g": an event
+// with a start time then takes an hour from it.
+static void read_span(JsonObject e, Event &event) {
+  JsonArray span = e["g"];
+  if (span.size() == 2) {
+    event.from = std::max(0, std::min(1440, span[0].as<int>()));
+    event.to = std::max(event.from, std::min(1440, span[1].as<int>()));
+    return;
+  }
+  int start = clock_minutes(event.at.empty() ? event.time : event.at);
+  if (start >= 0) {
+    event.from = start;
+    event.to = std::min(1440, start + 60);
+  }
+}
+
+// White or dark writing, whichever reads better on the color
+static uint32_t ink_on(uint32_t color) {
+  uint32_t r = (color >> 16) & 0xff, g = (color >> 8) & 0xff, b = color & 0xff;
+  return (r * 299 + g * 587 + b * 114) / 1000 > 165 ? 0x1b1f23 : 0xffffff;
 }
 
 static void plain(lv_obj_t *obj) {
@@ -401,6 +453,7 @@ void HubbubDisplay::parse_(const std::string &text) {
     event.at = e["at"] | "";
     for (JsonVariant w : e["w"].as<JsonArray>())
       event.who.push_back(w.as<int>());
+    read_span(e, event);
     this->events_.push_back(std::move(event));
   }
   this->more_events_ = doc["more"] | 0;
@@ -432,6 +485,7 @@ void HubbubDisplay::parse_(const std::string &text) {
       event.at = e["at"] | "";
       for (JsonVariant w : e["w"].as<JsonArray>())
         event.who.push_back(w.as<int>());
+      read_span(e, event);
       day.events.push_back(std::move(event));
     }
     for (JsonVariant b : d["b"].as<JsonArray>())
@@ -680,6 +734,28 @@ void HubbubDisplay::tapped(Row *row) {
       return;
     case KIND_HOME:
       this->home_tapped_(row->index / HOME_STRIDE, static_cast<int>(row->index % HOME_STRIDE));
+      return;
+    case KIND_VIEW:
+      if (this->cal_view_ != static_cast<int>(row->index)) {
+        this->cal_view_ = static_cast<int>(row->index);
+        this->grid_fresh_ = true;
+        this->dirty_ |= DIRTY_WEEK;
+      }
+      return;
+    case KIND_DAY_STEP: {
+      size_t day = row->index ? this->cal_day_ + 1 : this->cal_day_ - 1;
+      if ((row->index || this->cal_day_ > 0) && day < this->week_.size()) {
+        this->cal_day_ = day;
+        this->grid_fresh_ = true;
+        this->dirty_ |= DIRTY_WEEK;
+      }
+      return;
+    }
+    case KIND_OPEN_DAY:
+      this->cal_view_ = VIEW_DAY;
+      this->cal_day_ = row->index;
+      this->grid_fresh_ = true;
+      this->dirty_ |= DIRTY_WEEK;
       return;
     case KIND_MEAL: {
       size_t day = row->index / MEAL_STRIDE, n = row->index % MEAL_STRIDE;
@@ -1107,6 +1183,7 @@ void HubbubDisplay::update_header_() {
   if (this->h12_ && text[0] == '0')
     text.erase(0, 1);
   lv_label_set_text(this->clock_label_, text.c_str());
+  this->place_now_line_();
 #endif
 }
 
@@ -1153,6 +1230,11 @@ void HubbubDisplay::render_next_() {
       break;
     case TAB_WEEK: {
       int32_t scroll = lv_obj_get_scroll_y(this->week_tab_);
+      // the time grid keeps its place too, unless another view or day was chosen
+      this->grid_scroll_ = this->grid_ != nullptr && !this->grid_fresh_ ? lv_obj_get_scroll_y(this->grid_) : -1;
+      this->grid_fresh_ = false;
+      this->grid_ = nullptr;
+      this->now_line_ = nullptr;
       lv_obj_clean(this->week_tab_);
       this->render_week_();
       lv_obj_update_layout(this->week_tab_);
@@ -1886,6 +1968,20 @@ void HubbubDisplay::render_week_() {
   uint32_t muted = this->color_(0x6b7280, 0x9aa0a6);
   const lv_font_t *small = this->font_small_->get_lv_font();
   const lv_font_t *body = this->font_body_->get_lv_font();
+  if (this->cal_day_ >= this->week_.size())
+    this->cal_day_ = 0;
+  bool grid = this->cal_view_ != VIEW_LIST && !this->week_.empty();
+  // a grid scrolls itself under the switch and its headings; the list scrolls as a whole
+  lv_obj_set_scrollable(this->week_tab_, !grid);
+  lv_obj_set_style_pad_row(this->week_tab_, grid ? 6 : 10, 0);
+  this->render_views_();
+  if (grid) {
+    if (this->cal_view_ == VIEW_DAY)
+      this->render_day_grid_();
+    else
+      this->render_week_grid_();
+    return;
+  }
   for (size_t i = 0; i < this->week_.size(); i++) {
     const Day &day = this->week_[i];
     // the day on the left, what happens on it on the right
@@ -1923,6 +2019,544 @@ void HubbubDisplay::render_week_() {
     this->plus_(this->week_tab_, KIND_FORM_OPEN, this->rows_[TAB_WEEK]);
     this->rows_[TAB_WEEK].back()->index = FORM_EVENT;
   }
+}
+
+// ------------------------------------------------------------------ the calendar on a time grid
+
+// Events side by side where they overlap: each one's lane, and how many lanes its group
+// has. ``events`` are sorted by start.
+static void lanes_of(const std::vector<const Event *> &events, std::vector<int> &lane, std::vector<int> &count) {
+  static const int MIN_MINUTES = GRID_MIN_BLOCK * 60 / GRID_HOUR;  // as tall as it is drawn
+  size_t n = events.size();
+  lane.assign(n, 0);
+  count.assign(n, 1);
+  std::vector<int> ends;  // per lane, when its last event ends
+  size_t group = 0;
+  int group_end = -1;
+  for (size_t i = 0; i < n; i++) {
+    int from = events[i]->from, to = std::max(events[i]->to, from + MIN_MINUTES);
+    if (from >= group_end) {
+      for (size_t j = group; j < i; j++)
+        count[j] = static_cast<int>(ends.size());
+      ends.clear();
+      group = i;
+    }
+    size_t k = 0;
+    while (k < ends.size() && ends[k] > from)
+      k++;
+    if (k == ends.size())
+      ends.push_back(to);
+    else
+      ends[k] = to;
+    lane[i] = static_cast<int>(k);
+    group_end = std::max(group_end, to);
+  }
+  for (size_t j = group; j < n; j++)
+    count[j] = static_cast<int>(ends.size());
+}
+
+static bool by_start(const Event *a, const Event *b) { return a->from < b->from; }
+
+const std::vector<Event> &HubbubDisplay::events_on_(size_t day) const {
+  // today's own list holds more than the week's first day
+  if (day == 0 && !this->events_.empty())
+    return this->events_;
+  return this->week_[day].events;
+}
+
+void HubbubDisplay::render_views_() {
+  uint32_t text = this->color_(0x1b1f23, 0xe8eaed);
+  const lv_font_t *body = this->font_body_->get_lv_font();
+  const lv_font_t *large = this->font_large_->get_lv_font();
+  auto &rows = this->rows_[TAB_WEEK];
+  lv_obj_t *bar = lv_obj_create(this->week_tab_);
+  plain(bar);
+  lv_obj_set_scrollable(bar, false);
+  lv_obj_set_size(bar, LV_PCT(100), LV_SIZE_CONTENT);
+  lv_obj_set_flex_flow(bar, LV_FLEX_FLOW_ROW);
+  lv_obj_set_flex_align(bar, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  lv_obj_set_style_pad_column(bar, 8, 0);
+  if (this->week_.empty())
+    return;
+  // List, Day, Week: a picture each, for those who do not read yet
+  static const char *const SYMBOLS[] = {SYMBOL_LIST, SYMBOL_DAY, SYMBOL_WEEK_VIEW};
+  const std::string words[] = {this->label_or_("list", "List"), this->label_or_("day", "Day"),
+                               this->label_text_("week")};
+  bool symbols = has_glyph(large, SYMBOL_DAY) && has_glyph(large, SYMBOL_WEEK_VIEW);
+  // a small screen has room for the pictures only, next to the day and its arrows
+  bool narrow = lv_obj_get_content_width(this->week_tab_) < 700;
+  for (int view = VIEW_LIST; view <= VIEW_WEEK; view++) {
+    bool chosen = view == this->cal_view_;
+    lv_obj_t *pill = lv_obj_create(bar);
+    plain(pill);
+    lv_obj_set_scrollable(pill, false);
+    lv_obj_set_clickable(pill, true);
+    lv_obj_set_size(pill, LV_SIZE_CONTENT, 44);
+    lv_obj_set_style_pad_hor(pill, 14, 0);
+    lv_obj_set_style_pad_column(pill, 6, 0);
+    lv_obj_set_style_radius(pill, 22, 0);
+    lv_obj_set_style_border_width(pill, chosen ? 0 : 1, 0);
+    lv_obj_set_style_border_color(pill, lv_color_hex(this->line_color_()), 0);
+    lv_obj_set_style_bg_color(pill, lv_color_hex(this->accent_), 0);
+    lv_obj_set_style_bg_opa(pill, chosen ? LV_OPA_20 : LV_OPA_TRANSP, 0);
+    lv_obj_set_style_bg_opa(pill, LV_OPA_10, LV_STATE_PRESSED);
+    lv_obj_set_flex_flow(pill, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(pill, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    uint32_t ink = chosen ? this->accent_ : text;
+    if (symbols)
+      this->label_(pill, SYMBOLS[view], large, ink);
+    if (!symbols || !narrow)
+      this->label_(pill, words[view], body, ink);
+    rows.push_back(std::unique_ptr<Row>(new Row{this, KIND_VIEW, static_cast<size_t>(view), pill}));
+    lv_obj_add_event_cb(pill, on_click, LV_EVENT_CLICKED, rows.back().get());
+  }
+  if (this->cal_view_ == VIEW_LIST)
+    return;
+  lv_obj_t *space = lv_obj_create(bar);
+  plain(space);
+  lv_obj_set_size(space, 1, 1);
+  lv_obj_set_flex_grow(space, 1);
+  // the day shown, with arrows to the one before and the one after
+  for (int step = 0; step < 2 && this->cal_view_ == VIEW_DAY; step++) {
+    bool can = step ? this->cal_day_ + 1 < this->week_.size() : this->cal_day_ > 0;
+    if (step == 1) {
+      lv_obj_t *name = this->label_(bar, this->week_[this->cal_day_].label, body,
+                                    this->cal_day_ == 0 ? this->accent_ : text);
+      lv_obj_set_width(name, narrow ? 96 : 132);
+      lv_obj_set_style_text_align(name, LV_TEXT_ALIGN_CENTER, 0);
+      lv_label_set_long_mode(name, LV_LABEL_LONG_DOT);
+    }
+    lv_obj_t *arrow = this->dot_(bar, 44, this->color_(0xe3e7ec, 0x2a2f35));
+    lv_obj_center(this->label_(arrow, this->symbol_(step ? SYMBOL_RIGHT : SYMBOL_LEFT, step ? ">" : "<"), large,
+                               text));
+    if (!can) {
+      lv_obj_set_style_opa(arrow, LV_OPA_30, 0);
+      continue;
+    }
+    lv_obj_set_clickable(arrow, true);
+    lv_obj_set_style_bg_color(arrow, lv_color_hex(this->accent_), LV_STATE_PRESSED);
+    rows.push_back(std::unique_ptr<Row>(new Row{this, KIND_DAY_STEP, static_cast<size_t>(step), arrow}));
+    lv_obj_add_event_cb(arrow, on_click, LV_EVENT_CLICKED, rows.back().get());
+  }
+  // "+" up here: in the corner it would cover the last column's events
+  if (this->can_("event")) {
+    lv_obj_t *add = this->dot_(bar, 44, this->accent_);
+    lv_obj_center(this->label_(add, this->symbol_(SYMBOL_ADD, "+"), large, 0xffffff));
+    lv_obj_set_clickable(add, true);
+    lv_obj_set_style_bg_opa(add, LV_OPA_70, LV_STATE_PRESSED);
+    rows.push_back(std::unique_ptr<Row>(new Row{this, KIND_FORM_OPEN, static_cast<size_t>(FORM_EVENT), add}));
+    lv_obj_add_event_cb(add, on_click, LV_EVENT_CLICKED, rows.back().get());
+  }
+}
+
+lv_obj_t *HubbubDisplay::time_grid_(int from, int to) {
+  uint32_t muted = this->color_(0x6b7280, 0x9aa0a6);
+  const lv_font_t *small = this->font_small_->get_lv_font();
+  lv_obj_t *grid = lv_obj_create(this->week_tab_);
+  plain(grid);
+  lv_obj_set_width(grid, LV_PCT(100));
+  lv_obj_set_flex_grow(grid, 1);
+  lv_obj_set_scroll_dir(grid, LV_DIR_VER);
+  lv_obj_set_scrollbar_mode(grid, LV_SCROLLBAR_MODE_ACTIVE);
+  // a finger on it, or on an event that cannot be held, scrolls the hours
+  lv_obj_set_clickable(grid, true);
+  int32_t width = lv_obj_get_content_width(this->week_tab_);
+  // an hour: its line across, its name on the left
+  for (int hour = from; hour < to; hour++) {
+    char name[8];
+    if (this->h12_)
+      snprintf(name, sizeof(name), "%d %s", hour % 12 == 0 ? 12 : hour % 12, hour < 12 ? "AM" : "PM");
+    else
+      snprintf(name, sizeof(name), "%02d", hour);
+    lv_obj_t *line = this->label_(grid, name, small, muted);
+    lv_obj_set_pos(line, 0, (hour - from) * GRID_HOUR);
+    lv_obj_set_size(line, width, GRID_HOUR);
+    lv_obj_set_style_border_side(line, LV_BORDER_SIDE_TOP, 0);
+    lv_obj_set_style_border_width(line, 1, 0);
+    lv_obj_set_style_border_color(line, lv_color_hex(this->line_color_()), 0);
+    lv_obj_set_style_pad_top(line, 2, 0);
+  }
+  this->grid_ = grid;
+  this->grid_from_ = from;
+  this->grid_to_ = to;
+  return grid;
+}
+
+lv_obj_t *HubbubDisplay::grid_block_(const Event &event, int32_t x, int32_t width, uint32_t color,
+                                     const std::vector<uint32_t> &more, bool with_time) {
+  const lv_font_t *small = this->font_small_->get_lv_font();
+  int32_t line = lv_font_get_line_height(small);
+  int32_t y = (event.from - this->grid_from_ * 60) * GRID_HOUR / 60 + 1;
+  int32_t height = std::max<int32_t>(GRID_MIN_BLOCK, (event.to - event.from) * GRID_HOUR / 60 - 2);
+  lv_obj_t *block = lv_obj_create(this->grid_);
+  plain(block);
+  lv_obj_set_scrollable(block, false);
+  lv_obj_set_pos(block, x, y);
+  lv_obj_set_size(block, width, height);
+  lv_obj_set_style_radius(block, 6, 0);
+  lv_obj_set_style_bg_opa(block, LV_OPA_COVER, 0);
+  lv_obj_set_style_bg_color(block, lv_color_hex(color), 0);
+  // the others taking part: a narrow bar each in their color, at the right
+  int32_t bars = 0;
+  for (uint32_t other : more) {
+    if (bars == 3 || width < 40 + (bars + 1) * 7)
+      break;
+    lv_obj_t *bar = this->dot_(block, 6, other);
+    lv_obj_set_style_radius(bar, 3, 0);
+    lv_obj_set_pos(bar, width - 3 - (bars + 1) * 7, 3);
+    lv_obj_set_height(bar, height - 6);
+    bars++;
+  }
+  std::string text = event.title;
+  if (with_time && !event.time.empty() && height >= 2 * line + 4)
+    text = event.time + "\n" + text;
+  lv_obj_t *label = this->label_(block, text, small, ink_on(color));
+  lv_obj_set_pos(label, 5, 2);
+  lv_obj_set_size(label, std::max<int32_t>(8, width - 10 - bars * 7), std::max<int32_t>(line, height - 4));
+  lv_label_set_long_mode(label, LV_LABEL_LONG_DOT);
+  return block;
+}
+
+void HubbubDisplay::all_day_chip_(lv_obj_t *parent, const std::string &text, uint32_t color, bool birthday,
+                                  bool narrow) {
+  lv_obj_t *chip = lv_obj_create(parent);
+  plain(chip);
+  lv_obj_set_scrollable(chip, false);
+  // an event filled with its color; a birthday framed, so it is not taken for someone's event
+  uint32_t ink = birthday ? this->color_(0x1b1f23, 0xe8eaed) : ink_on(color);
+  lv_obj_set_style_bg_opa(chip, birthday ? LV_OPA_TRANSP : LV_OPA_COVER, 0);
+  lv_obj_set_style_bg_color(chip, lv_color_hex(color), 0);
+  lv_obj_set_style_border_width(chip, birthday ? 2 : 0, 0);
+  lv_obj_set_style_border_color(chip, lv_color_hex(color), 0);
+  lv_obj_set_style_radius(chip, 8, 0);
+  lv_obj_set_style_pad_hor(chip, narrow ? 4 : 8, 0);
+  lv_obj_set_style_pad_ver(chip, 2, 0);
+  lv_obj_set_style_pad_column(chip, 4, 0);
+  lv_obj_set_flex_flow(chip, LV_FLEX_FLOW_ROW);
+  lv_obj_set_flex_align(chip, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  lv_obj_set_size(chip, narrow ? LV_PCT(100) : LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+  lv_obj_set_style_max_width(chip, LV_PCT(100), 0);
+  // a cake for a birthday, where there is room for it
+  if (birthday && !narrow)
+    this->label_(chip, this->symbol_(SYMBOL_CAKE, ""), this->font_large_->get_lv_font(), color);
+  lv_obj_t *label = this->label_(chip, text, this->font_small_->get_lv_font(), ink);
+  if (narrow) {
+    lv_obj_set_flex_grow(label, 1);
+    lv_obj_set_height(label, lv_font_get_line_height(this->font_small_->get_lv_font()));
+    lv_label_set_long_mode(label, LV_LABEL_LONG_DOT);
+  }
+}
+
+void HubbubDisplay::grid_scroll_to_(int first, bool today) {
+  lv_obj_update_layout(this->grid_);
+  if (this->grid_scroll_ >= 0) {
+    lv_obj_scroll_to_y(this->grid_, this->grid_scroll_, LV_ANIM_OFF);
+    return;
+  }
+  // a little before the first event; today, an hour before now
+  int minute = first >= 0 ? first - 30 : 8 * 60;
+#ifdef USE_TIME
+  ESPTime now = this->time_ != nullptr ? this->time_->now() : ESPTime{};
+  if (today && now.is_valid() && now.strftime("%Y-%m-%d") == this->date_)
+    minute = now.hour * 60 + now.minute - 60;
+#endif
+  minute = std::max(0, minute - this->grid_from_ * 60);
+  lv_obj_scroll_to_y(this->grid_, minute * GRID_HOUR / 60, LV_ANIM_OFF);
+}
+
+// The hour now, if the data is today's; -1 otherwise.
+int HubbubDisplay::now_hour_() const {
+#ifdef USE_TIME
+  if (this->time_ != nullptr) {
+    ESPTime now = this->time_->now();
+    if (now.is_valid() && now.strftime("%Y-%m-%d") == this->date_)
+      return now.hour;
+  }
+#endif
+  return -1;
+}
+
+void HubbubDisplay::place_now_line_() {
+#ifdef USE_TIME
+  if (this->now_line_ == nullptr || this->time_ == nullptr)
+    return;
+  ESPTime now = this->time_->now();
+  int minute = now.hour * 60 + now.minute - this->grid_from_ * 60;
+  bool shown = now.is_valid() && now.strftime("%Y-%m-%d") == this->date_ && minute >= 0 &&
+               minute < (this->grid_to_ - this->grid_from_) * 60;
+  lv_obj_set_hidden(this->now_line_, !shown);
+  if (shown)
+    lv_obj_set_y(this->now_line_, minute * GRID_HOUR / 60 - 1);
+#endif
+}
+
+void HubbubDisplay::render_day_grid_() {
+  uint32_t text = this->color_(0x1b1f23, 0xe8eaed);
+  uint32_t muted = this->color_(0x6b7280, 0x9aa0a6);
+  uint32_t neutral = this->color_(0xd5dae0, 0x3a4048);
+  const lv_font_t *small = this->font_small_->get_lv_font();
+  size_t day = this->cal_day_;
+  const Day &shown = this->week_[day];
+  const std::vector<Event> &events = this->events_on_(day);
+  size_t base = day == 0 && !this->events_.empty() ? TODAY_EVENTS : day;
+  int members = static_cast<int>(this->members_.size());
+  // the first member taking part, or -1
+  auto member_of = [members](const Event &event) {
+    for (int w : event.who) {
+      if (w >= 0 && w < members)
+        return w;
+    }
+    return -1;
+  };
+  auto for_member = [&](const Event &event) { return member_of(event) >= 0; };
+  // a column per member, and one before them for what is for nobody in particular
+  bool everyone = members == 0 || std::any_of(events.begin(), events.end(), [&](const Event &event) {
+                    return event.from >= 0 && !for_member(event);
+                  });
+  int columns = members + (everyone ? 1 : 0);
+  int32_t axis = this->h12_ ? 56 : 34;
+  int32_t width = lv_obj_get_content_width(this->week_tab_);
+  int32_t column = (width - axis) / columns;
+
+  lv_obj_t *heads = lv_obj_create(this->week_tab_);
+  plain(heads);
+  lv_obj_set_scrollable(heads, false);
+  lv_obj_set_size(heads, LV_PCT(100), LV_SIZE_CONTENT);
+  lv_obj_set_flex_flow(heads, LV_FLEX_FLOW_ROW);
+  lv_obj_set_style_pad_left(heads, axis + 3, 0);
+  lv_obj_set_style_pad_column(heads, 6, 0);
+  for (int c = 0; c < columns; c++) {
+    int m = everyone ? c - 1 : c;
+    uint32_t color = m < 0 ? neutral : this->members_[m].color;
+    lv_obj_t *head = this->label_(heads, m < 0 ? this->label_text_("everyone") : this->members_[m].name, small,
+                                  m < 0 ? text : ink_on(color));
+    lv_obj_set_size(head, column - 6, lv_font_get_line_height(small) + 6);
+    lv_obj_set_style_bg_opa(head, LV_OPA_COVER, 0);
+    lv_obj_set_style_bg_color(head, lv_color_hex(color), 0);
+    lv_obj_set_style_radius(head, 14, 0);
+    lv_obj_set_style_pad_top(head, 3, 0);
+    lv_obj_set_style_text_align(head, LV_TEXT_ALIGN_CENTER, 0);
+    lv_label_set_long_mode(head, LV_LABEL_LONG_DOT);
+  }
+
+  // birthdays and what takes all day, above the hours
+  size_t all_day = shown.birthdays.size();
+  for (const auto &event : events)
+    all_day += event.from < 0 ? 1 : 0;
+  if (all_day > 0) {
+    lv_obj_t *strip = lv_obj_create(this->week_tab_);
+    plain(strip);
+    lv_obj_set_scrollable(strip, false);
+    lv_obj_set_size(strip, LV_PCT(100), LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(strip, LV_FLEX_FLOW_ROW_WRAP);
+    lv_obj_set_flex_align(strip, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_left(strip, axis + 3, 0);
+    lv_obj_set_style_pad_column(strip, 6, 0);
+    lv_obj_set_style_pad_row(strip, 4, 0);
+    size_t chips = 0;
+    for (const auto &birthday : shown.birthdays) {
+      if (chips++ < 4)
+        this->all_day_chip_(strip, birthday, BIRTHDAY, true, false);
+    }
+    for (const auto &event : events) {
+      if (event.from >= 0 || chips++ >= 4)
+        continue;
+      uint32_t color = for_member(event) ? this->members_[member_of(event)].color
+                       : event.has_color ? event.color
+                                         : neutral;
+      this->all_day_chip_(strip, event.title, color, false, false);
+    }
+    if (chips > 4)
+      this->label_(strip, this->label_text_("more", static_cast<int>(chips - 4)), small, muted);
+  }
+
+  int first = -1, last = 0;
+  for (const auto &event : events) {
+    if (event.from < 0)
+      continue;
+    first = first < 0 ? event.from : std::min(first, event.from);
+    last = std::max(last, event.to);
+  }
+  int from = first < 0 ? 7 : std::min(7, first / 60);
+  int to = std::min(24, std::max({21, (last + 59) / 60, day == 0 ? this->now_hour_() + 2 : 0}));
+  this->time_grid_(from, to);
+
+  size_t blocks = 0;
+  bool hold = this->can_edit_("event") && !shown.date.empty();
+  for (int c = 0; c < columns && blocks < GRID_MAX_BLOCKS; c++) {
+    int m = everyone ? c - 1 : c;
+    std::vector<const Event *> mine;
+    for (const auto &event : events) {
+      if (event.from < 0)
+        continue;
+      bool here = m < 0 ? !for_member(event) : std::find(event.who.begin(), event.who.end(), m) != event.who.end();
+      if (here)
+        mine.push_back(&event);
+    }
+    std::stable_sort(mine.begin(), mine.end(), by_start);
+    std::vector<int> lane, count;
+    lanes_of(mine, lane, count);
+    for (size_t i = 0; i < mine.size() && blocks < GRID_MAX_BLOCKS; i++, blocks++) {
+      const Event &event = *mine[i];
+      int32_t share = column / count[i];
+      uint32_t color = m >= 0 ? this->members_[m].color : event.has_color ? event.color : neutral;
+      lv_obj_t *block =
+          this->grid_block_(event, axis + c * column + lane[i] * share + 3, share - 6, color, {}, true);
+      size_t n = static_cast<size_t>(mine[i] - events.data());
+      if (hold && !event.id.empty() && n < EVENT_STRIDE)
+        this->holdable_(block, TAB_WEEK, KIND_EVENT, base * EVENT_STRIDE + n);
+    }
+  }
+  if (day == 0) {
+    this->now_line_ = this->dot_(this->grid_, 3, NOW_RED);
+    lv_obj_set_size(this->now_line_, width - axis, 3);
+    lv_obj_set_x(this->now_line_, axis);
+    this->place_now_line_();
+  }
+  this->grid_scroll_to_(first, day == 0);
+}
+
+void HubbubDisplay::render_week_grid_() {
+  uint32_t text = this->color_(0x1b1f23, 0xe8eaed);
+  uint32_t muted = this->color_(0x6b7280, 0x9aa0a6);
+  uint32_t neutral = this->color_(0xd5dae0, 0x3a4048);
+  const lv_font_t *small = this->font_small_->get_lv_font();
+  size_t days = this->week_.size();
+  int members = static_cast<int>(this->members_.size());
+  int32_t axis = this->h12_ ? 56 : 34;
+  int32_t width = lv_obj_get_content_width(this->week_tab_);
+  int32_t column = (width - axis) / static_cast<int32_t>(days);
+  auto &rows = this->rows_[TAB_WEEK];
+  // An event in the color of the first one taking part; the others as bars on it.
+  auto color_of = [&](const Event &event, std::vector<uint32_t> *more) {
+    uint32_t color = 0;
+    bool found = false;
+    for (int w : event.who) {
+      if (w < 0 || w >= members)
+        continue;
+      if (!found)
+        color = this->members_[w].color;
+      else if (more != nullptr)
+        more->push_back(this->members_[w].color);
+      found = true;
+    }
+    return found ? color : event.has_color ? event.color : neutral;
+  };
+  auto open_day = [&](lv_obj_t *obj, size_t day) {
+    lv_obj_set_clickable(obj, true);
+    rows.push_back(std::unique_ptr<Row>(new Row{this, KIND_OPEN_DAY, day, obj}));
+    lv_obj_add_event_cb(obj, on_click, LV_EVENT_SHORT_CLICKED, rows.back().get());
+  };
+
+  // the days' names; a tap shows that day
+  lv_obj_t *heads = lv_obj_create(this->week_tab_);
+  plain(heads);
+  lv_obj_set_scrollable(heads, false);
+  lv_obj_set_size(heads, LV_PCT(100), LV_SIZE_CONTENT);
+  lv_obj_set_flex_flow(heads, LV_FLEX_FLOW_ROW);
+  lv_obj_set_style_pad_left(heads, axis, 0);
+  lv_obj_set_style_pad_column(heads, 0, 0);
+  for (size_t d = 0; d < days; d++) {
+    lv_obj_t *head = this->label_(heads, this->week_[d].label, small, d == 0 ? this->accent_ : text);
+    lv_obj_set_size(head, column, lv_font_get_line_height(small) + 6);
+    lv_obj_set_style_pad_top(head, 3, 0);
+    lv_obj_set_style_radius(head, 10, 0);
+    lv_obj_set_style_text_align(head, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_set_style_bg_color(head, lv_color_hex(this->accent_), LV_STATE_PRESSED);
+    lv_obj_set_style_bg_opa(head, LV_OPA_20, LV_STATE_PRESSED);
+    lv_label_set_long_mode(head, LV_LABEL_LONG_DOT);
+    open_day(head, d);
+  }
+
+  // birthdays and what takes all day: two a day, then how many more
+  bool all_day = false;
+  for (size_t d = 0; d < days && !all_day; d++) {
+    const auto &events = this->events_on_(d);
+    all_day = !this->week_[d].birthdays.empty() ||
+              std::any_of(events.begin(), events.end(), [](const Event &event) { return event.from < 0; });
+  }
+  if (all_day) {
+    lv_obj_t *strip = lv_obj_create(this->week_tab_);
+    plain(strip);
+    lv_obj_set_scrollable(strip, false);
+    lv_obj_set_size(strip, LV_PCT(100), LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(strip, LV_FLEX_FLOW_ROW);
+    lv_obj_set_style_pad_left(strip, axis, 0);
+    lv_obj_set_style_pad_column(strip, 0, 0);
+    for (size_t d = 0; d < days; d++) {
+      lv_obj_t *cell = lv_obj_create(strip);
+      plain(cell);
+      lv_obj_set_scrollable(cell, false);
+      lv_obj_set_size(cell, column, LV_SIZE_CONTENT);
+      lv_obj_set_flex_flow(cell, LV_FLEX_FLOW_COLUMN);
+      lv_obj_set_style_pad_hor(cell, 1, 0);
+      lv_obj_set_style_pad_row(cell, 2, 0);
+      size_t chips = 0;
+      for (const auto &birthday : this->week_[d].birthdays) {
+        if (chips++ < 2)
+          this->all_day_chip_(cell, birthday, BIRTHDAY, true, true);
+      }
+      for (const auto &event : this->events_on_(d)) {
+        if (event.from >= 0 || chips++ >= 2)
+          continue;
+        this->all_day_chip_(cell, event.title, color_of(event, nullptr), false, true);
+      }
+      if (chips > 2)
+        this->label_(cell, this->label_text_("more", static_cast<int>(chips - 2)), small, muted);
+    }
+  }
+
+  int first = -1, last = 0;
+  for (size_t d = 0; d < days; d++) {
+    for (const auto &event : this->events_on_(d)) {
+      if (event.from < 0)
+        continue;
+      first = first < 0 ? event.from : std::min(first, event.from);
+      last = std::max(last, event.to);
+    }
+  }
+  int from = first < 0 ? 7 : std::min(7, first / 60);
+  int to = std::min(24, std::max({21, (last + 59) / 60, this->now_hour_() + 2}));
+  this->time_grid_(from, to);
+  // a line between the days
+  for (size_t d = 1; d < days; d++) {
+    lv_obj_t *line = this->dot_(this->grid_, 1, this->line_color_());
+    lv_obj_set_style_radius(line, 0, 0);
+    lv_obj_set_pos(line, axis + static_cast<int32_t>(d) * column, 0);
+    lv_obj_set_size(line, 1, (to - from) * GRID_HOUR);
+  }
+
+  size_t blocks = 0;
+  bool can_hold = this->can_edit_("event");
+  for (size_t d = 0; d < days && blocks < GRID_MAX_BLOCKS; d++) {
+    const std::vector<Event> &events = this->events_on_(d);
+    size_t base = d == 0 && !this->events_.empty() ? TODAY_EVENTS : d;
+    std::vector<const Event *> timed;
+    for (const auto &event : events) {
+      if (event.from >= 0)
+        timed.push_back(&event);
+    }
+    std::stable_sort(timed.begin(), timed.end(), by_start);
+    std::vector<int> lane, count;
+    lanes_of(timed, lane, count);
+    for (size_t i = 0; i < timed.size() && blocks < GRID_MAX_BLOCKS; i++, blocks++) {
+      const Event &event = *timed[i];
+      int32_t share = column / count[i];
+      std::vector<uint32_t> more;
+      uint32_t color = color_of(event, &more);
+      lv_obj_t *block = this->grid_block_(event, axis + static_cast<int32_t>(d) * column + lane[i] * share + 2,
+                                          share - 3, color, more, false);
+      open_day(block, d);
+      size_t n = static_cast<size_t>(timed[i] - events.data());
+      if (can_hold && !event.id.empty() && !this->week_[d].date.empty() && n < EVENT_STRIDE)
+        this->holdable_(block, TAB_WEEK, KIND_EVENT, base * EVENT_STRIDE + n);
+    }
+  }
+  this->now_line_ = this->dot_(this->grid_, 3, NOW_RED);
+  lv_obj_set_size(this->now_line_, column, 3);
+  lv_obj_set_x(this->now_line_, axis);
+  this->place_now_line_();
+  this->grid_scroll_to_(first, true);
 }
 
 void HubbubDisplay::render_tasks_() {

@@ -154,13 +154,15 @@ def test_the_week_ahead() -> None:
         "Today", "Tomorrow", "Mon 12/14", "Tue 12/15", "Wed 12/16", "Thu 12/17", "Fri 12/18"
     ]  # fmt: skip
     # Hubbub's own events that do not repeat carry what a display needs to change
-    # them, on the day they start: the id, the time and the participants
+    # them, on the day they start: the id, the time and the participants (and,
+    # like every timed event, the minutes it takes on the day's clock)
     [today] = week[0]["e"]
     assert today == {
         "t": "10:00 AM",
         "s": "Today",
         "c": "",
         "w": [],
+        "g": [600, 660],
         "id": today["id"],
         "at": "10:00",
     }
@@ -169,7 +171,7 @@ def test_the_week_ahead() -> None:
     mia = data["m"][2]
     assert [{k: v for k, v in e.items() if k != "id"} for e in week[1]["e"]] == [
         {"t": "", "s": "Trip", "c": "", "w": [], "at": ""},
-        {"t": "4:30 PM", "s": "Swimming", "c": mia["c"], "w": [2], "at": "16:30"},
+        {"t": "4:30 PM", "s": "Swimming", "c": mia["c"], "w": [2], "g": [990, 1050], "at": "16:30"},
     ]
     # on the days after its first, an event is only shown
     assert week[2]["e"] == [{"t": "", "s": "Trip", "c": ""}]
@@ -189,6 +191,49 @@ def test_the_week_ahead() -> None:
     assert german[2]["b"] == ["Tom wird 36"]
     british = overview(hh, "2026-12-12T07:00", "en-GB")["w"]
     assert british[2]["l"] == "Mon 14/12"
+
+
+def test_events_on_the_clock() -> None:
+    """Timed events carry their minutes on the day, for a display's time grid."""
+    hh, ids = family()
+    add(hh, summary="Night shift", start="2026-12-14T22:00:00", end="2026-12-15T06:00:00",
+        participants=[ids["tom"]])  # fmt: skip
+    add(hh, summary="Party", start="2026-12-15T20:00:00", end="2026-12-16T01:00:00",
+        participants=[ids["anna"], ids["tom"]])  # fmt: skip
+    add(hh, summary="Away", start="2026-12-14T12:00:00", end="2026-12-16T12:00:00")
+    add(hh, summary="Holiday", start="2026-12-15", end="2026-12-16")
+    add(hh, summary="Call", start="2026-12-15T09:00:00", end="2026-12-15T09:00:00")
+    calendar = new_ulid()
+    hh.apply([put("external_calendars", calendar, entity_id="calendar.school")], ADMIN)
+    tz = hh.tz
+    hh.mirror_external(
+        calendar,
+        [
+            {
+                "summary": "School concert",
+                "start": datetime(2026, 12, 15, 18, 0, tzinfo=tz).isoformat(),
+                "end": datetime(2026, 12, 15, 19, 30, tzinfo=tz).isoformat(),
+            },
+            {"summary": "Project week", "start": "2026-12-14", "end": "2026-12-19"},
+        ],
+    )
+    data = overview(hh)
+    spans = {e["s"]: e.get("g") for e in data["e"]}
+    assert spans == {
+        "Night shift": [0, 360],  # began the day before
+        "Party": [1200, 1440],  # goes on past midnight
+        "Away": None,  # the whole day: with the all-day events
+        "Holiday": None,
+        "Call": [540, 540],
+        "School concert": [1080, 1170],  # other calendars' events too
+        "Project week": None,
+    }
+    # in the week too, with who takes part even where it cannot be changed
+    tomorrow = {e["s"]: e for e in data["w"][1]["e"]}
+    assert tomorrow["Party"]["g"] == [0, 60]
+    assert tomorrow["Party"]["w"] == [0, 1]
+    assert "id" not in tomorrow["Party"]
+    assert "w" not in tomorrow["Away"]
 
 
 def test_language() -> None:

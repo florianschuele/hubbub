@@ -14,6 +14,13 @@ All notable changes are listed here. The project follows semantic versioning.
   and only switched or set to a temperature within the thermostat's limits;
   each action is reported as `hubbub_home_action`. Needs no change to the
   proxy (the gateway's paths stay under `/api/hubbub/v1/`).
+- The ESP32 display's Week tab shows the days as a list or on a time grid:
+  **Day** with a column per family member, each event a block in that
+  member's color from its start to its end, and **Week** with a column per
+  day, each event in the color of whoever takes part. Birthdays and all-day
+  events sit above the hours, a red line marks the time now, and holding an
+  event changes it as in the list. Hubbub now tells displays how long each
+  event lasts and who takes part in the week's events.
 
 ### Changed
 

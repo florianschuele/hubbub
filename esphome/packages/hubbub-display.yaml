@@ -86,6 +86,8 @@ font:
           - "\U0000e88a\U0000ebcc\U0000e2e6\U0000e8cc"
           # lights and heating: bulb, plug, thermostat, minus
           - "\U0000e0f0\U0000e63c\U0000e1ff\U0000e15b"
+          # the calendar's views: list, day, week; back, on; a birthday
+          - "\U0000e8ef\U0000e8ed\U0000e8f3\U0000e5cb\U0000e5cc\U0000e7e9"
   # Pictures for things to buy, so children who cannot read yet can add them,
   # and for chores and rewards. The same emoji as QUICK_ITEMS, TASK_PICTURES and
   # REWARD_PICTURES in custom_components/hubbub/domain/display.py, each once.

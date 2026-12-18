@@ -111,6 +111,8 @@ LABELS: dict[str, dict[str, str]] = {
         "not_added": "Not added",
         "no_pin": "An adult needs a PIN for this. Set one in Hubbub under Members.",
         "week": "Week",
+        "list": "List",
+        "day": "Day",
         "tomorrow": "Tomorrow",
         "free": "Nothing planned",
         "add": "Add",
@@ -183,6 +185,8 @@ LABELS: dict[str, dict[str, str]] = {
         "not_added": "Nicht eingetragen",
         "no_pin": "Dafür braucht ein Erwachsener eine PIN. In Hubbub unter Mitglieder festlegen.",
         "week": "Woche",
+        "list": "Liste",
+        "day": "Tag",
         "tomorrow": "Morgen",
         "free": "Nichts geplant",
         "add": "Hinzufügen",
@@ -465,6 +469,8 @@ def _events(
         else:
             label, sort = "", (False, "")
         entry = {"t": label, "s": event["summary"], "c": color or "", "w": who}
+        if span := _span(occurrence.start, occurrence.end, start, end):
+            entry["g"] = span
         if editable_event(event) and _starts_on(occurrence.start, day, tz):
             # a display may change it: what it needs to show the event's form filled in
             entry["id"] = event["id"]
@@ -473,13 +479,16 @@ def _events(
             )
         entries.append((sort, entry))
     for item in external_today(household, start, end):
+        entry = {"t": "", "s": item["s"], "c": "", "w": []}
+        sort = (False, "")
         if "T" in item["start"]:
-            local = datetime.fromisoformat(item["start"]).astimezone(tz)
-            label = clock(local.time(), language) if local.date() == day else ""
-            sort = (bool(label), local.isoformat())
-        else:
-            label, sort = "", (False, "")
-        entries.append((sort, {"t": label, "s": item["s"], "c": "", "w": []}))
+            begins = datetime.fromisoformat(item["start"])
+            local = begins.astimezone(tz)
+            entry["t"] = clock(local.time(), language) if local.date() == day else ""
+            sort = (bool(entry["t"]), local.isoformat())
+            if span := _span(begins, datetime.fromisoformat(item["end"]), start, end):
+                entry["g"] = span
+        entries.append((sort, entry))
     entries.sort(key=lambda e: e[0])
     return [item for _sort, item in entries]
 
@@ -544,6 +553,27 @@ def reward_picture(icon: str | None) -> tuple[str, str] | None:
 def icon(name: str) -> str:
     """The picture for a shopping item, or "" if there is none for that name."""
     return _ICONS.get(name.strip().casefold(), "")
+
+
+def _span(
+    begins: date | datetime, ends: date | datetime, start: datetime, end: datetime
+) -> list[int] | None:
+    """The minutes after midnight a timed event takes on the day ``[start, end)``.
+
+    For a display's time grid: ``[from, to]`` on the clock of the household (an
+    event that began the day before starts at 0, one that goes on past midnight
+    ends at 1440). None for an all-day event, and for one that takes the whole day.
+    """
+    if not isinstance(begins, datetime) or not isinstance(ends, datetime):
+        return None
+    first, last = max(begins, start), min(max(ends, begins), end)
+    if first <= start and last >= end:
+        return None
+    tz = start.tzinfo
+    # the same tzinfo on both sides: the difference on the wall clock (a day is 1440)
+    since = int((first.astimezone(tz) - start).total_seconds()) // 60
+    until = 1440 if last >= end else int((last.astimezone(tz) - start).total_seconds()) // 60
+    return [since, max(since, until)]
 
 
 def editable_event(event: Mapping[str, Any]) -> bool:
@@ -652,8 +682,9 @@ def overview(
             {
                 "l": short_day_label(that, day, language),
                 "d": that.isoformat(),
+                # who takes part (for the time grid), left out when nobody in particular
                 "e": [
-                    {k: v for k, v in e.items() if k != "w" or "id" in e}
+                    {k: v for k, v in e.items() if k != "w" or e["w"] or "id" in e}
                     for e in on_day[:MAX_DAY_EVENTS]
                 ],
                 "more": max(0, len(on_day) - MAX_DAY_EVENTS),

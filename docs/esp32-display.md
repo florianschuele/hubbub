@@ -8,12 +8,29 @@ included; planning happens in the app.
 
 | Today | Week | Tasks | Shopping |
 |---|---|---|---|
-| Today's events, birthdays, meals and pinned notes, and every member with points and open tasks; **+** to pin a note | Today and the six days after it, each with its events and birthdays; **+** to add an event | "Who are you?", then that member's tasks; tap to check one off; **+** to add a task | Everything left to buy, list by list; tap to tick it off, **+** to add |
+| Today's events, birthdays, meals and pinned notes, and every member with points and open tasks; **+** to pin a note | Today and the six days after it, each with its events and birthdays, as a list or on a time grid; **+** to add an event | "Who are you?", then that member's tasks; tap to check one off; **+** to add a task | Everything left to buy, list by list; tap to tick it off, **+** to add |
 
 - Texts, dates and times follow Home Assistant's language (English and German).
 - Every tab has a symbol next to its name, so children find their way without
   reading; on screens narrower than 700 pixels the tabs show the symbol only.
 - The week needs Hubbub 1.2 or newer; with an older one the tab is not shown.
+- **List**, **Day** and **Week** at the top of the Week tab show the days as
+  a list or on a time grid, in everyone's color:
+  - **Day**: a column for each member (and one in front for what is for
+    nobody in particular), each event a block in that member's color from its
+    start to its end. An event for several people is in each of their
+    columns; events at the same time sit side by side. Birthdays (with a
+    cake) and all-day events are above the hours. The arrows step through the
+    week; a red line marks the time now.
+  - **Week**: a column for each day, each event in the color of the first
+    person taking part, with a narrow bar for each of the others. Tap a day's
+    name or an event to see that day.
+  - The hours scroll up and down; they start a little before the first event,
+    today an hour before now. Hold an event to change it, as in the list. The
+    **+** sits next to the switch, so it covers nothing. The display keeps the
+    choice until it restarts.
+  - How long events last needs a Hubbub newer than 1.4; with an older one an
+    event takes an hour on the grid.
 - The Tasks tab asks "Who are you?" with a big colored circle for every
   member, so a child finds itself by color and first letter.
 - Chores get a picture: the one chosen for the task in the app (**Picture**
