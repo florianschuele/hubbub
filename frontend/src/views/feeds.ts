@@ -8,6 +8,7 @@ import type { Replica } from "../data/replica";
 import type { Key, Localize } from "../localize";
 
 const ERRORS: Record<string, Key> = {
+  adults_only: "feeds.ask_adult",
   remote_access_off: "feeds.error.remote_access_off",
   too_many_feeds: "feeds.error.too_many_feeds",
   too_many_requests: "feeds.error.too_many_requests",
@@ -25,6 +26,7 @@ export class HubbubFeeds extends LitElement {
     localize: { attribute: false },
     revision: { type: Number },
     memberId: { attribute: false },
+    canCreate: { type: Boolean },
     feeds: { state: true },
     created: { state: true },
     scope: { state: true },
@@ -40,6 +42,8 @@ export class HubbubFeeds extends LitElement {
   declare revision: number;
   /** the phone's own member; unset in the panel */
   declare memberId: string | undefined;
+  /** false on a child's device: an adult makes a child's address in the panel */
+  declare canCreate: boolean;
   declare feeds: Feed[] | undefined;
   declare created: CreatedFeed | null;
   declare scope: FeedScope;
@@ -51,6 +55,7 @@ export class HubbubFeeds extends LitElement {
   constructor() {
     super();
     this.created = null;
+    this.canCreate = true;
     this.scope = "mine";
     this.member = "";
     this.error = null;
@@ -143,26 +148,31 @@ export class HubbubFeeds extends LitElement {
             )}
           </ul>`
         : nothing}
-      <div class="row">
-        ${this.memberId
-          ? nothing
-          : html`<select aria-label=${t("feeds.for")} @change=${(e: Event) =>
-              (this.member = (e.target as HTMLSelectElement).value)}>
-              ${this.members().map(
-                (m) => html`<option value=${m.id} ?selected=${this.member === m.id}>
-                  ${t("feeds.for")}: ${m.name}</option>`,
-              )}
-            </select>`}
-        <select aria-label=${t("feeds.which")} @change=${(e: Event) =>
-          (this.scope = (e.target as HTMLSelectElement).value as FeedScope)}>
-          ${(["mine", "family"] as FeedScope[]).map(
-            (s) => html`<option value=${s} ?selected=${this.scope === s}>${t(`feeds.scope.${s}`)}</option>`,
-          )}
-        </select>
-        <button class="primary" ?disabled=${this.busy} @click=${() => this.create()}>
-          ${t("feeds.create")}</button>
-      </div>
+      ${this.canCreate ? this.renderCreate() : html`<p class="muted">${t("feeds.ask_adult")}</p>`}
     </section>`;
+  }
+
+  private renderCreate() {
+    const t = this.localize;
+    return html`<div class="row">
+      ${this.memberId
+        ? nothing
+        : html`<select aria-label=${t("feeds.for")} @change=${(e: Event) =>
+            (this.member = (e.target as HTMLSelectElement).value)}>
+            ${this.members().map(
+              (m) => html`<option value=${m.id} ?selected=${this.member === m.id}>
+                ${t("feeds.for")}: ${m.name}</option>`,
+            )}
+          </select>`}
+      <select aria-label=${t("feeds.which")} @change=${(e: Event) =>
+        (this.scope = (e.target as HTMLSelectElement).value as FeedScope)}>
+        ${(["mine", "family"] as FeedScope[]).map(
+          (s) => html`<option value=${s} ?selected=${this.scope === s}>${t(`feeds.scope.${s}`)}</option>`,
+        )}
+      </select>
+      <button class="primary" ?disabled=${this.busy} @click=${() => this.create()}>
+        ${t("feeds.create")}</button>
+    </div>`;
   }
 
   private renderCreated(created: CreatedFeed) {

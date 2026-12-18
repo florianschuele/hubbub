@@ -53,6 +53,8 @@ export type PushMessage =
       s: string;
       points: number;
     }
+  // a parent's answer to a reward request, sent only to the child who asked
+  | { k: "answer"; c: "redemptions"; id: string; s: string; ok: boolean; points: number }
   | { k: "message"; body: string; title?: string; view?: View }
   | { k: "test" };
 
@@ -185,6 +187,14 @@ export function notificationContent(
             actions: [],
             view: "more",
           };
+    case "answer":
+      return {
+        title: t(message.ok ? "push.granted" : "push.declined", { title: message.s }),
+        body: message.ok ? `★ ${message.points}` : t("push.points_kept"),
+        tag: `a-${message.id}`,
+        actions: [],
+        view: "more",
+      };
     case "message":
       return {
         title: message.title || "Hubbub",
@@ -200,7 +210,9 @@ export function notificationContent(
 /**
  * The operation behind a notification button, sent as this phone's member:
  * only "done" on a chore that this phone's own copy of the data shows open
- * for the member on that date. The push message alone is not trusted.
+ * for the member on that date. The push message alone is not trusted. On a
+ * child's device the member is the child, so the server decides as for the
+ * child: a chore that needs approval waits for a parent.
  */
 export function actionOp(
   message: PushMessage,

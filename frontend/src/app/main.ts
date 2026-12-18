@@ -505,6 +505,17 @@ export class HubbubApp extends LitElement {
     `;
   }
 
+  /**
+   * Whether this device's member is an adult, from the synced members (as the
+   * server decides it, with every request). A child's device hides what the
+   * server would refuse anyway: approving, points and approval on chores.
+   * Until the members are known, the app assumes a child.
+   */
+  private isAdult(): boolean {
+    const me = this.identity?.memberId;
+    return !!me && this.replica?.get("members", me)?.kind === "adult";
+  }
+
   private selectTab(tab: Tab) {
     this.tab = tab;
     localStorage.setItem("hubbub.app.tab", tab);
@@ -521,7 +532,7 @@ export class HubbubApp extends LitElement {
           .revision=${this.revision} .me=${me}></hubbub-today-view>`;
       case "tasks":
         return html`<hubbub-tasks-view .replica=${this.replica} .localize=${this.localize}
-          .revision=${this.revision} .me=${me} .isAdult=${true}></hubbub-tasks-view>`;
+          .revision=${this.revision} .me=${me} .isAdult=${this.isAdult()}></hubbub-tasks-view>`;
       case "calendar":
         return html`<hubbub-calendar-view .replica=${this.replica} .localize=${this.localize}
           .revision=${this.revision} .me=${me} .readIcs=${this.readIcs}
@@ -545,15 +556,16 @@ export class HubbubApp extends LitElement {
     return html`
       <h2 class="more-title">${t("tab.rewards")}</h2>
       <hubbub-rewards-view .replica=${this.replica} .localize=${this.localize}
-        .revision=${this.revision} .me=${this.identity?.memberId ?? null} .isAdult=${true}></hubbub-rewards-view>
+        .revision=${this.revision} .me=${this.identity?.memberId ?? null}
+        .isAdult=${this.isAdult()}></hubbub-rewards-view>
       ${this.identity
-        ? html`<hubbub-push-settings .identity=${this.identity}
-            .localize=${this.localize}></hubbub-push-settings>`
+        ? html`<hubbub-push-settings .identity=${this.identity} .localize=${this.localize}
+            .isAdult=${this.isAdult()}></hubbub-push-settings>`
         : nothing}
       ${this.identity && this.replica?.supports("calendar_feeds")
         ? html`<hubbub-feeds .api=${phoneFeeds(this.identity)} .replica=${this.replica}
             .localize=${this.localize} .revision=${this.revision}
-            .memberId=${this.identity.memberId}></hubbub-feeds>`
+            .memberId=${this.identity.memberId} .canCreate=${this.isAdult()}></hubbub-feeds>`
         : nothing}
       <section class="card">
         <dl>

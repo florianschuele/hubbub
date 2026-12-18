@@ -87,6 +87,23 @@ describe("notification texts", () => {
     expect(message).toMatchObject({ title: "Hubbub", body: "Dinner!", view: "shopping" });
     expect(notificationContent({ k: "test" }, en).body).toBe("Notifications work on this phone.");
   });
+
+  it("tells a child the answer to their wish", () => {
+    const answer = { k: "answer", c: "redemptions", id: "R1", s: "Movie night", points: 5 } as const;
+    expect(notificationContent({ ...answer, ok: true }, en)).toEqual({
+      title: "Wish granted: Movie night",
+      body: "★ 5",
+      tag: "a-R1",
+      actions: [],
+      view: "more",
+    });
+    expect(notificationContent({ ...answer, ok: false }, de)).toMatchObject({
+      title: "Diesmal nicht: Movie night",
+      body: "Deine Punkte behältst du.",
+      actions: [],
+    });
+    expect(actionOp({ ...answer, ok: true }, "done", "MIA", null)).toBeNull();
+  });
 });
 
 describe("notification actions", () => {
@@ -120,6 +137,17 @@ describe("notification actions", () => {
     expect(actionOp(bins, "done", "ANNA", tables(task({ due: "2026-12-21" })))).toBeNull();
     expect(actionOp(bins, "done", "BEN", tables(task()))).toBeNull();
     expect(actionOp({ ...bins, task: "OTHER" }, "done", "ANNA", tables(task()))).toBeNull();
+  });
+
+  it("on a child's device, Done is the child's own", () => {
+    const mine = task({ assignees: ["MIA"] });
+    expect(actionOp(bins, "done", "MIA", tables(mine))).toMatchObject({
+      fields: { task_id: "T1", member_id: "MIA" },
+    });
+    // a sibling's chore, or not the child's turn: nothing is sent
+    expect(actionOp(bins, "done", "MIA", tables(task({ assignees: ["BEN"] })))).toBeNull();
+    const turn = task({ assignees: ["MIA", "BEN"], assignment: "rotating", current_assignee: "BEN" });
+    expect(actionOp(bins, "done", "MIA", tables(turn))).toBeNull();
   });
 
   it("never approves from a notification", () => {

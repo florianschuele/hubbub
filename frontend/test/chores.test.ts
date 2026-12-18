@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
 
-import { balance, bucket, candidates, defaultDoer, reserved, responsible } from "../src/data/chores";
+import {
+  balance,
+  bucket,
+  candidates,
+  defaultDoer,
+  mayCheckOff,
+  reserved,
+  responsible,
+} from "../src/data/chores";
 import { localToday } from "../src/data/recurrence";
 import { Replica } from "../src/data/replica";
 import type { Member, Task } from "../src/data/types";
@@ -53,6 +61,19 @@ describe("who does a task", () => {
     ]);
     expect(defaultDoer(task({ assignees: ["K"] }), "P")).toBe("K");
     expect(responsible(task({ assignment: "open" }), "anyone")).toBe(true);
+  });
+
+  it("lets a child tick off only their own task, on their turn", () => {
+    const rotating = task({ assignees: ["A", "B"], assignment: "rotating", current_assignee: "B" });
+    expect(mayCheckOff(rotating, "B", false)).toBe(true);
+    expect(mayCheckOff(rotating, "A", false)).toBe(false); // not their turn
+    expect(mayCheckOff(task({ assignees: ["K"] }), "P", false)).toBe(false); // a sibling's
+    expect(mayCheckOff(task({ assignees: ["K"] }), "K", false)).toBe(true);
+    expect(mayCheckOff(task({ assignment: "open" }), "P", false)).toBe(true);
+    expect(mayCheckOff(task({ assignees: ["K"] }), null, false)).toBe(false);
+    // adults tick off for anyone
+    expect(mayCheckOff(rotating, "A", true)).toBe(true);
+    expect(mayCheckOff(task({ assignees: ["K"] }), null, true)).toBe(true);
   });
 
   it("sorts into buckets", () => {

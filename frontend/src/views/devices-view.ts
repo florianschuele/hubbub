@@ -12,6 +12,7 @@ import type {
   NotificationTimes,
 } from "../data/ha-transport";
 import type { Replica } from "../data/replica";
+import type { Member } from "../data/types";
 import type { Key, Localize } from "../localize";
 import { sharedStyles } from "../components/styles";
 
@@ -205,7 +206,11 @@ export class HubbubDevicesView extends LitElement {
 
   private renderPairing(snapshot: GatewaySnapshot) {
     const t = this.localize;
-    const adults = this.replica.list("members").filter((m) => m.kind === "adult");
+    // children may have a device of their own too: it acts as the child
+    const order = (m: Member) => (m.kind === "adult" ? 0 : 1);
+    const members = this.replica
+      .list("members")
+      .sort((a, b) => order(a) - order(b) || a.created_at.localeCompare(b.created_at));
     const pairing = snapshot.pairing;
     if (!pairing) {
       return html`
@@ -218,13 +223,16 @@ export class HubbubDevicesView extends LitElement {
           }}>
             <label class="grow">${t("devices.for_member")}
               <select name="member">
-                ${adults.map((m) => html`<option value=${m.id}>${m.name}</option>`)}
+                ${members.map((m) => html`<option value=${m.id}>${m.name}</option>`)}
               </select>
             </label>
-            <button class="primary" ?disabled=${this.busy || !adults.length}>
+            <button class="primary" ?disabled=${this.busy || !members.length}>
               ${t("devices.add")}
             </button>
           </form>
+          ${members.some((m) => m.kind !== "adult")
+            ? html`<p class="muted">${t("devices.child_hint")}</p>`
+            : nothing}
         </section>
       `;
     }

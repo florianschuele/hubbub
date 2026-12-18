@@ -10,6 +10,7 @@ import {
   candidates,
   defaultDoer,
   describeRepeat,
+  mayCheckOff,
   memberName,
   type Bucket,
 } from "../data/chores";
@@ -154,6 +155,7 @@ export class HubbubTasksView extends LitElement {
     return html`
       <li>
         <button class="check" aria-label=${t("tasks.check")} title=${t("tasks.check")}
+          ?disabled=${!mayCheckOff(task, this.me, this.isAdult)}
           @click=${() => this.check(task)}>✓</button>
         ${picture(task.icon)}
         <div class="body" @click=${() => this.mayEdit(task) && this.edit(task.id)}>
@@ -414,7 +416,9 @@ export class HubbubTasksView extends LitElement {
   // ------------------------------------------------------------ check off
 
   private check(task: Task) {
-    const doer = defaultDoer(task, this.me);
+    if (!mayCheckOff(task, this.me, this.isAdult)) return;
+    // a child (login or device) ticks off only for themselves, never "who did it?"
+    const doer = this.isAdult ? defaultDoer(task, this.me) : this.me;
     if (doer) this.complete(task, doer);
     else this.choosing = task.id;
   }
@@ -496,9 +500,13 @@ export class HubbubTasksView extends LitElement {
         font-size: 18px;
         flex: none;
       }
-      button.check:hover {
+      button.check:hover:not([disabled]) {
         background: var(--primary-color, #03a9f4);
         color: var(--text-primary-color, #fff);
+      }
+      button.check[disabled] {
+        opacity: 0.3;
+        cursor: default;
       }
       h2.overdue {
         color: var(--error-color, #db4437);

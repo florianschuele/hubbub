@@ -22,6 +22,15 @@ export function defaultDoer(task: Task, me: string | null): string | null {
   return null;
 }
 
+/**
+ * Whether this user may tick a task off. Adults may for anyone; everyone else
+ * (a child's login or device) only for themselves, on their own task and turn,
+ * as the server checks.
+ */
+export function mayCheckOff(task: Task, me: string | null, isAdult: boolean): boolean {
+  return isAdult || (me !== null && defaultDoer(task, me) === me);
+}
+
 /** Members who may be credited for a task. */
 export function candidates(task: Task, members: Member[]): Member[] {
   const assignees = task.assignees ?? [];

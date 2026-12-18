@@ -24,6 +24,13 @@ const TOPIC_LABELS: Record<PushTopic, Key> = {
   approvals: "push.approvals",
 };
 
+/**
+ * A child's device gets reminders of its own events and chores and the
+ * answers to its own wishes (under "approvals"), never the family's summary.
+ */
+const CHILD_TOPICS: PushTopic[] = ["reminders", "tasks", "approvals"];
+const CHILD_LABELS: Partial<Record<PushTopic, Key>> = { approvals: "push.answers" };
+
 export function pushSupported(): boolean {
   return "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
 }
@@ -64,6 +71,7 @@ export class HubbubPushSettings extends LitElement {
   static override properties = {
     identity: { attribute: false },
     localize: { attribute: false },
+    isAdult: { type: Boolean },
     prefs: { state: true },
     busy: { state: true },
     problem: { state: true },
@@ -71,12 +79,14 @@ export class HubbubPushSettings extends LitElement {
 
   declare identity: Identity;
   declare localize: Localize;
+  declare isAdult: boolean;
   declare prefs: PushPrefs | undefined;
   declare busy: boolean;
   declare problem: Key | undefined;
 
   constructor() {
     super();
+    this.isAdult = true;
     this.busy = false;
   }
 
@@ -109,13 +119,13 @@ export class HubbubPushSettings extends LitElement {
       </label>
       ${prefs.enabled
         ? html`<div class="topics">
-            ${PUSH_TOPICS.map(
+            ${(this.isAdult ? PUSH_TOPICS : CHILD_TOPICS).map(
               (topic) => html`<label>
                 <input type="checkbox" name=${topic} .checked=${prefs.topics[topic]}
                   ?disabled=${this.busy}
                   @change=${(e: Event) =>
                     this.setTopic(topic, (e.target as HTMLInputElement).checked)} />
-                ${t(TOPIC_LABELS[topic])}
+                ${t((!this.isAdult && CHILD_LABELS[topic]) || TOPIC_LABELS[topic])}
               </label>`,
             )}
           </div>`
