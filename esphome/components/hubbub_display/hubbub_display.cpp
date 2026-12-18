@@ -31,10 +31,15 @@ static const int KIND_QUICK = 8;      // a picture on the add sheet
 static const int KIND_FORM_OPEN = 9;  // a "+" for a note, task or event (index: FORM_*)
 static const int KIND_CHOICE = 10;    // a chip on the sheet (index: CHOICE_* * CHOICE_STRIDE + n)
 static const int KIND_SEND = 11;      // the big check mark under the choices
+static const int KIND_MEAL = 12;      // a meal with ingredients (index: day * MEAL_STRIDE + n)
+static const int KIND_REWARD = 13;    // a reward on the tasks tab (index into rewards_)
+static const int KIND_WISHES = 14;    // "Wishes" for an adult on the tasks tab
 static const int FORM_SHOP = 0;
 static const int FORM_NOTE = 1;
 static const int FORM_TASK = 2;
 static const int FORM_EVENT = 3;
+static const int FORM_MEAL = 4;    // a meal's ingredients to a shopping list
+static const int FORM_DECIDE = 5;  // an adult grants or declines wishes
 static const int STEP_PIN = 0;
 static const int STEP_TEXT = 1;
 static const int STEP_DETAILS = 2;
@@ -46,6 +51,11 @@ static const size_t CHOICE_MINUTE = 3;
 static const size_t CHOICE_COLOR = 4;
 static const size_t CHOICE_ADULT = 5;
 static const size_t CHOICE_EVERYONE = 6;  // nobody in particular
+static const size_t CHOICE_LIST = 7;      // the list for a meal's ingredients
+static const size_t CHOICE_YES = 8;       // grant wish n
+static const size_t CHOICE_NO = 9;        // decline wish n
+static const size_t MEAL_STRIDE = 16;     // meal rows: day * stride + meal
+static const size_t TODAY_MEALS = 15;     // the "day" of the today tab's meals
 static const int FIRST_HOUR = 6, LAST_HOUR = 22;
 static const size_t MAX_NOTE_TEXT = 120;
 static const size_t MAX_TITLE = 60;
@@ -218,6 +228,9 @@ void HubbubDisplay::loop() {
   if (this->toast_shown_ && millis() - this->toast_at_ >= FEEDBACK_MS) {
     this->toast_shown_ = false;
     lv_obj_set_hidden(this->add_toast_, true);
+    // the ingredients are on their way: back to the meal plan
+    if (this->add_open_ && this->form_ == FORM_MEAL && this->form_meal_id_.empty())
+      this->close_sheet_();
   }
   // No week from an older Hubbub: its button is hidden, but a swipe still gets to its
   // empty page. Carry on to the tab beyond it.
@@ -319,6 +332,7 @@ void HubbubDisplay::parse_(const std::string &text) {
     member.adult = m["a"] | false;
     member.points = m["p"] | 0;
     member.open = m["o"] | 0;
+    member.reserved = m["q"] | 0;
     this->members_.push_back(std::move(member));
   }
   this->events_.clear();
@@ -337,7 +351,7 @@ void HubbubDisplay::parse_(const std::string &text) {
     this->birthdays_.push_back(b.as<std::string>());
   this->meals_.clear();
   for (JsonObject m : doc["ml"].as<JsonArray>())
-    this->meals_.push_back(Meal{m["s"] | "", m["t"] | "", m["c"] | -1});
+    this->meals_.push_back(Meal{m["id"] | "", m["s"] | "", m["t"] | "", m["c"] | -1, m["z"] | 0});
   this->notes_.clear();
   for (JsonObject n : doc["n"].as<JsonArray>())
     this->notes_.push_back(Note{n["t"] | "", parse_color(n["c"] | "", NOTE_YELLOW)});
@@ -360,8 +374,30 @@ void HubbubDisplay::parse_(const std::string &text) {
     }
     for (JsonVariant b : d["b"].as<JsonArray>())
       day.birthdays.push_back(b.as<std::string>());
+    for (JsonObject m : d["ml"].as<JsonArray>())
+      day.meals.push_back(Meal{m["id"] | "", m["s"] | "", m["t"] | "", m["c"] | -1, m["z"] | 0});
     this->week_.push_back(std::move(day));
   }
+  this->rewards_.clear();
+  for (JsonObject r : doc["rw"].as<JsonArray>()) {
+    Reward reward{r["id"] | "", r["t"] | "", r["e"] | ""};
+    reward.color = parse_color(r["k"] | "", this->accent_);
+    reward.cost = r["c"] | 0;
+    this->rewards_.push_back(std::move(reward));
+  }
+  this->wishes_.clear();
+  std::set<std::string> waiting;
+  for (JsonObject w : doc["rq"].as<JsonArray>()) {
+    Wish wish{w["id"] | "", w["r"] | "", w["t"] | "", w["e"] | ""};
+    wish.color = parse_color(w["k"] | "", this->accent_);
+    wish.member = w["m"] | -1;
+    wish.cost = w["c"] | 0;
+    waiting.insert(wish.id);
+    this->wishes_.push_back(std::move(wish));
+  }
+  // decided here and gone from Hubbub's list: nothing to remember
+  for (auto it = this->decided_.begin(); it != this->decided_.end();)
+    it = waiting.count(*it) ? std::next(it) : this->decided_.erase(it);
   // Rows tapped a moment ago that Home Assistant already removed stay as "done" for a bit.
   uint32_t now = millis();
   std::vector<std::pair<size_t, Task>> task_ghosts;
@@ -475,6 +511,11 @@ void HubbubDisplay::parse_(const std::string &text) {
     if (result.rfind(number, 0) == 0) {
       this->answered_ = this->counter_;
       std::string what = result.substr(number.size());
+      if (what != "ok") {
+        // a refused decision: its wish is still waiting, show it again (those that
+        // went through are already gone from Hubbub's list)
+        this->decided_.clear();
+      }
       if (what == "locked") {
         // Hubbub forgot the PIN (two minutes, a restart, a new PIN): ask again
         this->end_session_();
@@ -564,6 +605,33 @@ void HubbubDisplay::tapped(Row *row) {
     case KIND_FORM_OPEN:
       this->open_form_(static_cast<int>(row->index));
       return;
+    case KIND_WISHES:
+      this->open_form_(FORM_DECIDE);
+      return;
+    case KIND_MEAL: {
+      size_t day = row->index / MEAL_STRIDE, n = row->index % MEAL_STRIDE;
+      const std::vector<Meal> *meals = day == TODAY_MEALS          ? &this->meals_
+                                       : day < this->week_.size() ? &this->week_[day].meals
+                                                                   : nullptr;
+      if (meals != nullptr && n < meals->size())
+        this->open_meal_((*meals)[n]);
+      return;
+    }
+    case KIND_REWARD: {
+      if (this->selected_ < 0 || static_cast<size_t>(this->selected_) >= this->members_.size() ||
+          row->index >= this->rewards_.size())
+        return;
+      const Reward &reward = this->rewards_[row->index];
+      const Member &member = this->members_[this->selected_];
+      std::string key = "w:" + member.id + ":" + reward.id;
+      if (this->done_.count(key) || member.points - member.reserved < reward.cost)
+        return;
+      ESP_LOGI(TAG, "Wish: %s (%s)", reward.title.c_str(), member.name.c_str());
+      this->done_[key] = millis();
+      for (auto *trigger : this->on_wish_)
+        trigger->trigger(reward.id, member.id);
+      break;
+    }
     case KIND_ADD_CLOSE:
       this->close_sheet_();
       return;
@@ -584,6 +652,10 @@ void HubbubDisplay::tapped(Row *row) {
         std::fill(this->form_members_.begin(), this->form_members_.end(), false);
       } else if (group == CHOICE_COLOR) {
         this->note_color_ = n;
+      } else if (group == CHOICE_LIST && n < this->add_lists_.size()) {
+        this->add_list_id_ = this->add_lists_[n].id;
+      } else if ((group == CHOICE_YES || group == CHOICE_NO) && n < this->wishes_.size()) {
+        this->decide_(n, group == CHOICE_YES);
       } else if (group == CHOICE_ADULT && n < this->pin_adults_.size() && !this->pin_running_) {
         this->pin_adult_ = n;
         this->pin_digits_.clear();
@@ -1031,11 +1103,8 @@ void HubbubDisplay::render_today_() {
                      event.time.empty() ? this->label_text_("all_day") : event.time, event.title);
   if (this->more_events_ > 0)
     this->label_(events, this->label_text_("more", this->more_events_), small, muted);
-  for (const auto &meal : this->meals_) {
-    bool has_cook = meal.cook >= 0 && static_cast<size_t>(meal.cook) < this->members_.size();
-    this->event_row_(events, has_cook ? this->members_[meal.cook].color : muted, this->label_text_(meal.slot.c_str()),
-                     meal.title);
-  }
+  for (size_t i = 0; i < this->meals_.size() && i < MEAL_STRIDE; i++)
+    this->meal_row_(events, this->meals_[i], TAB_TODAY, TODAY_MEALS * MEAL_STRIDE + i);
   for (const auto &note : this->notes_) {
     // paper colors are light in both themes, so the text stays dark
     lv_obj_t *paper = lv_obj_create(events);
@@ -1098,8 +1167,8 @@ lv_obj_t *HubbubDisplay::avatar_(lv_obj_t *parent, const Member &member, int siz
   return avatar;
 }
 
-void HubbubDisplay::event_row_(lv_obj_t *parent, uint32_t color, const std::string &when,
-                               const std::string &title) {
+lv_obj_t *HubbubDisplay::event_row_(lv_obj_t *parent, uint32_t color, const std::string &when,
+                                    const std::string &title) {
   lv_obj_t *row = lv_obj_create(parent);
   plain(row);
   lv_obj_set_scrollable(row, false);
@@ -1115,6 +1184,149 @@ void HubbubDisplay::event_row_(lv_obj_t *parent, uint32_t color, const std::stri
   lv_obj_t *label = this->label_(row, title, this->font_body_->get_lv_font(), this->color_(0x1b1f23, 0xe8eaed));
   lv_obj_set_flex_grow(label, 1);
   lv_label_set_long_mode(label, LV_LABEL_LONG_DOT);
+  return row;
+}
+
+void HubbubDisplay::meal_row_(lv_obj_t *parent, const Meal &meal, int tab, size_t index) {
+  uint32_t muted = this->color_(0x6b7280, 0x9aa0a6);
+  bool has_cook = meal.cook >= 0 && static_cast<size_t>(meal.cook) < this->members_.size();
+  lv_obj_t *row = this->event_row_(parent, has_cook ? this->members_[meal.cook].color : muted,
+                                   this->label_text_(meal.slot.c_str()), meal.title);
+  if (meal.ingredients <= 0 || meal.id.empty() || this->on_add_ingredients_.empty() || this->add_lists_.empty())
+    return;
+  // a cart at the end: one tap, and the ingredients go on a shopping list
+  this->label_(row, this->symbol_(SYMBOL_CART, "+"), this->font_large_->get_lv_font(), this->accent_);
+  lv_obj_set_clickable(row, true);
+  lv_obj_set_style_radius(row, 8, 0);
+  lv_obj_set_style_bg_opa(row, LV_OPA_COVER, LV_STATE_PRESSED);
+  lv_obj_set_style_bg_color(row, lv_color_hex(this->color_(0xe3e7ec, 0x2a2f35)), LV_STATE_PRESSED);
+  auto &rows = this->rows_[tab];
+  rows.push_back(std::unique_ptr<Row>(new Row{this, KIND_MEAL, index, row}));
+  lv_obj_add_event_cb(row, on_click, LV_EVENT_CLICKED, rows.back().get());
+}
+
+void HubbubDisplay::render_rewards_() {
+  if (this->selected_ < 0 || static_cast<size_t>(this->selected_) >= this->members_.size())
+    return;
+  const Member &member = this->members_[this->selected_];
+  uint32_t text = this->color_(0x1b1f23, 0xe8eaed);
+  uint32_t muted = this->color_(0x6b7280, 0x9aa0a6);
+  const lv_font_t *small = this->font_small_->get_lv_font();
+  const lv_font_t *body = this->font_body_->get_lv_font();
+  const lv_font_t *large = this->font_large_->get_lv_font();
+  const lv_font_t *icons = this->font_icons_ != nullptr ? this->font_icons_->get_lv_font() : nullptr;
+  auto &rows = this->rows_[TAB_TASKS];
+
+  // An adult sees the wishes that wait for a decision; deciding takes their PIN.
+  size_t waiting = 0;
+  for (const auto &wish : this->wishes_)
+    waiting += this->decided_.count(wish.id) == 0;
+  if (member.adult && waiting > 0 && !this->on_decide_.empty() && !this->on_unlock_.empty()) {
+    lv_obj_t *card = this->card_(this->task_list_);
+    lv_obj_set_width(card, LV_PCT(100));
+    lv_obj_set_flex_flow(card, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(card, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_clickable(card, true);
+    lv_obj_set_style_bg_color(card, lv_color_hex(this->color_(0xe3e7ec, 0x2a2f35)), LV_STATE_PRESSED);
+    lv_obj_set_style_border_color(card, lv_color_hex(this->accent_), 0);
+    lv_obj_set_style_border_width(card, 2, 0);
+    this->label_(card, this->label_text_("wishes"), large, text);
+    this->label_(card, std::to_string(waiting), large, this->accent_);
+    rows.push_back(std::unique_ptr<Row>(new Row{this, KIND_WISHES, 0, card}));
+    lv_obj_add_event_cb(card, on_click, LV_EVENT_CLICKED, rows.back().get());
+  }
+  if (this->rewards_.empty() || this->on_wish_.empty())
+    return;
+
+  // The rewards as tiles: the picture, and how far there is still to go. One that is
+  // within reach is tapped to wish for it.
+  int left = std::max(0, member.points - member.reserved);
+  lv_obj_t *heading = this->label_(this->task_list_,
+                                   this->label_text_("rewards") + " · " + std::to_string(left) + " " +
+                                       this->label_text_("points"),
+                                   body, muted);
+  lv_obj_set_width(heading, LV_PCT(100));
+  lv_obj_set_style_pad_top(heading, 16, 0);
+  for (size_t i = 0; i < this->rewards_.size(); i++) {
+    const Reward &reward = this->rewards_[i];
+    bool asked = this->done_.count("w:" + member.id + ":" + reward.id) > 0;
+    for (const auto &wish : this->wishes_)
+      asked |= wish.member == this->selected_ && wish.reward == reward.id;
+    bool enough = left >= reward.cost;
+    lv_obj_t *tile = this->card_(this->task_list_);
+    lv_obj_set_size(tile, 176, LV_SIZE_CONTENT);
+    lv_obj_set_style_pad_ver(tile, 12, 0);
+    lv_obj_set_style_pad_row(tile, 6, 0);
+    lv_obj_set_flex_align(tile, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    if (icons != nullptr && !reward.icon.empty() && has_glyph(icons, reward.icon.c_str())) {
+      this->label_(tile, reward.icon, icons, this->picture_color_(reward.color));
+    } else {
+      // no picture: the first letter, big, in the reward's color
+      lv_obj_t *circle = this->dot_(tile, 64, reward.color);
+      size_t len = reward.title.empty() ? 0 : 1;  // the whole first character, also an "Ü"
+      while (len < reward.title.size() && (reward.title[len] & 0xc0) == 0x80)
+        len++;
+      lv_obj_center(this->label_(circle, reward.title.substr(0, len), large, 0xffffff));
+    }
+    lv_obj_t *name = this->label_(tile, reward.title, body, text);
+    lv_obj_set_width(name, LV_PCT(100));
+    lv_obj_set_style_text_align(name, LV_TEXT_ALIGN_CENTER, 0);
+    lv_label_set_long_mode(name, LV_LABEL_LONG_DOT);
+    lv_obj_t *bar = lv_bar_create(tile);
+    lv_obj_set_size(bar, LV_PCT(100), 10);
+    lv_bar_set_range(bar, 0, std::max(1, reward.cost));
+    lv_bar_set_value(bar, std::min(left, reward.cost), LV_ANIM_OFF);
+    lv_obj_set_style_bg_color(bar, lv_color_hex(this->line_color_()), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(bar, lv_color_hex(enough ? GREEN : this->accent_), LV_PART_INDICATOR);
+    std::string state = asked    ? this->label_text_("sent_for_approval")
+                        : enough ? this->label_text_("wish")
+                                 : this->label_text_("to_go", reward.cost - left);
+    this->label_(tile, state, small, asked ? GREEN : enough ? this->accent_ : muted);
+    if (asked || !enough)
+      continue;  // (not faded with opacity: that makes scrolling slow)
+    lv_obj_set_clickable(tile, true);
+    lv_obj_set_style_border_color(tile, lv_color_hex(GREEN), 0);
+    lv_obj_set_style_border_width(tile, 2, 0);
+    lv_obj_set_style_bg_color(tile, lv_color_hex(this->color_(0xe3e7ec, 0x2a2f35)), LV_STATE_PRESSED);
+    rows.push_back(std::unique_ptr<Row>(new Row{this, KIND_REWARD, i, tile}));
+    lv_obj_add_event_cb(tile, on_click, LV_EVENT_CLICKED, rows.back().get());
+  }
+}
+
+void HubbubDisplay::open_meal_(const Meal &meal) {
+  if (this->add_lists_.empty())
+    return;
+  this->open_form_(FORM_MEAL);
+  this->form_title_ = meal.title;
+  this->form_meal_id_ = meal.id;
+  this->form_count_ = meal.ingredients;
+  this->step_ = STEP_DETAILS;
+  bool known = false;
+  for (const auto &list : this->add_lists_)
+    known |= list.id == this->add_list_id_;
+  if (!known)
+    this->add_list_id_ = this->add_lists_[0].id;
+}
+
+void HubbubDisplay::decide_(size_t index, bool yes) {
+  if (!this->unlocked_()) {
+    this->step_ = STEP_PIN;
+    this->pin_status_.clear();
+    this->dirty_ |= DIRTY_ADD;
+    return;
+  }
+  const Wish &wish = this->wishes_[index];
+  if (this->decided_.count(wish.id))
+    return;
+  std::string answer = yes ? "approved" : "rejected";
+  ESP_LOGI(TAG, "Wish %s: %s", wish.title.c_str(), answer.c_str());
+  std::string auth = this->sign_("decide", {&wish.id, &answer});
+  for (auto *trigger : this->on_decide_)
+    trigger->trigger(wish.id, answer, auth);
+  this->decided_.insert(wish.id);
+  this->unlocked_at_ = millis();
+  this->toast_(this->label_text_(yes ? "granted" : "declined"), yes ? GREEN : RED);
+  this->dirty_ |= DIRTY_ADD | DIRTY_TASKS;
 }
 
 std::string HubbubDisplay::tab_text_(const char *symbol, const char *key) const {
@@ -1153,7 +1365,9 @@ void HubbubDisplay::render_week_() {
                        event.time.empty() ? this->label_text_("all_day") : event.time, event.title);
     if (day.more > 0)
       this->label_(column, this->label_text_("more", day.more), small, muted);
-    if (day.events.empty() && day.birthdays.empty())
+    for (size_t j = 0; j < day.meals.size() && j < MEAL_STRIDE; j++)
+      this->meal_row_(column, day.meals[j], TAB_WEEK, i * MEAL_STRIDE + j);
+    if (day.events.empty() && day.birthdays.empty() && day.meals.empty())
       this->label_(column, this->label_text_("free"), body, muted);
   }
   if (this->can_("event")) {
@@ -1201,7 +1415,9 @@ void HubbubDisplay::render_tasks_() {
   // every object inside another costs stack when it is drawn (see MIN_LOOP_TASK_STACK
   // in __init__.py).
   lv_obj_set_hidden(this->picker_, this->selected_ < 0);
-  lv_obj_set_flex_flow(this->task_list_, this->selected_ < 0 ? LV_FLEX_FLOW_ROW_WRAP : LV_FLEX_FLOW_COLUMN);
+  // Wrapping either way: the faces, and the reward tiles under a member's tasks (the
+  // task rows are as wide as the list, one to a line).
+  lv_obj_set_flex_flow(this->task_list_, LV_FLEX_FLOW_ROW_WRAP);
   lv_obj_set_flex_align(this->task_list_, this->selected_ < 0 ? LV_FLEX_ALIGN_CENTER : LV_FLEX_ALIGN_START,
                         LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
   lv_obj_set_style_pad_column(this->task_list_, 12, 0);
@@ -1251,6 +1467,7 @@ void HubbubDisplay::render_tasks_() {
     lv_obj_set_width(done, LV_PCT(100));
     lv_obj_set_style_text_align(done, LV_TEXT_ALIGN_CENTER, 0);
   }
+  this->render_rewards_();
   if (plus)
     this->room_for_plus_(this->task_list_);
 }
@@ -1805,8 +2022,18 @@ void HubbubDisplay::open_form_(int form) {
   this->form_minute_ = 0;
   this->pin_digits_.clear();
   this->pin_status_.clear();
-  bool needs_pin = form == FORM_TASK || form == FORM_EVENT;
+  bool needs_pin = form == FORM_TASK || form == FORM_EVENT || form == FORM_DECIDE;
   this->step_ = needs_pin && !this->unlocked_() ? STEP_PIN : STEP_TEXT;
+  if (form == FORM_DECIDE) {
+    this->form_title_ = this->label_text_("wishes");
+    if (this->step_ != STEP_PIN)
+      this->step_ = STEP_DETAILS;
+    // the adult who opened it is the likely one to type a PIN
+    for (size_t i = 0; i < this->pin_adults_.size(); i++) {
+      if (this->pin_adults_[i].member == this->selected_)
+        this->pin_adult_ = i;
+    }
+  }
   this->open_add_(true);
 }
 
@@ -1895,6 +2122,10 @@ void HubbubDisplay::render_form_() {
     lv_obj_t *title = this->label_(this->add_chips_, this->form_title_, large, text);
     lv_obj_set_flex_grow(title, 1);
     lv_label_set_long_mode(title, LV_LABEL_LONG_DOT);
+    if (this->form_ == FORM_DECIDE) {
+      this->render_details_();
+      return;
+    }
     // the green check mark that puts it in, where it stays in sight
     lv_obj_t *send = lv_obj_create(this->add_chips_);
     plain(send);
@@ -1954,6 +2185,49 @@ void HubbubDisplay::render_details_() {
     return row;
   };
 
+  if (this->form_ == FORM_MEAL) {
+    this->label_(this->details_, this->label_text_("ingredients", this->form_count_), body, muted);
+    if (this->add_lists_.size() > 1) {
+      lv_obj_t *lists = section("shopping");
+      for (size_t i = 0; i < this->add_lists_.size() && i < CHOICE_STRIDE; i++)
+        this->choice_chip_(lists, this->add_lists_[i].name, this->add_lists_[i].id == this->add_list_id_, 0,
+                           CHOICE_LIST * CHOICE_STRIDE + i);
+    }
+    return;
+  }
+  if (this->form_ == FORM_DECIDE) {
+    const lv_font_t *icons = this->font_icons_ != nullptr ? this->font_icons_->get_lv_font() : nullptr;
+    uint32_t text = this->color_(0x1b1f23, 0xe8eaed);
+    bool any = false;
+    for (size_t i = 0; i < this->wishes_.size() && i < CHOICE_STRIDE; i++) {
+      const Wish &wish = this->wishes_[i];
+      if (this->decided_.count(wish.id))
+        continue;
+      any = true;
+      lv_obj_t *row = lv_obj_create(this->details_);
+      plain(row);
+      lv_obj_set_scrollable(row, false);
+      lv_obj_set_size(row, LV_PCT(100), LV_SIZE_CONTENT);
+      lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+      lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+      lv_obj_set_style_pad_column(row, 10, 0);
+      lv_obj_set_style_pad_bottom(row, 6, 0);
+      bool known = wish.member >= 0 && static_cast<size_t>(wish.member) < this->members_.size();
+      this->dot_(row, 18, known ? this->members_[wish.member].color : muted);
+      if (icons != nullptr && !wish.icon.empty() && has_glyph(icons, wish.icon.c_str()))
+        this->label_(row, wish.icon, icons, this->picture_color_(wish.color));
+      std::string what = (known ? this->members_[wish.member].name + ": " : "") + wish.title + " (" +
+                         std::to_string(wish.cost) + " " + this->label_text_("points") + ")";
+      lv_obj_t *label = this->label_(row, what, body, text);
+      lv_obj_set_flex_grow(label, 1);
+      lv_label_set_long_mode(label, LV_LABEL_LONG_DOT);
+      this->choice_chip_(row, this->label_text_("yes"), false, GREEN, CHOICE_YES * CHOICE_STRIDE + i);
+      this->choice_chip_(row, this->label_text_("no"), false, RED, CHOICE_NO * CHOICE_STRIDE + i);
+    }
+    if (!any)
+      this->label_(this->details_, this->label_text_("all_done"), body, GREEN);
+    return;
+  }
   lv_obj_t *days = section("when");
   if (this->form_ == FORM_TASK)
     this->choice_chip_(days, this->label_text_("no_date"), this->form_day_ < 0, 0, CHOICE_DAY * CHOICE_STRIDE);
@@ -2141,6 +2415,18 @@ void HubbubDisplay::pin_result_(const std::string &result) {
 }
 
 void HubbubDisplay::send_form_() {
+  if (this->form_ == FORM_MEAL) {
+    if (this->form_meal_id_.empty() || this->add_list_id_.empty())
+      return;
+    ESP_LOGI(TAG, "Ingredients: %s", this->form_title_.c_str());
+    for (auto *trigger : this->on_add_ingredients_)
+      trigger->trigger(this->form_meal_id_, this->add_list_id_);
+    this->form_meal_id_.clear();  // once; the sheet closes when the toast is gone
+    this->toast_(this->label_text_("listed"));
+    return;
+  }
+  if (this->form_ == FORM_DECIDE)
+    return;
   if (!this->unlocked_()) {
     // the two minutes are over: the PIN again, then straight back here
     this->step_ = STEP_PIN;

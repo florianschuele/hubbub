@@ -162,6 +162,28 @@ hubbub_display:
         data:
           action: lock
           session: !lambda return session;
+  on_add_ingredients:
+    - homeassistant.event:
+        event: esphome.hubbub
+        data:
+          action: add_ingredients
+          meal: !lambda return meal;
+          list: !lambda return list;
+  on_wish:
+    - homeassistant.event:
+        event: esphome.hubbub
+        data:
+          action: wish
+          reward: !lambda return reward;
+          member: !lambda return member;
+  on_decide:
+    - homeassistant.event:
+        event: esphome.hubbub
+        data:
+          action: decide
+          wish: !lambda return wish;
+          answer: !lambda return answer;
+          auth: !lambda return auth;
   on_add_task:
     - homeassistant.event:
         event: esphome.hubbub

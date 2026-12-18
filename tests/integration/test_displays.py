@@ -451,3 +451,126 @@ async def test_display_pins_a_note(hass: HomeAssistant, setup_hubbub, ws) -> Non
     assert notes[0]["created_by"] is None
     # newest first on the display
     assert [n["t"] for n in shown(hass)["n"]] == ["Pink", "Frohe Weihnachten!"]
+
+
+async def test_display_shows_the_meals_and_lists_their_ingredients(
+    hass: HomeAssistant, setup_hubbub, ws
+) -> None:
+    """The week shows each day's meals; one tap puts a meal's ingredients on a list."""
+    household = setup_hubbub.runtime_data.household
+    displays = setup_hubbub.runtime_data.displays
+    kitchen = make_device(hass, "esphome", "Kitchen display")
+    groceries, soup, plain = new_ulid(), new_ulid(), new_ulid()
+    tomorrow = (household.today() + timedelta(days=1)).isoformat()
+    await apply(
+        ws,
+        put("shopping_lists", groceries, name="Groceries"),
+        put("shopping_items", new_ulid(), list_id=groceries, name="Onions"),
+        put(
+            "meals",
+            soup,
+            date=tomorrow,
+            slot="lunch",
+            title="Pumpkin soup",
+            ingredients="1 pumpkin\n2 onions\n500 ml stock\n\n",
+        ),
+        put("meals", plain, date=tomorrow, title="Leftovers"),
+    )
+    week = shown(hass)["w"]
+    assert week[0]["ml"] == []
+    assert week[1]["ml"] == [
+        {"id": soup, "s": "lunch", "t": "Pumpkin soup", "c": -1, "z": 3},
+        {"id": plain, "s": "dinner", "t": "Leftovers", "c": -1, "z": 0},
+    ]
+
+    await tap(hass, kitchen, action="add_ingredients", meal=soup, list=groceries)
+    assert displays.seen[kitchen].last_error is None
+    items = household.records("shopping_items")
+    assert sorted((i["name"], i["quantity"], i["unit"]) for i in items) == [
+        ("Onions", None, None),  # already there: not twice
+        ("pumpkin", 1, None),
+        ("stock", 500, "ml"),
+    ]
+    assert all(i["added_by"] is None for i in items)
+
+    await tap(hass, kitchen, action="add_ingredients", meal=soup, list=groceries)
+    assert displays.seen[kitchen].last_error == "already_there"
+    for data in (
+        {"meal": plain, "list": groceries},
+        {"meal": new_ulid(), "list": groceries},
+        {"meal": soup, "list": new_ulid()},
+        {"meal": soup},
+    ):
+        await tap(hass, kitchen, action="add_ingredients", **data)
+        assert displays.seen[kitchen].last_error is not None, data
+    assert len(household.records("shopping_items")) == 3
+
+
+async def test_display_wishes_for_a_reward_and_an_adult_decides(
+    hass: HomeAssistant, setup_hubbub, ws
+) -> None:
+    """A child taps a reward (no PIN); an adult grants or declines it there with their PIN."""
+    household = setup_hubbub.runtime_data.household
+    displays = setup_hubbub.runtime_data.displays
+    anna, mia = adult_id(setup_hubbub), new_ulid()
+    ice, zoo, hidden = new_ulid(), new_ulid(), new_ulid()
+    await apply(
+        ws,
+        put("members", mia, name="Mia", kind="child"),
+        put("rewards", zoo, title="Zoo", cost=50, icon="🦁"),
+        put("rewards", ice, title="Ice cream", cost=10, icon="🍦"),
+        put("rewards", hidden, title="Old", cost=1, active=False),
+    )
+    await ws.call("hubbub/points/adjust", member_id=mia, delta=25)
+    await ws.call("hubbub/member/set_pin", member_id=anna, pin="2468")
+    kitchen = make_device(hass, "esphome", "Kitchen display")
+    data = shown(hass)
+    assert data["rw"] == [
+        {"id": ice, "t": "Ice cream", "c": 10, "e": "🍦", "k": "#ffc8dd"},
+        {"id": zoo, "t": "Zoo", "c": 50, "e": "🦁", "k": "#f6ae2d"},
+    ]
+    assert data["rq"] == []
+    child = next(m for m in data["m"] if m["id"] == mia)
+    assert (child["p"], child["q"]) == (25, 0)
+
+    # too dear, a hidden reward, nonsense: nothing
+    await tap(hass, kitchen, action="wish", reward=zoo, member=mia)
+    assert displays.seen[kitchen].last_error == "insufficient_points"
+    await tap(hass, kitchen, action="wish", reward=hidden, member=mia)
+    await tap(hass, kitchen, action="wish", reward=ice)
+    assert household.records("redemptions") == []
+
+    await tap(hass, kitchen, action="wish", reward=ice, member=mia)
+    [wish] = household.records("redemptions")
+    assert (wish["status"], wish["cost"], wish["decided_by"]) == ("requested", 10, None)
+    data = shown(hass)
+    index = next(i for i, m in enumerate(data["m"]) if m["id"] == mia)
+    assert data["rq"] == [
+        {
+            "id": wish["id"],
+            "r": ice,
+            "m": index,
+            "t": "Ice cream",
+            "c": 10,
+            "e": "🍦",
+            "k": "#ffc8dd",
+        }
+    ]
+    assert next(m for m in data["m"] if m["id"] == mia)["q"] == 10
+
+    # deciding needs an adult's PIN: unsigned, it does nothing
+    await tap(hass, kitchen, action="decide", wish=wish["id"], answer="approved")
+    assert household.get("redemptions", wish["id"])["status"] == "requested"
+
+    session = await open_session(hass, kitchen, anna, "2468", "a1b2c3d4e5f60718")
+    for answer in ("maybe", "cancelled"):
+        auth = session.auth("decide", [wish["id"], answer])
+        await tap(hass, kitchen, action="decide", wish=wish["id"], answer=answer, auth=auth)
+        assert session.result() == f"{session.counter}:error"
+    auth = session.auth("decide", [wish["id"], "approved"])
+    await tap(hass, kitchen, action="decide", wish=wish["id"], answer="approved", auth=auth)
+    assert session.result() == f"{session.counter}:ok"
+    decided = household.get("redemptions", wish["id"])
+    assert (decided["status"], decided["decided_by"]) == ("approved", anna)
+    assert household.balance(mia) == 15
+    assert shown(hass)["rq"] == []

@@ -3,9 +3,9 @@
 The interface is built at runtime from ``sensor.hubbub_today`` (attribute
 ``display``), so it shows as many members, tasks and items as there are.
 Taps are handed to ``on_complete``, ``on_check``, ``on_add_item``,
-``on_add_note``, ``on_add_task``, ``on_add_event``, ``on_unlock`` and
-``on_lock``; the package turns them into ``esphome.hubbub`` events for Home
-Assistant.
+``on_add_note``, ``on_add_task``, ``on_add_event``, ``on_unlock``,
+``on_lock``, ``on_add_ingredients``, ``on_wish`` and ``on_decide``; the
+package turns them into ``esphome.hubbub`` events for Home Assistant.
 """
 
 import esphome.codegen as cg
@@ -40,6 +40,9 @@ CONF_ON_ADD_TASK = "on_add_task"
 CONF_ON_ADD_EVENT = "on_add_event"
 CONF_ON_UNLOCK = "on_unlock"
 CONF_ON_LOCK = "on_lock"
+CONF_ON_ADD_INGREDIENTS = "on_add_ingredients"
+CONF_ON_WISH = "on_wish"
+CONF_ON_DECIDE = "on_decide"
 
 hubbub_ns = cg.esphome_ns.namespace("hubbub_display")
 HubbubDisplay = hubbub_ns.class_("HubbubDisplay", cg.Component)
@@ -65,13 +68,33 @@ UnlockTrigger = hubbub_ns.class_(
     automation.Trigger.template(cg.std_string, cg.std_string, cg.std_string, cg.std_string),
 )
 LockTrigger = hubbub_ns.class_("LockTrigger", automation.Trigger.template(cg.std_string))
+AddIngredientsTrigger = hubbub_ns.class_(
+    "AddIngredientsTrigger", automation.Trigger.template(cg.std_string, cg.std_string)
+)
+WishTrigger = hubbub_ns.class_(
+    "WishTrigger", automation.Trigger.template(cg.std_string, cg.std_string)
+)
+DecideTrigger = hubbub_ns.class_(
+    "DecideTrigger", automation.Trigger.template(cg.std_string, cg.std_string, cg.std_string)
+)
 AddItemTrigger = hubbub_ns.class_(
     "AddItemTrigger", automation.Trigger.template(cg.std_string, cg.std_string)
 )
 
 
 # LVGL parts the interface creates at runtime; ESPHome only compiles what is used.
-LV_USES = ("obj", "label", "button", "tabview", "line", "flex", "font", "buttonmatrix", "textarea")
+LV_USES = (
+    "obj",
+    "label",
+    "button",
+    "tabview",
+    "line",
+    "flex",
+    "font",
+    "buttonmatrix",
+    "textarea",
+    "bar",
+)
 
 
 def _font(value):
@@ -134,6 +157,15 @@ CONFIG_SCHEMA = cv.All(
             ),
             cv.Optional(CONF_ON_LOCK): automation.validate_automation(
                 {cv.GenerateID(CONF_TRIGGER_ID): cv.declare_id(LockTrigger)}
+            ),
+            cv.Optional(CONF_ON_ADD_INGREDIENTS): automation.validate_automation(
+                {cv.GenerateID(CONF_TRIGGER_ID): cv.declare_id(AddIngredientsTrigger)}
+            ),
+            cv.Optional(CONF_ON_WISH): automation.validate_automation(
+                {cv.GenerateID(CONF_TRIGGER_ID): cv.declare_id(WishTrigger)}
+            ),
+            cv.Optional(CONF_ON_DECIDE): automation.validate_automation(
+                {cv.GenerateID(CONF_TRIGGER_ID): cv.declare_id(DecideTrigger)}
             ),
         }
     ).extend(cv.COMPONENT_SCHEMA),
@@ -214,6 +246,9 @@ async def to_code(config):
         ),
         (CONF_ON_UNLOCK, [(text, "member"), (text, "proof"), (text, "tag"), (text, "nonce")]),
         (CONF_ON_LOCK, [(text, "session")]),
+        (CONF_ON_ADD_INGREDIENTS, [(text, "meal"), (text, "list")]),
+        (CONF_ON_WISH, [(text, "reward"), (text, "member")]),
+        (CONF_ON_DECIDE, [(text, "wish"), (text, "answer"), (text, "auth")]),
     ):
         for conf in config.get(key, []):
             trigger = cg.new_Pvariable(conf[CONF_TRIGGER_ID], var)

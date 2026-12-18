@@ -19,8 +19,8 @@ from .entity import device_info
 
 # Collections whose changes can move a member's numbers.
 _RELEVANT = {"members", "tasks", "completions", "points"}
-# Collections today's overview does not show.
-_NOT_SHOWN = {"rewards", "redemptions", "weather"}
+# Collections today's overview does not show (rewards and wishes are on the display).
+_NOT_SHOWN = {"weather"}
 
 
 async def async_setup_entry(

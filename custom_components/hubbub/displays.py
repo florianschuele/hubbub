@@ -304,6 +304,23 @@ class Displays:
                         self._household, _text(data, "list"), name, new_ulid(), new_ulid()
                     )
                     principal = Principal(Role.SCREEN)
+                case "wish":
+                    member_id = _text(data, "member")
+                    op = display_format.wish_op(
+                        _text(data, "reward"), member_id, new_ulid(), new_ulid()
+                    )
+                    principal = Principal(Role.SCREEN, member_id)
+                case "decide":
+                    fields = [_text(data, "wish"), _text(data, "answer")]
+                    principal, session, counter = self._adult(data, action, fields)
+                    wish, answer = fields
+                    op = display_format.decide_op(self._household, wish, answer, new_ulid())
+                case "add_ingredients":
+                    ops = display_format.ingredients_ops(
+                        self._household, _text(data, "meal"), _text(data, "list")
+                    )
+                    self._household.apply(ops, Principal(Role.SCREEN))
+                    return
                 case "add_note":
                     op = display_format.add_note_op(
                         self._household,

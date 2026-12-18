@@ -24,6 +24,7 @@ struct Member {
   uint32_t color{0};
   bool adult{false};
   int points{0}, open{0};
+  int reserved{0};  // points promised to wishes that wait for an adult
 };
 
 struct Event {
@@ -32,22 +33,38 @@ struct Event {
   bool has_color{false};
 };
 
+struct Meal {
+  std::string id, slot, title;
+  int cook{-1};        // member index
+  int ingredients{0};  // how many; one tap puts them on a list
+};
+
 /// One day of the week ahead.
 struct Day {
   std::string label, date;
   std::vector<Event> events;
   int more{0};
   std::vector<std::string> birthdays;
-};
-
-struct Meal {
-  std::string slot, title;
-  int cook{-1};  // member index
+  std::vector<Meal> meals;
 };
 
 struct Note {
   std::string text;
   uint32_t color{0};
+};
+
+struct Reward {
+  std::string id, title, icon;
+  uint32_t color{0};
+  int cost{0};
+};
+
+/// A member asked for a reward; an adult decides.
+struct Wish {
+  std::string id, reward, title, icon;
+  uint32_t color{0};
+  int member{-1};
+  int cost{0};
 };
 
 struct Task {
@@ -131,6 +148,11 @@ class HubbubDisplay : public Component {
     this->on_unlock_.push_back(trigger);
   }
   void add_on_lock(Trigger<std::string> *trigger) { this->on_lock_.push_back(trigger); }
+  void add_on_add_ingredients(Trigger<std::string, std::string> *trigger) {
+    this->on_add_ingredients_.push_back(trigger);
+  }
+  void add_on_wish(Trigger<std::string, std::string> *trigger) { this->on_wish_.push_back(trigger); }
+  void add_on_decide(Trigger<std::string, std::string, std::string> *trigger) { this->on_decide_.push_back(trigger); }
 
   void setup() override;
   void loop() override;
@@ -157,7 +179,11 @@ class HubbubDisplay : public Component {
   void render_today_();
   void render_week_();
   lv_obj_t *avatar_(lv_obj_t *parent, const Member &member, int size, const lv_font_t *font);
-  void event_row_(lv_obj_t *parent, uint32_t color, const std::string &when, const std::string &title);
+  lv_obj_t *event_row_(lv_obj_t *parent, uint32_t color, const std::string &when, const std::string &title);
+  void meal_row_(lv_obj_t *parent, const Meal &meal, int tab, size_t index);
+  void render_rewards_();
+  void open_meal_(const Meal &meal);
+  void decide_(size_t wish, bool yes);
   std::string tab_text_(const char *symbol, const char *key) const;
   void render_tasks_();
   void render_shopping_();
@@ -221,6 +247,9 @@ class HubbubDisplay : public Component {
   std::vector<Trigger<std::string, std::string, std::string, std::string, std::string> *> on_add_event_;
   std::vector<Trigger<std::string, std::string, std::string, std::string> *> on_unlock_;
   std::vector<Trigger<std::string> *> on_lock_;
+  std::vector<Trigger<std::string, std::string> *> on_add_ingredients_;
+  std::vector<Trigger<std::string, std::string> *> on_wish_;
+  std::vector<Trigger<std::string, std::string, std::string> *> on_decide_;
 
   // data
   bool has_data_{false};
@@ -246,6 +275,8 @@ class HubbubDisplay : public Component {
   std::vector<std::string> note_colors_;
   std::string pin_nonce_;
   std::vector<PinAdult> pin_adults_;
+  std::vector<Reward> rewards_;
+  std::vector<Wish> wishes_;
 
   // state on the display
   int selected_{-1};
@@ -287,6 +318,9 @@ class HubbubDisplay : public Component {
   int form_day_{-1};  // index into week_, -1: no date
   int form_hour_{-1};  // -1: all day
   int form_minute_{0};
+  std::string form_meal_id_;  // the meal whose ingredients go on a list
+  int form_count_{0};
+  std::set<std::string> decided_;  // wishes decided here, until Hubbub's data drops them
   size_t note_color_{0};
   lv_obj_t *details_{nullptr}, *pin_panel_{nullptr}, *pin_head_{nullptr}, *pin_dots_{nullptr}, *pin_keys_{nullptr};
   lv_obj_t *tasks_plus_{nullptr};
@@ -348,6 +382,21 @@ class UnlockTrigger : public Trigger<std::string, std::string, std::string, std:
 class LockTrigger : public Trigger<std::string> {
  public:
   explicit LockTrigger(HubbubDisplay *parent) { parent->add_on_lock(this); }
+};
+
+class AddIngredientsTrigger : public Trigger<std::string, std::string> {
+ public:
+  explicit AddIngredientsTrigger(HubbubDisplay *parent) { parent->add_on_add_ingredients(this); }
+};
+
+class WishTrigger : public Trigger<std::string, std::string> {
+ public:
+  explicit WishTrigger(HubbubDisplay *parent) { parent->add_on_wish(this); }
+};
+
+class DecideTrigger : public Trigger<std::string, std::string, std::string> {
+ public:
+  explicit DecideTrigger(HubbubDisplay *parent) { parent->add_on_decide(this); }
 };
 
 }  // namespace esphome::hubbub_display

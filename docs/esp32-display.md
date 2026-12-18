@@ -43,9 +43,25 @@ included; planning happens in the app.
   in the app if needed. Checking the PIN takes about a second.
 - Notes, tasks and events need a Hubbub newer than 1.2; with an older one
   the **+** on those tabs is not shown.
+- Meals from the meal plan show on Today and in the week. A meal with
+  ingredients has a cart: tap it, pick the list (with more than one), and the
+  green check mark puts the ingredients on it, with their quantities. What is
+  already on the list is not added twice. Anyone may, as with the shopping
+  list.
+- Under a member's tasks are the rewards, cheapest first: the picture, a bar
+  for the points saved up and "3 to go" until there are enough. A reward
+  within reach says **Ask for it**; a tap asks for it, and its points are put
+  aside until an adult decides (the tile then says "Waiting for OK"). Points
+  already put aside for another wish do not count twice.
+- With an adult selected, **Wishes** lists what the children asked for. After
+  the adult's PIN, **Yes** grants a wish and **No** declines it; the points
+  come off only when it is granted. The phones of the adults also get every
+  wish ([notifications.md](notifications.md)), and the child's phone the
+  answer.
+- Meals, rewards and wishes need a Hubbub newer than 1.3.
 - A child's chore that needs approval goes to the parents; their phones get
   the request ([notifications.md](notifications.md)). The display cannot
-  approve anything.
+  approve chores.
 - After two minutes without a touch, the display forgets who was using it and
   goes back to Today. After five minutes the screen switches off; a tap wakes it.
 - A red dot next to the clock means there is no connection to Home Assistant.
@@ -135,15 +151,19 @@ The mouse is the finger.
   (up to five events a day). ESPHome devices can read any entity without extra permission.
 - A tap is sent as an `esphome.hubbub` event (`action: complete` with `task`,
   `member` and `due`, `action: check` with `item`, `action: add_item` with
-  `list` and `name`, `action: add_note` with `text` and `color`, and for an
-  adult `unlock`, `add_task`, `add_event` and `lock`, see below). Home
+  `list` and `name`, `action: add_note` with `text` and `color`,
+  `action: add_ingredients` with `meal` and `list`, `action: wish` with
+  `reward` and `member`, and for an adult `unlock`, `add_task`, `add_event`,
+  `decide` and `lock`, see below). Home
   Assistant forwards these from every ESPHome device and adds the device's ID.
 - Hubbub accepts them only from enabled devices of the ESPHome integration
   (devices an admin added), at most 30 a minute per device, and applies them as
   a display: it may check off a task for a member it is open for, tick off
-  shopping items and put new items on a shopping list (a name of up to 60
-  characters), nothing else. It cannot approve, change plans, change or
-  delete anything, and it never counts as a parent.
+  shopping items, put new items on a shopping list (a name of up to 60
+  characters) or a meal's ingredients, pin a note, and ask for a reward for a
+  member with enough points, nothing else. It cannot approve, change plans,
+  change or delete anything, and it never counts as a parent; what an adult
+  does at it is signed with their PIN.
 - The PIN never leaves the display. Hubbub stores a PIN as a salted PBKDF2
   hash; the sensor carries the salt and rounds of each adult's hash (not the
   hash) and a random number that changes with every try. The display derives

@@ -160,9 +160,12 @@ def test_the_display_shows_meals_and_notes() -> None:
     hh.apply([put("notes", new_ulid(), text="Swim bag!")], ADMIN)
     data = display.overview(hh, at("2026-12-15T07:00"), "de")
     tom = next(i for i, m in enumerate(data["m"]) if m["n"] == "Tom")
-    assert data["ml"] == [
-        {"s": "lunch", "t": "Soup", "c": -1},
-        {"s": "dinner", "t": "Pasta", "c": tom},
+    assert [{k: v for k, v in m.items() if k != "id"} for m in data["ml"]] == [
+        {"s": "lunch", "t": "Soup", "c": -1, "z": 0},
+        {"s": "dinner", "t": "Pasta", "c": tom, "z": 0},
     ]
+    # the week shows each day's meals the same way
+    assert [m["t"] for m in data["w"][0]["ml"]] == ["Soup", "Pasta"]
+    assert [m["t"] for m in data["w"][1]["ml"]] == ["Pizza"]
     assert data["l"]["dinner"] == "Abend"
     assert data["n"] == [{"t": "Swim bag!", "c": ""}]

@@ -46,6 +46,9 @@ CAN_ADD = ("note", "task", "event")
 MAX_DAYS_AHEAD = 60  # how far ahead a display may put a task or an event
 WEEK_DAYS = 7  # today and the six days after it
 MAX_DAY_EVENTS = 5  # per day of the week (today's own list shows more)
+MAX_DAY_MEALS = 4  # per day of the week
+MAX_REWARDS = 12
+MAX_REQUESTS = 8
 MAX_TASKS = 40
 MAX_ITEMS = 40
 MAX_NOTES = 4
@@ -99,6 +102,19 @@ LABELS: dict[str, dict[str, str]] = {
         "add": "Add",
         "type_it": "Something else",
         "on_list": "On the list!",
+        "ingredients": "{n} ingredients",
+        "to_list": "Ingredients to the list",
+        "listed": "Ingredients are on the list",
+        "nothing_new": "Everything is on the list already",
+        "rewards": "Rewards",
+        "to_go": "{n} to go",
+        "wish": "Ask for it",
+        "wished": "Asked! A grown-up decides.",
+        "wishes": "Wishes",
+        "yes": "Yes",
+        "no": "No",
+        "granted": "Granted!",
+        "declined": "Declined",
     },
     "de": {
         "today": "Heute",
@@ -145,6 +161,19 @@ LABELS: dict[str, dict[str, str]] = {
         "add": "Hinzufügen",
         "type_it": "Etwas anderes",
         "on_list": "Steht drauf!",
+        "ingredients": "{n} Zutaten",
+        "to_list": "Zutaten auf die Liste",
+        "listed": "Zutaten stehen auf der Liste",
+        "nothing_new": "Steht schon alles drauf",
+        "rewards": "Belohnungen",
+        "to_go": "noch {n}",
+        "wish": "Wünschen",
+        "wished": "Gewünscht! Ein Erwachsener entscheidet.",
+        "wishes": "Wünsche",
+        "yes": "Ja",
+        "no": "Nein",
+        "granted": "Genehmigt!",
+        "declined": "Abgelehnt",
     },
 }
 # Things to tap instead of typing: (emoji, English, German, color), in the order
@@ -432,6 +461,29 @@ def _chosen(icon: str | None, colors: Mapping[str, str]) -> tuple[str, str] | No
     return (emoji, color) if color else None
 
 
+def _meal(meal: Mapping[str, Any], index: Mapping[str, int]) -> dict[str, Any]:
+    """A meal for a display: slot, title, who cooks, and how many ingredients it has.
+
+    Only the number: a display puts them on a list with one tap, and the
+    ingredients themselves stay out of the sensor that every HA user can read.
+    """
+    return {
+        "id": meal["id"],
+        "s": meals.slot(meal),
+        "t": meal["title"],
+        "c": index.get(meal["cook"] or "", -1),
+        "z": len(meals.ingredients(meal)),
+    }
+
+
+def _reward(reward: Mapping[str, Any]) -> dict[str, Any]:
+    """A reward for a display: title, cost, and its picture if the display can draw it."""
+    entry: dict[str, Any] = {"id": reward["id"], "t": reward["title"], "c": reward["cost"]}
+    if found := reward_picture(reward.get("icon")):
+        entry["e"], entry["k"] = found
+    return entry
+
+
 def task_picture(title: str, icon: str | None = None) -> tuple[str, str] | None:
     """The (emoji, color) for a chore: the picture chosen for it, else one that fits the title.
 
@@ -547,6 +599,7 @@ def overview(
                 "d": that.isoformat(),
                 "e": [{"t": e["t"], "s": e["s"], "c": e["c"]} for e in on_day[:MAX_DAY_EVENTS]],
                 "more": max(0, len(on_day) - MAX_DAY_EVENTS),
+                "ml": [_meal(m, index) for m in meals.on_day(household, that)[:MAX_DAY_MEALS]],
                 "b": [
                     _TURNS[lang].format(name=member["name"], age=age)
                     for member, _day, age in agenda.birthdays(
@@ -568,6 +621,8 @@ def overview(
                 "c": _color(m, i),
                 "a": m["kind"] == "adult",
                 "p": household.balance(m["id"]),
+                # promised to wishes that await a decision
+                "q": household.reserved(m["id"]),
                 "o": sum(1 for t in tasks if i in t["f"]),
             }
             for i, m in enumerate(members)
@@ -575,10 +630,7 @@ def overview(
         "e": events[:MAX_EVENTS],
         "more": max(0, len(events) - MAX_EVENTS),
         "b": birthdays,
-        "ml": [
-            {"s": meals.slot(m), "t": m["title"], "c": index.get(m["cook"] or "", -1)}
-            for m in meals.on_day(household, day)
-        ],
+        "ml": [_meal(m, index) for m in meals.on_day(household, day)],
         "n": [
             {"t": n["text"][:200], "c": n["color"] or ""}
             for n in meals.notes_on(household, day)[:MAX_NOTES]
@@ -587,6 +639,28 @@ def overview(
         "sl": lists,
         "w": week,
     }
+    # Rewards, cheapest first, and the wishes that wait for an adult.
+    rewards = sorted(
+        (r for r in household.records("rewards") if r["active"] is not False),
+        key=lambda r: (r["cost"], r["title"].casefold()),
+    )[:MAX_REWARDS]
+    data["rw"] = [_reward(r) for r in rewards]
+    data["rq"] = [
+        {
+            "id": r["id"],
+            "r": r["reward_id"],
+            "m": index[r["member_id"]],
+            "t": reward["title"] if (reward := household.get("rewards", r["reward_id"])) else "",
+            "c": r["cost"] or 0,
+            **(
+                {"e": picture[0], "k": picture[1]}
+                if reward and (picture := reward_picture(reward.get("icon")))
+                else {}
+            ),
+        }
+        for r in sorted(household.records("redemptions"), key=lambda r: r["created_at"])
+        if r["status"] == "requested" and r["member_id"] in index
+    ][:MAX_REQUESTS]
     # What else a display may offer to add, and what it needs for an adult's PIN: the
     # number for the next try, per adult with a PIN the salt and rounds of the stored
     # hash (not the hash), and how the last tries went.
@@ -676,6 +750,45 @@ def add_item_op(
         "collection": "shopping_items",
         "record_id": record_id,
         "fields": {"list_id": list_id, "name": name, "checked": False, "position": position},
+    }
+
+
+def ingredients_ops(household: Household, meal_id: str, list_id: str) -> list[dict[str, Any]]:
+    """A display putting a meal's ingredients on a shopping list (none of them twice)."""
+    meal = household.get("meals", meal_id)
+    if meal is None:
+        raise RequestError("invalid:meal")
+    if household.get("shopping_lists", list_id) is None:
+        raise RequestError("invalid:list")
+    ops, _skipped = meals.shopping_ops(household, meal, list_id)
+    if not ops:
+        raise RequestError("already_there")
+    return ops
+
+
+def wish_op(reward_id: str, member_id: str, op_id: str, record_id: str) -> dict[str, Any]:
+    """A child at a display asking for a reward (an adult decides later)."""
+    return {
+        "id": op_id,
+        "type": "put",
+        "collection": "redemptions",
+        "record_id": record_id,
+        "fields": {"reward_id": reward_id, "member_id": member_id},
+    }
+
+
+def decide_op(household: Household, redemption_id: str, answer: str, op_id: str) -> dict[str, Any]:
+    """An adult at a display granting or declining a wish."""
+    if answer not in ("approved", "rejected"):
+        raise RequestError("invalid:status")
+    if household.get("redemptions", redemption_id) is None:
+        raise RequestError("invalid:redemption")
+    return {
+        "id": op_id,
+        "type": "put",
+        "collection": "redemptions",
+        "record_id": redemption_id,
+        "fields": {"status": answer},
     }
 
 

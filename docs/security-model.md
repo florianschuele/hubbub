@@ -218,10 +218,11 @@ Assistant, so a bug in it is a bug in Home Assistant.
   modified firmware can claim to be another display; that gains it nothing,
   because all displays have the same rights.
 - A display acts as `Role.SCREEN`: it may check off a task for a member the
-  task is open for, tick off shopping items, put new items on a shopping
-  list and pin a note. It never counts as an adult, so a child's chore that
-  needs approval stays pending, and it cannot change members or rewards. At
-  most 30 taps a minute per device are applied.
+  task is open for, tick off shopping items, put new items or a meal's
+  ingredients on a shopping list, pin a note, and ask for a reward for a
+  member. It never counts as an adult, so a child's chore that needs approval
+  stays pending, a wish waits for an adult, and it cannot change members or
+  rewards. At most 30 taps a minute per device are applied.
 - Pinning a note is open to whoever stands at the display, like adding to a
   shopping list: a text of at most 120 characters in one of the app's colors,
   without an author. A display cannot change or remove notes.
@@ -234,7 +235,7 @@ Assistant, so a bug in it is a bug in Home Assistant.
   adult's ID and a tag it chose. Hubbub checks it with the stored hash, counts
   it with the wall tablet's `PinGuard` (counted before the check), and opens
   a session under that tag for two minutes after its last use.
-- Each task or event after that carries `auth`: the tag, a counter that must
+- Each task, event or decision after that carries `auth`: the tag, a counter that must
   rise, and an HMAC with the same key over the tag, the counter, the action
   and every field with its length. Home Assistant lets an ESPHome device put
   any device ID into its events, so the device ID proves nothing; the
@@ -245,7 +246,9 @@ Assistant, so a bug in it is a bug in Home Assistant.
 - What an adult can add this way is narrow: a title of at most 60
   characters, members of the household, a day from yesterday to 60 days
   ahead, and for an event an hour; no points, approval or repeat. It is
-  applied as that adult. Changing or deleting stays in the app.
+  applied as that adult. The only other signed request grants or declines a
+  wish that is waiting, again as that adult, with the rules of the app.
+  Changing or deleting stays in the app.
 - The limit, stated plainly: anyone who can read the event bus or the
   recorder's database sees an `unlock` and could try all PINs against it
   offline, as they could against the stored hash in `.storage`. A four-digit
@@ -259,10 +262,20 @@ Assistant, so a bug in it is a bug in Home Assistant.
   and no change to or removal of what is there. An item added this way has no
   author. The worst a display can do is fill a list with up to 30 unwanted
   items a minute, which anyone can tick off again.
-- `sensor.hubbub_today` holds today's overview (events, meals, pinboard
-  notes, members with points, open tasks, shopping lists) and, for the
-  display's Week tab, the titles and times of the events and the birthdays of
-  the six days after it. Like every entity it is visible to all Home
+- A meal's ingredients go on a list the same way, without a PIN: the
+  ingredients of a meal in the plan, on an existing list, nothing that is
+  already on it twice. The display names the meal and the list, not the items.
+- Asking for a reward is open too, like checking off a chore for someone: a
+  display names an active reward and a member, and Hubbub creates the wish
+  as the app would for that member, only if their points not yet put aside
+  cover it. The points are put aside until an adult decides; nothing is
+  paid out without one. A prank wish ties up a child's points until an adult
+  declines it, and the adults' phones hear of each one.
+- `sensor.hubbub_today` holds today's overview (events, meals with the
+  number of their ingredients, pinboard notes, members with points, open
+  tasks, shopping lists, the active rewards and the wishes waiting for an
+  answer) and, for the display's Week tab, the titles and times of the
+  events, the meals and the birthdays of the six days after it. Like every entity it is visible to all Home
   Assistant users and devices; it is kept out of the recorder's history.
 
 ## Calendar feeds

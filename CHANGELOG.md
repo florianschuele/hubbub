@@ -26,6 +26,14 @@ All notable changes are listed here. The project follows semantic versioning.
   evening (**Done** ticks them off as the child), and whether a parent
   granted or declined the child's wish. Never requests to approve and never
   the morning summary.
+- The ESP32 display shows the meal plan, on Today and in the week. A cart
+  next to a meal puts its ingredients on a shopping list with one tap;
+  what is already on the list is not added twice.
+- The display shows the rewards under each member's tasks: the picture, the
+  points saved up and how many are still missing. A child taps a reward
+  within reach to ask for it. An adult selects themselves, taps **Wishes**,
+  types their PIN and grants or declines with **Yes** or **No**. Needs the
+  display package from this version.
 
 ### Changed
 
