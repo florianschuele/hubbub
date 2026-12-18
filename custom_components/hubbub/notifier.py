@@ -61,7 +61,7 @@ def parse_time(value: str | None) -> time | None:
 
 
 class Notifier:
-    """Reminders, the morning summary, open tasks, approvals and messages."""
+    """Reminders, the morning summary, open tasks, approvals, answers and messages."""
 
     def __init__(
         self, hass: HomeAssistant, entry: ConfigEntry, household: Household, state: GatewayState
@@ -289,10 +289,15 @@ class Notifier:
             )
 
     async def async_send_digest(self, member_ids: Iterable[str] | None = None) -> int:
-        """Send the morning summary now; returns how many phones got it."""
+        """Send the morning summary now; returns how many phones got it.
+
+        Only to adults: it tells the whole family's day, and a child's device
+        hears only about the child's own things.
+        """
         sent = 0
         now = dt_util.utcnow()
-        for member_id in member_ids or plan.adults(self.household):
+        adults = plan.adults(self.household)
+        for member_id in [m for m in member_ids or adults if m in adults]:
             message = plan.digest(self.household, member_id, now)
             if message is not None:
                 sent += await self.async_send(
@@ -301,9 +306,10 @@ class Notifier:
         return sent
 
     async def async_send_open_tasks(self) -> int:
-        """Each adult's open tasks, with "Done" on the phone."""
+        """Each member's own open tasks, with "Done" on the phone (children's too)."""
         sent = 0
-        for member_id in plan.adults(self.household):
+        for member in self.household.records("members"):
+            member_id = member["id"]
             tasks = open_tasks(self.household, member_id)
             if len(tasks) > MAX_TASK_MESSAGES:
                 sent += await self.async_send(
@@ -324,7 +330,7 @@ class Notifier:
 
     @callback
     def _check_request(self, collection: str, record_id: str) -> None:
-        """A child asked for approval: tell the adults."""
+        """A child asked for approval: tell the adults. An adult decided: tell the child."""
         record = self.household.get(collection, record_id)
         if record is None:
             return
@@ -337,6 +343,15 @@ class Notifier:
         else:
             before = self._redemptions.get(record_id)
             self._redemptions[record_id] = record["status"]
+            if before == "requested" and (answer := plan.answer_message(self.household, record)):
+                # only to whoever asked; withdrawn requests need no answer
+                self._send_in_background(
+                    [record["member_id"]],
+                    answer,
+                    topic="approvals",
+                    ttl=DAY_TTL,
+                    push_topic=f"a{record_id}",
+                )
             if record["status"] != "requested" or before == "requested":
                 return
         message = plan.approval_message(self.household, collection, record)

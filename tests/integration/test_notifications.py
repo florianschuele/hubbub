@@ -25,6 +25,7 @@ from tests.integration.helpers import HOST, Admin, P, adult_id, pair, put, signe
 from tests.push_receiver import PushReceiver
 
 ENDPOINT = "https://fcm.googleapis.com/fcm/send/anna-phone"
+CHILD_ENDPOINT = "https://fcm.googleapis.com/fcm/send/ben-tablet"
 
 
 @pytest.fixture(autouse=True)
@@ -46,16 +47,23 @@ async def settle(hass: HomeAssistant, freezer: FrozenDateTimeFactory, delta: tim
 
 
 async def subscribed_phone(
-    admin: Admin, client: Any, entry: Any, aioclient_mock: AiohttpClientMocker, status: int = 201
+    admin: Admin,
+    client: Any,
+    entry: Any,
+    aioclient_mock: AiohttpClientMocker,
+    status: int = 201,
+    *,
+    member_id: str | None = None,
+    endpoint: str = ENDPOINT,
 ) -> tuple[TestDevice, PushReceiver]:
-    """Pair a phone and turn on notifications, like the app does."""
+    """Pair a phone (Anna's, unless named) and turn on notifications, like the app does."""
     device = TestDevice(HOST)
-    await pair(admin, client, entry, device)
+    await pair(admin, client, entry, device, member_id=member_id)
     resp = await signed(client, device, "GET", f"{P}/push/subscribe")
     assert resp.status == 200
     state = await resp.json()
     assert state["endpoint"] is None and len(unb64url(state["public_key"])) == 65
-    receiver = PushReceiver(ENDPOINT)
+    receiver = PushReceiver(endpoint)
     resp = await signed(
         client,
         device,
@@ -65,10 +73,10 @@ async def subscribed_phone(
     )
     assert resp.status == 200, await resp.text()
     body = await resp.json()
-    assert body["endpoint"] == ENDPOINT
+    assert body["endpoint"] == endpoint
     assert body["topics"] == {"reminders": True, "digest": True, "tasks": True, "approvals": True}
     assert body["public_key"] == state["public_key"]
-    aioclient_mock.post(ENDPOINT, status=status)
+    aioclient_mock.post(endpoint, status=status)
     return device, receiver
 
 
@@ -550,3 +558,133 @@ async def test_overdue_tasks_fire_an_event_at_midnight(
     assert event.data["title"] == "Tax return" and event.data["assignee_names"] == ["Anna"]
     await settle(hass, freezer, timedelta(days=1))
     assert len(overdue) == 1
+
+
+async def test_a_childs_device_hears_only_about_the_child(
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+    enabled: Admin,
+    client,
+    setup_hubbub,
+    aioclient_mock,
+) -> None:
+    """Its own events, its own chores, answers to its own requests: nothing else."""
+    household = setup_hubbub.runtime_data.household
+    notifier = setup_hubbub.runtime_data.notifier
+    anna = adult_id(setup_hubbub)
+    ben, mia = new_ulid(), new_ulid()
+    own, siblings, reward = new_ulid(), new_ulid(), new_ulid()
+    today = dt_util.now().date().isoformat()
+    household.apply(
+        [
+            put("members", ben, name="Ben", kind="child"),
+            put("members", mia, name="Mia", kind="child"),
+            put(
+                "tasks",
+                own,
+                title="Trash",
+                assignees=[ben],
+                due=today,
+                points=5,
+                needs_approval=True,
+            ),
+            put("tasks", siblings, title="Dishes", assignees=[mia], due=today, points=3),
+            put("rewards", reward, title="Movie night", cost=3),
+        ],
+        Principal(Role.ADMIN, None),
+    )
+    household.adjust_points(ben, 10, None, None)
+    parent, parents = await subscribed_phone(enabled, client, setup_hubbub, aioclient_mock)
+    tablet, bens = await subscribed_phone(
+        enabled, client, setup_hubbub, aioclient_mock, member_id=ben, endpoint=CHILD_ENDPOINT
+    )
+
+    # reminders: events Ben takes part in, not the family's or a parent's
+    start = dt_util.now().replace(second=0, microsecond=0) + timedelta(minutes=40)
+    await add_event(
+        hass, setup_hubbub, start, summary="Swimming", participants=[ben], reminders=[30]
+    )
+    await add_event(
+        hass, setup_hubbub, start, summary="Dentist", participants=[anna], reminders=[30]
+    )
+    await add_event(hass, setup_hubbub, start, summary="Dinner", reminders=[30])
+    await settle(hass, freezer, timedelta(minutes=11))
+    assert [m["s"] for m in pushed(aioclient_mock, bens)] == ["Swimming"]
+    # an event of only children still reaches the parents
+    assert sorted(m["s"] for m in pushed(aioclient_mock, parents)) == [
+        "Dentist",
+        "Dinner",
+        "Swimming",
+    ]
+
+    # open tasks: only Ben's own, with "Done"; no morning summary of the family's day
+    await notifier.async_send_open_tasks()
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert pushed(aioclient_mock, bens)[-1] == {
+        "v": 1,
+        "k": "task",
+        "task": own,
+        "due": today,
+        "s": "Trash",
+        "points": 5,
+    }
+    assert len(pushed(aioclient_mock, bens)) == 2
+    assert await notifier.async_send_digest([ben]) == 0
+    seen_by_parents = len(pushed(aioclient_mock, parents))
+
+    # "Done" in the notification completes as Ben: it waits for a parent
+    completion = new_ulid()
+    done = put("completions", completion, task_id=own, member_id=ben, due=today)
+    resp = await signed(client, tablet, "POST", f"{P}/sync", {"ops": [done], "pull": False})
+    assert (await resp.json())["results"][0]["status"] == "applied"
+    assert household.get("completions", completion)["status"] == "pending"
+    assert household.balance(ben) == 10
+    await hass.async_block_till_done(wait_background_tasks=True)
+    [ask] = pushed(aioclient_mock, parents)[seen_by_parents:]
+    assert (ask["k"], ask["id"]) == ("approval", completion)
+    assert len(pushed(aioclient_mock, bens)) == 2  # children are never asked to approve
+
+    async def decide(request: str, status: str) -> None:
+        decision = put("redemptions", request, status=status)
+        resp = await signed(client, parent, "POST", f"{P}/sync", {"ops": [decision], "pull": False})
+        assert (await resp.json())["results"][0]["status"] == "applied"
+        await hass.async_block_till_done(wait_background_tasks=True)
+
+    async def ask_for_reward() -> str:
+        request = new_ulid()
+        ask = put("redemptions", request, reward_id=reward, member_id=ben)
+        resp = await signed(client, tablet, "POST", f"{P}/sync", {"ops": [ask], "pull": False})
+        assert (await resp.json())["results"][0]["status"] == "applied"
+        await hass.async_block_till_done(wait_background_tasks=True)
+        return request
+
+    # a reward: the parents are asked; the parent's answer goes to Ben only
+    request = await ask_for_reward()
+    assert pushed(aioclient_mock, parents)[-1]["id"] == request
+    seen_by_parents = len(pushed(aioclient_mock, parents))
+    await decide(request, "approved")
+    assert pushed(aioclient_mock, bens)[-1] == {
+        "v": 1,
+        "k": "answer",
+        "c": "redemptions",
+        "id": request,
+        "s": "Movie night",
+        "ok": True,
+        "points": 3,
+    }
+    assert len(pushed(aioclient_mock, parents)) == seen_by_parents
+    declined = await ask_for_reward()
+    await decide(declined, "rejected")
+    assert (pushed(aioclient_mock, bens)[-1]["id"], pushed(aioclient_mock, bens)[-1]["ok"]) == (
+        declined,
+        False,
+    )
+    # withdrawn by Ben himself: no answer
+    withdrawn = await ask_for_reward()
+    answers = len(pushed(aioclient_mock, bens))
+    cancel = put("redemptions", withdrawn, status="cancelled")
+    resp = await signed(client, tablet, "POST", f"{P}/sync", {"ops": [cancel], "pull": False})
+    assert (await resp.json())["results"][0]["status"] == "applied"
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert len(pushed(aioclient_mock, bens)) == answers
+    assert all(m["k"] in ("reminder", "task", "answer") for m in pushed(aioclient_mock, bens))

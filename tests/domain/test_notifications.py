@@ -100,14 +100,40 @@ def test_series_exceptions_and_daylight_saving() -> None:
     assert message["k"] == "reminder" and message["start"] == "2027-03-22T17:00:00+01:00"
 
 
-def test_recipients_are_adults() -> None:
+def test_recipients_are_the_participants_and_an_adult() -> None:
     hh, ids = family()
     everyone = sorted([ids["anna"], ids["tom"]])
+    # a family event (nobody named) goes to the adults, not to the children
     assert sorted(plan.recipients(hh, [])) == everyone
     assert plan.recipients(hh, [ids["tom"]]) == [ids["tom"]]
-    # a child's event goes to the adults
-    assert sorted(plan.recipients(hh, [ids["mia"]])) == everyone
-    assert plan.recipients(hh, [ids["mia"], ids["anna"]]) == [ids["anna"]]
+    # a child's event goes to the adults, and to the child (on its own device)
+    assert sorted(plan.recipients(hh, [ids["mia"]])) == sorted([*everyone, ids["mia"]])
+    assert plan.recipients(hh, [ids["mia"], ids["anna"]]) == [ids["anna"], ids["mia"]]
+    # a deleted member is nobody
+    assert plan.recipients(hh, [new_ulid()]) == plan.adults(hh)
+
+
+def test_answers_go_out_only_for_decisions() -> None:
+    hh, ids = family()
+    reward, request = new_ulid(), new_ulid()
+    hh.apply([put("rewards", reward, title="Ice cream", cost=1)], ADMIN)
+    hh.adjust_points(ids["mia"], 5, None, None)
+    hh.apply(
+        [put("redemptions", request, reward_id=reward, member_id=ids["mia"])],
+        Principal(Role.MEMBER, ids["mia"]),
+    )
+    record = hh.get("redemptions", request)
+    assert record["status"] == "requested"
+    assert plan.answer_message(hh, record) is None
+    hh.apply([put("redemptions", request, status="rejected")], Principal(Role.MEMBER, ids["anna"]))
+    assert plan.answer_message(hh, hh.get("redemptions", request)) == {
+        "k": "answer",
+        "c": "redemptions",
+        "id": request,
+        "s": "Ice cream",
+        "ok": False,
+        "points": 1,
+    }
 
 
 def test_morning_summary() -> None:

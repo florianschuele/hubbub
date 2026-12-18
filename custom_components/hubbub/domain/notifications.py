@@ -27,19 +27,21 @@ DIGEST_TASKS = 5
 
 
 def adults(household: Household) -> list[str]:
-    """IDs of adult members (only adults have paired phones)."""
+    """IDs of adult members."""
     return [m["id"] for m in household.records("members") if m["kind"] == "adult"]
 
 
 def recipients(household: Household, participants: Iterable[str] | None) -> list[str]:
-    """Who hears about an event: its adult participants, or every adult.
+    """Who hears about an event: its participants, and every adult if no adult takes part.
 
-    Children have no phones; for an event of only children, the adults are
-    the ones who need the reminder.
+    For an event of only children (a swimming lesson), the adults are the
+    ones who need the reminder; the children taking part get it too, on
+    their own devices. Children never hear about events they are not part of.
     """
     everyone = adults(household)
-    chosen = [m for m in participants or [] if m in everyone]
-    return chosen or everyone
+    taking_part = [m for m in participants or [] if household.get("members", m) is not None]
+    grown_ups = [m for m in taking_part if m in everyone] or everyone
+    return grown_ups + [m for m in taking_part if m not in everyone]
 
 
 def names(household: Household, member_ids: Iterable[str]) -> list[str]:
@@ -263,4 +265,19 @@ def approval_message(
         "who": member["name"] if member else "",
         "s": title,
         "points": amount,
+    }
+
+
+def answer_message(household: Household, record: Mapping[str, Any]) -> dict[str, Any] | None:
+    """A parent's answer to a reward request, for the child who asked (and nobody else)."""
+    if record["status"] not in ("approved", "rejected"):
+        return None
+    reward = household.get("rewards", record["reward_id"])
+    return {
+        "k": "answer",
+        "c": "redemptions",
+        "id": record["id"],
+        "s": reward["title"] if reward else "",
+        "ok": record["status"] == "approved",
+        "points": record["cost"] or 0,
     }
