@@ -243,3 +243,75 @@ async def test_the_stream_tells_when_a_picked_entity_changes(
     await enabled.call("hubbub/home/select", entity_ids=["light.garage"])
     assert json.loads(await asyncio.wait_for(resp.content.readline(), 5)) == {"home": True}
     resp.close()
+
+
+async def _login(hass: HomeAssistant, hass_ws_client, name: str) -> Any:
+    """A wall tablet's Home Assistant login: a normal user, no admin."""
+    from pytest_homeassistant_custom_component.common import CLIENT_ID
+
+    user = await hass.auth.async_create_user(name, group_ids=["system-users"])
+    refresh = await hass.auth.async_create_refresh_token(user, CLIENT_ID)
+    return user, await hass_ws_client(hass, hass.auth.async_create_access_token(refresh))
+
+
+async def test_the_wall_shows_and_switches_what_was_picked(
+    hass: HomeAssistant,
+    enabled: Admin,
+    setup_hubbub,
+    hass_ws_client,
+    hass_read_only_access_token,
+) -> None:
+    set_states(hass)
+    await enabled.call("hubbub/home/select", entity_ids=PICKED)
+    user, ws = await _login(hass, hass_ws_client, "Kitchen")
+    wall = Admin(ws)
+    turn_on = async_mock_service(hass, "switch", "turn_on")
+    set_temperature = async_mock_service(hass, "climate", "set_temperature")
+    events = async_capture_events(hass, "hubbub_home_action")
+
+    # the picked things now, and again after a change
+    await ws.send_json_auto_id({"type": "hubbub/home/subscribe"})
+    assert (await ws.receive_json())["success"]
+    first = (await ws.receive_json())["event"]["things"]
+    assert {t["id"] for t in first} == set(PICKED)
+    hass.states.async_set("light.kitchen", "off", {"friendly_name": "Ceiling"})
+    hass.states.async_set("light.garage", "on")  # not picked: no news of its own
+    news = (await asyncio.wait_for(ws.receive_json(), 5))["event"]["things"]
+    assert next(t for t in news if t["id"] == "light.kitchen")["on"] is False
+
+    result = await wall.call("hubbub/home/act", entity_id="switch.tree", on=True)
+    assert {t["id"] for t in result["things"]} == set(PICKED)
+    assert [c.data["entity_id"] for c in turn_on] == ["switch.tree"]
+    assert turn_on[0].context.user_id == user.id  # Home Assistant's logbook names the user
+    await wall.call("hubbub/home/act", entity_id="climate.living", temperature=22.5)
+    assert set_temperature[0].data["temperature"] == 22.5
+    await hass.async_block_till_done()
+    assert [e.data for e in events] == [
+        {"user_id": user.id, "entity_id": "switch.tree", "on": True},
+        {"user_id": user.id, "entity_id": "climate.living", "temperature": 22.5},
+    ]
+
+    # only what was picked, only switching or a temperature, one at a time
+    for body, code in [
+        ({"entity_id": "light.garage", "on": True}, "unknown_entity"),
+        ({"entity_id": "climate.living", "temperature": 99}, "out_of_range"),
+        ({"entity_id": "switch.tree", "temperature": 20}, "unsupported_action"),
+        ({"entity_id": "switch.tree"}, "invalid_request"),
+        ({"entity_id": "switch.tree", "on": True, "temperature": 20}, "invalid_request"),
+        ({"entity_id": "climate.living", "temperature": True}, "invalid_request"),
+    ]:
+        assert await wall.error("hubbub/home/act", **body) == code, body
+    assert len(turn_on) == 1
+
+    # a user who may only look in Home Assistant may only look here
+    viewer = Admin(await hass_ws_client(hass, hass_read_only_access_token))
+    assert await viewer.error("hubbub/home/act", entity_id="switch.tree", on=False) == (
+        "unauthorized"
+    )
+
+    # a new pick reaches the open subscription
+    await enabled.call("hubbub/home/select", entity_ids=["light.garage"])
+    while True:
+        things = (await asyncio.wait_for(ws.receive_json(), 5))["event"]["things"]
+        if [t["id"] for t in things] == ["light.garage"]:
+            break

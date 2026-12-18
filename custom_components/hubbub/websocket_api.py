@@ -12,14 +12,15 @@ from dataclasses import asdict
 import json
 from typing import TYPE_CHECKING, Any
 
+from homeassistant.auth.permissions.const import POLICY_CONTROL, POLICY_READ
 from homeassistant.components import websocket_api
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.core import Context, HomeAssistant, callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 import voluptuous as vol
 
 from .callers import principal_for_user
-from .const import CONF_HOUSEHOLD_NAME, DOMAIN, SIGNAL_CHANGED
+from .const import CONF_HOUSEHOLD_NAME, DOMAIN, SIGNAL_CHANGED, SIGNAL_HOME_CHANGED
 from .domain import (
     MAX_OPS_PER_REQUEST,
     Principal,
@@ -30,9 +31,10 @@ from .domain import (
 )
 from .domain.pin import hash_pin, valid_pin, verify_pin
 from .domain.schema import FEATURES
-from .events import EVENT_PIN_LOCKED
+from .events import EVENT_HOME_ACTION, EVENT_PIN_LOCKED
 from .gateway.signature import b64url_encode
 from .gateway.state import CENTRAL_APP_ORIGIN, FEED_SCOPES
+from .home import HomeControl, HomeError
 from .ics import MAX_IMPORT, IcsError, calendar_name, drafts, parse
 from .sources import MAX_URL, SourceError, fetch_ics, fetch_regions, normalize_ics_url
 
@@ -57,6 +59,8 @@ def async_setup(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_wall_unlock)
     websocket_api.async_register_command(hass, ws_wall_act)
     websocket_api.async_register_command(hass, ws_wall_lock)
+    websocket_api.async_register_command(hass, ws_home_subscribe)
+    websocket_api.async_register_command(hass, ws_home_act)
     for command in _ADMIN_COMMANDS:
         websocket_api.async_register_command(hass, command)
 
@@ -482,7 +486,13 @@ async def ws_wall_unlock(
 def ws_wall_act(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
-    """Apply operations as the member selected on the wall."""
+    """Apply operations as the member selected on the wall.
+
+    An adult who typed their PIN acts as that adult, like their own phone (and
+    like the ESP32 display after the PIN), so they may also add and change
+    events and tasks there. Everyone else acts as the wall (``Role.DISPLAY``):
+    check off, ask for rewards, nothing to plan.
+    """
     entry = _entry(hass)
     if entry is None:
         _not_loaded(connection, msg)
@@ -492,8 +502,11 @@ def ws_wall_act(
         connection.send_error(msg["id"], "session_expired", "session_expired")
         return
     household = entry.runtime_data.household
+    principal = Principal(Role.DISPLAY, member_id)
+    if is_adult(household, principal):  # an adult with a PIN, so the PIN was typed
+        principal = Principal(Role.MEMBER, member_id)
     try:
-        results = household.apply(msg["ops"], Principal(Role.DISPLAY, member_id))
+        results = household.apply(msg["ops"], principal)
     except RequestError as err:
         connection.send_error(msg["id"], "invalid_request", str(err))
         return
@@ -512,6 +525,92 @@ def ws_wall_lock(
     if entry is not None:
         entry.runtime_data.wall.close(msg["token"])
     connection.send_result(msg["id"])
+
+
+# ------------------------------------------------------- lights and heating
+#
+# The wall tablet shows and switches what an admin picked for the phones. It is
+# logged in to Home Assistant, so it could call any action there anyway: these
+# commands give nothing beyond that. They offer only the picked entities, and
+# only what this user may read and control in Home Assistant.
+
+
+def _things_for(home: HomeControl, user: User) -> list[dict[str, Any]]:
+    return [t for t in home.things() if user.permissions.check_entity(t["id"], POLICY_READ)]
+
+
+@websocket_api.websocket_command({vol.Required("type"): "hubbub/home/subscribe"})
+@callback
+def ws_home_subscribe(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """The picked lights and thermostats now, and again whenever they change.
+
+    Like hubbub/subscribe, the subscription outlives reloads of the integration.
+    """
+    if _entry(hass) is None:
+        _not_loaded(connection, msg)
+        return
+
+    @callback
+    def send() -> None:
+        entry = _entry(hass)
+        things = [] if entry is None else _things_for(entry.runtime_data.home, connection.user)
+        connection.send_message(websocket_api.event_message(msg["id"], {"things": things}))
+
+    connection.subscriptions[msg["id"]] = async_dispatcher_connect(hass, SIGNAL_HOME_CHANGED, send)
+    connection.send_result(msg["id"])
+    send()
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "hubbub/home/act",
+        vol.Required("entity_id"): vol.All(str, vol.Length(max=255)),
+        vol.Optional("on"): bool,
+        vol.Optional("temperature"): vol.Any(int, float),
+    }
+)
+@websocket_api.async_response
+async def ws_home_act(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Switch a picked light or set a picked thermostat, from the wall tablet.
+
+    Reported as ``hubbub_home_action`` with the Home Assistant user.
+    """
+    entry = _entry(hass)
+    if entry is None:
+        _not_loaded(connection, msg)
+        return
+    on, temperature = msg.get("on"), msg.get("temperature")
+    if (on is None) == (temperature is None) or isinstance(temperature, bool):
+        connection.send_error(msg["id"], "invalid", "invalid_request")
+        return
+    entity_id = msg["entity_id"]
+    if not connection.user.permissions.check_entity(entity_id, POLICY_CONTROL):
+        connection.send_error(msg["id"], "unauthorized", "unauthorized")
+        return
+    home = entry.runtime_data.home
+    context = Context(user_id=connection.user.id)
+    try:
+        if on is not None:
+            await home.async_switch(entity_id, on, context)
+        else:
+            await home.async_set_temperature(entity_id, float(temperature), context)
+    except HomeError as err:
+        connection.send_error(msg["id"], "invalid", str(err))
+        return
+    hass.bus.async_fire(
+        EVENT_HOME_ACTION,
+        {
+            "user_id": connection.user.id,
+            "entity_id": entity_id,
+            **({"on": on} if on is not None else {"temperature": temperature}),
+        },
+        context=context,
+    )
+    connection.send_result(msg["id"], {"things": _things_for(home, connection.user)})
 
 
 # ------------------------------------------------------- members and points

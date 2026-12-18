@@ -108,6 +108,47 @@ async def test_wall_flow_child_redeems_reward(hass: HomeAssistant, setup_hubbub,
     assert hass.states.get("sensor.hubbub_mia_points").state == "5"
 
 
+async def test_an_adult_plans_on_the_wall_after_the_pin(
+    hass: HomeAssistant, setup_hubbub, ws
+) -> None:
+    """Adding and changing events and tasks on the wall takes an adult's PIN."""
+    household = setup_hubbub.runtime_data.household
+    mia = await add_member(ws, "Mia", "child")
+    tom = await add_member(ws, "Tom", "adult")  # no PIN
+    chore = new_ulid()
+    await apply(ws, put("tasks", chore, title="Feed the cat", assignees=[mia], points=15))
+    event_id = new_ulid()
+
+    def event() -> dict[str, Any]:  # each attempt is a new operation
+        return put(
+            "events",
+            event_id,
+            summary="Piano",
+            start="2026-12-19T16:00:00",
+            end="2026-12-19T17:00:00",
+            tz="Europe/Berlin",
+            participants=[mia],
+        )
+
+    # a child, or an adult without a PIN (a child could tap them), plans nothing
+    for member in (mia, tom):
+        token = (await ws.call("hubbub/wall/unlock", member_id=member))["token"]
+        result = await ws.call("hubbub/wall/act", token=token, ops=[event()])
+        assert [r["error"] for r in result["results"]] == ["forbidden"]
+
+    await ws.call("hubbub/member/set_pin", member_id=anna(setup_hubbub), pin="2468")
+    token = (await ws.call("hubbub/wall/unlock", member_id=anna(setup_hubbub), pin="2468"))["token"]
+    result = await ws.call(
+        "hubbub/wall/act",
+        token=token,
+        ops=[event(), put("tasks", chore, title="Feed the cat and the fish")],
+    )
+    assert [r["status"] for r in result["results"]] == ["applied", "applied"]
+    assert household.get("events", event_id)["created_by"] == anna(setup_hubbub)
+    task = household.get("tasks", chore)
+    assert (task["title"], task["points"]) == ("Feed the cat and the fish", 15)
+
+
 async def test_pin_guessing_locks_member(hass: HomeAssistant, setup_hubbub, ws) -> None:
     member = anna(setup_hubbub)
     locked = async_capture_events(hass, "hubbub_pin_locked")

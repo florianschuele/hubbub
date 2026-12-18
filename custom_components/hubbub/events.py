@@ -7,6 +7,8 @@
 * ``hubbub_reward_approved``: a reward was granted
 * ``hubbub_pin_locked``: wrong PINs on the wall tablet locked a member
   (``member_id``, ``name``, ``seconds``); fired by websocket_api
+* ``hubbub_home_action``: a picked light or thermostat was switched or set,
+  from a phone (``member_id``, ``device_id``) or the wall (``user_id``)
 * ``hubbub_device_paired``, ``hubbub_auth_lockout``: from the gateway
 """
 
@@ -24,6 +26,7 @@ EVENT_POINTS_CHANGED = "hubbub_points_changed"
 EVENT_REWARD_REQUESTED = "hubbub_reward_requested"
 EVENT_REWARD_APPROVED = "hubbub_reward_approved"
 EVENT_PIN_LOCKED = "hubbub_pin_locked"
+EVENT_HOME_ACTION = "hubbub_home_action"
 
 
 @callback

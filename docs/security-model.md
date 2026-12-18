@@ -130,10 +130,27 @@ Assistant, so a bug in it is a bug in Home Assistant.
 - The wall tablet acts as the member who was selected (`Role.DISPLAY`), not as
   the HA user logged in there. Selecting returns a random session token that
   is bound to that HA user and expires after two minutes without activity.
+  `Role.DISPLAY` may check off and ask for rewards but not plan: events,
+  tasks and meals are refused (rewards are for admins anyway). Only an adult
+  who has a PIN (and so typed it to be selected) acts as themselves
+  (`Role.MEMBER`), like on their own phone or the ESP32 display after the
+  PIN, and may add and change events and tasks there. An adult without a PIN stays `Role.DISPLAY`, since
+  anyone at the wall could tap them. `test_chores.py` checks both.
   An HA login linked to a child is not a wall tablet: there the child can
   select only themselves, or a member whose PIN they enter. Logins linked to
   no member (the tablet's own) can select anyone, so link every family
   member's own login to their member.
+- Lights and heating on the wall (`hubbub/home/subscribe`, `hubbub/home/act`)
+  go through the same pick as the phones (`home.py`: only picked entities,
+  only switching and setting a temperature) and run as the tablet's HA user,
+  with that user's permissions: an entity the user may not read is left out,
+  one it may not control is refused (`unauthorized`; a read-only user cannot
+  switch anything). Any HA user can already call any service, so these
+  commands, open to all users rather than admins only, grant nothing new;
+  they only spare the tablet the entity list. Each action fires
+  `hubbub_home_action` with the user and runs in a context with that user,
+  so the logbook shows who it was. Shopping and notes on the wall are written
+  as the tablet's HA user, as before; neither needs a PIN.
 - Member PINs are 4–8 digits, stored as PBKDF2-SHA256 hashes and never sent
   to clients (`has_pin` is). Five wrong PINs lock the member for a minute,
   doubling with every further failure up to an hour. An attempt counts before

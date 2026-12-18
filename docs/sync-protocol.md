@@ -177,6 +177,17 @@ minute. Every device may, a child's too. Each action fires
 `hubbub_home_action` with `member_id`, `device_id`, `entity_id` and `on` or
 `temperature`. Servers that offer this list `home` in `capabilities`.
 
+Home Assistant users (the wall tablet) get the same over the WebSocket, as
+any user, not only admins. `hubbub/home/subscribe` answers and then sends
+`{"things": [...]}` (as above) at once and whenever a picked thing or the pick
+changes; things the user may not read are left out. `hubbub/home/act` with
+`entity_id` and either `on` or `temperature` answers `{"things": [...]}`.
+Errors have the code `invalid` and one of the reasons above as the message
+(`unknown_entity`, `unsupported_action`, `out_of_range`, `failed`, or
+`invalid_request` without exactly one of `on` and `temperature`), or the code
+`unauthorized` if the user may not control the entity. It fires `hubbub_home_action` with `user_id`, `entity_id`
+and `on` or `temperature`, in a context with that user.
+
 ## Calendar feeds
 
 `GET /api/hubbub/v1/feeds` (signed) lists the phone's member's feeds

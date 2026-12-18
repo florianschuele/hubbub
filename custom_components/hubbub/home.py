@@ -1,9 +1,11 @@
-"""Lights, switches and thermostats for the phones (the app's Home tab).
+"""Lights, switches and thermostats for the phones (the app's Home tab) and the wall.
 
 An admin picks them in the panel; the list lives in the entry's options. A
 paired phone reads their states and switches them through the gateway
 (``gateway/views.py``), which reaches this module only through the facade.
-Nothing else in Home Assistant can be read or called this way.
+Nothing else in Home Assistant can be read or called this way. The wall
+tablet, logged in to Home Assistant, uses the same list over the WebSocket
+(``websocket_api.py``).
 
 The states are not copied into the household like the weather: thermostats
 report every few minutes, and every household change wakes every display.
@@ -24,10 +26,11 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.event import async_call_later, async_track_state_change_event
 import voluptuous as vol
 
-from .const import CONF_HOME_ENTITIES, DOMAIN
+from .const import CONF_HOME_ENTITIES, DOMAIN, SIGNAL_HOME_CHANGED
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -177,14 +180,18 @@ class HomeControl:
 
     # ------------------------------------------------------------- actions
 
-    async def async_switch(self, entity_id: str, on: bool) -> None:
+    async def async_switch(self, entity_id: str, on: bool, context: Context | None = None) -> None:
         """Switch a picked light or switch on or off."""
         domain = self._picked(entity_id)
         if domain not in SWITCHED:
             raise HomeError("unsupported_action")
-        await self._call(domain, "turn_on" if on else "turn_off", {ATTR_ENTITY_ID: entity_id})
+        await self._call(
+            domain, "turn_on" if on else "turn_off", {ATTR_ENTITY_ID: entity_id}, context
+        )
 
-    async def async_set_temperature(self, entity_id: str, temperature: float) -> None:
+    async def async_set_temperature(
+        self, entity_id: str, temperature: float, context: Context | None = None
+    ) -> None:
         """Set a picked thermostat, within its own limits."""
         if self._picked(entity_id) != "climate":
             raise HomeError("unsupported_action")
@@ -199,6 +206,7 @@ class HomeControl:
             "climate",
             "set_temperature",
             {ATTR_ENTITY_ID: entity_id, "temperature": round(temperature, 1)},
+            context,
         )
 
     def _picked(self, entity_id: str) -> str:
@@ -206,11 +214,13 @@ class HomeControl:
             raise HomeError("unknown_entity")
         return entity_id.split(".", 1)[0]
 
-    async def _call(self, domain: str, service: str, data: dict[str, Any]) -> None:
+    async def _call(
+        self, domain: str, service: str, data: dict[str, Any], context: Context | None
+    ) -> None:
         try:
             async with asyncio.timeout(ACTION_TIMEOUT):
                 await self.hass.services.async_call(
-                    domain, service, data, blocking=True, context=Context()
+                    domain, service, data, blocking=True, context=context or Context()
                 )
         except (HomeAssistantError, vol.Invalid, TimeoutError) as err:
             _LOGGER.warning("Could not %s %s: %s", service, data[ATTR_ENTITY_ID], err)
@@ -274,3 +284,5 @@ class HomeControl:
     def _notify(self) -> None:
         for listener in list(self._listeners):
             listener()
+        # the wall tablets' subscriptions, which outlive a reload of the entry
+        async_dispatcher_send(self.hass, SIGNAL_HOME_CHANGED)
