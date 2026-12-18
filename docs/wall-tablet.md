@@ -5,6 +5,8 @@ weather, the coming week, everyone with their chores and points, and the
 shopping list. Children tap their name (and PIN) to check off chores and ask
 for rewards; parents approve with their PIN.
 
+![The wall: the week, everyone with their chores and points, the shopping list and the pinboard](screenshots/wall.png)
+
 ## Setting it up
 
 1. Create a Home Assistant user for the tablet (for example "Kitchen"). It

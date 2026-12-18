@@ -14,6 +14,22 @@ Assistant itself.
 > Installation). The ESP32 display firmware runs on the Waveshare 7" board; the
 > Guition board's configuration has not been tried on the hardware yet.
 
+## Screenshots
+
+![The Hubbub panel in Home Assistant: today's schedule, chores, meals, pinboard and birthdays](docs/screenshots/panel-today.png)
+
+<p>
+  <img src="docs/screenshots/app-today.png" alt="The phone app: today" width="200">
+  <img src="docs/screenshots/app-tasks.png" alt="The phone app: tasks with pictures and points" width="200">
+  <img src="docs/screenshots/app-calendar.png" alt="The phone app: the family calendar" width="200">
+  <img src="docs/screenshots/app-home.png" alt="The phone app: lights by room" width="200">
+</p>
+
+More in the guides: [the wall tablet](docs/wall-tablet.md), [the meal
+plan](docs/meals.md), [lights and heating](docs/lights-and-heating.md) and
+[the ESP32 display](docs/esp32-display.md). All names and data in them are
+made up.
+
 ## What works today
 
 - Set up a household in the Home Assistant UI
@@ -111,7 +127,7 @@ Assistant itself.
   thermostats in the panel (Devices); every paired phone and tablet then has a
   *Home* tab to switch them and turn the heating up or down, by room, with
   live states. Nothing else in Home Assistant can be reached this way
-  ([docs/security-model.md](docs/security-model.md)).
+  ([docs/lights-and-heating.md](docs/lights-and-heating.md)).
 - **Notifications** on paired phones, on Android and on iPhone (from the home
   screen): event reminders, a morning summary, open tasks in the evening with a
   *Done* button, children's requests to approve, and messages

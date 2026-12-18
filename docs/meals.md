@@ -6,6 +6,8 @@ The **Meals** tab (in the app and in the panel) shows one week at a time. Each
 day can have breakfast, lunch, dinner and a snack; a meal has a title, who
 cooks, its ingredients, notes and a link to the recipe.
 
+![The meal plan in the panel; the cart puts a meal's ingredients on a shopping list](screenshots/panel-meals.png)
+
 Ingredients are written one per line, the way recipes list them:
 
 ```text
