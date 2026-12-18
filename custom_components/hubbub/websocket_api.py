@@ -318,12 +318,16 @@ async def ws_gateway_selfcheck(
 async def ws_pairing_open(
     hass: HomeAssistant, entry: HubbubConfigEntry, msg: dict[str, Any]
 ) -> Any:
-    """Open a 10-minute pairing window for an adult member."""
+    """Open a 10-minute pairing window for a member, adult or child.
+
+    Admins only: a child's phone is paired by an adult, and it acts as the
+    child (never as an adult).
+    """
     remote = entry.runtime_data.remote
     if not remote.state.settings.enabled:
         raise ValueError("remote_access_off")
-    if not remote.gateway.facade.is_adult_member(msg["member_id"]):
-        raise ValueError("not_an_adult_member")
+    if not remote.gateway.facade.member_exists(msg["member_id"]):
+        raise ValueError("unknown_member")
     remote.gateway.pairing.open(msg["member_id"])
     remote.state.log("pairing_opened", detail=msg["member_id"])
     remote.state.changed()

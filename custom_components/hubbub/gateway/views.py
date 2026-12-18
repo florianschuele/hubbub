@@ -212,8 +212,8 @@ class Gateway:
                 self.state.log("pairing_code_closed", source_ip=ip, detail="too many attempts")
                 self.state.changed()
             raise NotFound
-        if not self.facade.is_adult_member(window.member_id):
-            raise NotFound
+        if not self.facade.member_exists(window.member_id):
+            raise NotFound  # deleted while the window was open
         self.pairing.close()
         device = self.state.add_device(
             member_id=window.member_id,
@@ -327,8 +327,15 @@ class Gateway:
         return self._json(request, {"feeds": feeds})
 
     async def _handle_feeds_create(self, request: web.Request) -> web.StreamResponse:
-        """A feed for the phone's own member; its address is in this answer only."""
+        """A feed for the phone's own member; its address is in this answer only.
+
+        Not from a child's phone: the address opens the family's calendar to
+        whoever gets it, so an adult makes a child's feed in the panel. A
+        child's phone may still list and end its own.
+        """
         device, body = await self._authenticate(request, {DEVICE_ACTIVE})
+        if not self.facade.is_adult(device.member_id):
+            return self._json(request, {"error": "adults_only"}, status=400)
         payload = _json_object(body)
         scope, name = payload.get("scope", "mine"), payload.get("name")
         if not isinstance(scope, str) or not (name is None or isinstance(name, str)):
@@ -560,8 +567,8 @@ class Gateway:
             self._failure(request, ip, device.id, "auth_failed")
             raise NotFound
         seen[nonce] = now_ms + NONCE_TTL_MS
-        if not self.facade.is_adult_member(device.member_id):
-            raise NotFound  # revoked as soon as that changed; this is the second line
+        if not self.facade.member_exists(device.member_id):
+            raise NotFound  # revoked when the member was deleted; this is the second line
         self.state.seen(device, ip)
         self.state.accepted(device, int(timestamp))
         return device, body

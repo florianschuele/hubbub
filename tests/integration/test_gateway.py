@@ -197,13 +197,7 @@ async def test_pairing_proof_is_bound_to_the_key(hass, enabled, client, setup_hu
 
 
 async def test_pairing_rules(hass, enabled, client, setup_hubbub) -> None:
-    household = setup_hubbub.runtime_data.household
-    child = new_ulid()
-    household.apply(
-        [put("members", child, name="Ben", kind="child")],
-        __import__("custom_components.hubbub.domain", fromlist=["SYSTEM"]).SYSTEM,
-    )
-    assert await enabled.error("hubbub/pairing/open", member_id=child) == "not_an_adult_member"
+    assert await enabled.error("hubbub/pairing/open", member_id=new_ulid()) == "unknown_member"
     await enabled.call("hubbub/pairing/open", member_id=adult_id(setup_hubbub))
     secret = setup_hubbub.runtime_data.remote.gateway.pairing.window.secret
     good = TestDevice(HOST).pair_body(secret)
@@ -549,20 +543,3 @@ async def test_odd_requests_are_plain_404s(hass, enabled, client, setup_hubbub, 
     headers = device.sign("POST", f"{P}/sync", b"{}")
     assert (await client.post(f"{P}/sync?x=1", data=b"{}", headers=headers)).status == 404
     assert not [r for r in caplog.records if r.levelname in ("ERROR", "CRITICAL")]
-
-
-async def test_a_member_who_is_no_longer_an_adult_loses_their_phone(
-    hass, enabled, client, setup_hubbub
-) -> None:
-    """Review F15: phones are for adults, not only at pairing time."""
-    device = TestDevice(HOST)
-    await pair(enabled, client, setup_hubbub, device)
-    await enabled.call(
-        "hubbub/sync",
-        cursor=None,
-        ops=[put("members", adult_id(setup_hubbub), kind="child")],
-    )
-    assert (await signed(client, device, "POST", f"{P}/sync", {"cursor": 0})).status == 404
-    [listed] = (await enabled.call("hubbub/gateway/get"))["devices"]
-    assert listed["status"] == "revoked"
-    assert "not_adult" in {a["kind"] for a in await enabled.call("hubbub/audit")}

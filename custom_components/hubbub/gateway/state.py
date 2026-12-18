@@ -443,7 +443,7 @@ class GatewayState:
         return stale
 
     def revoke_member_devices(self, member_id: str, reason: str = "revoked") -> None:
-        """Revoke all devices of a member (deleted, or no longer an adult)."""
+        """Revoke all devices of a member (the member was deleted)."""
         for device in list(self.devices.values()):
             if device.member_id == member_id and device.status != DEVICE_REVOKED:
                 self.revoke_device(device.id, reason=reason)

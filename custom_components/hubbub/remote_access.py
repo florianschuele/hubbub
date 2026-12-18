@@ -191,13 +191,12 @@ async def async_setup_remote_access(
         for change in changes:
             if change.collection != "members":
                 continue
-            member = household.get("members", change.record_id)
-            if member is None:
+            # A member changed from adult to child keeps their phones: the
+            # gateway looks up what a phone may do with every request, so
+            # from now on they act as the child.
+            if household.get("members", change.record_id) is None:
                 state.revoke_member_devices(change.record_id)
                 state.revoke_member_feeds(change.record_id)
-            elif member.get("kind") != "adult":
-                # phones are for adults; a member who is no longer one loses theirs
-                state.revoke_member_devices(change.record_id, reason="not_adult")
 
     remote._unsubscribers.append(state.subscribe(on_state_change))
     remote._unsubscribers.append(

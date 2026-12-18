@@ -53,8 +53,17 @@ def adult_id(entry) -> str:
     return entry.runtime_data.household.records("members")[0]["id"]
 
 
-async def pair(admin: Admin, client, entry, device: TestDevice, *, confirm: bool = True) -> str:
-    snapshot = await admin.call("hubbub/pairing/open", member_id=adult_id(entry))
+async def pair(
+    admin: Admin,
+    client,
+    entry,
+    device: TestDevice,
+    *,
+    confirm: bool = True,
+    member_id: str | None = None,
+) -> str:
+    """Pair a phone for a member (the first adult if none is named)."""
+    snapshot = await admin.call("hubbub/pairing/open", member_id=member_id or adult_id(entry))
     secret = entry.runtime_data.remote.gateway.pairing.window.secret
     assert snapshot["pairing"]["link"].startswith(CENTRAL_APP_ORIGIN + "/#pair=")
     resp = await client.post(f"{P}/pair", json=device.pair_body(secret))

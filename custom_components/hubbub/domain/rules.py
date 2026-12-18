@@ -10,7 +10,9 @@ redemption); the server decides.
 Who counts as an adult (may approve, may act for others):
 
 * HA admins in the panel and Home Assistant itself;
-* HA users and paired phones linked to an adult member;
+* HA users and paired phones linked to an adult member. A child's phone acts
+  as the child (``Role.MEMBER``, like the child's own HA login), and the
+  member's kind is looked up with every request, never remembered;
 * the wall tablet while an adult is selected there, but only if that adult
   has a PIN (otherwise a child could just tap the parent's avatar).
 

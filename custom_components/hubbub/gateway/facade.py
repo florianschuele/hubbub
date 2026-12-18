@@ -9,7 +9,7 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable
 from typing import Any
 
-from ..domain import Change, Household, Principal, RequestError, Role
+from ..domain import Change, Household, Principal, RequestError, Role, is_adult
 from ..domain.schema import FEATURES
 
 CAPABILITIES = [*FEATURES, "push"]
@@ -43,7 +43,7 @@ class GatewayFacade:
         return self._household.seq
 
     def member_exists(self, member_id: str) -> bool:
-        """Whether the member still exists (feeds also belong to children)."""
+        """Whether the member still exists (devices and feeds belong to adults and children)."""
         return self._household.get("members", member_id) is not None
 
     def feed_ics(self, member_id: str, scope: str) -> str:
@@ -52,14 +52,24 @@ class GatewayFacade:
             raise RuntimeError("no feed writer")
         return self._write_feed(member_id, scope)
 
-    def is_adult_member(self, member_id: str) -> bool:
-        """Devices may only belong to adult members."""
-        member = self._household.get("members", member_id)
-        return member is not None and member["kind"] == "adult"
+    @staticmethod
+    def principal(member_id: str) -> Principal:
+        """Who a phone of this member is: the member, as with their own HA login.
+
+        Never an admin. Whether it counts as an adult is not part of it: the
+        rules look up the member's kind with every request
+        (``rules.is_adult``), so a member changed to a child has a child's
+        rights from the next request on, and a child's phone never approves.
+        """
+        return Principal(Role.MEMBER, member_id)
+
+    def is_adult(self, member_id: str) -> bool:
+        """Whether a phone of this member counts as an adult right now."""
+        return is_adult(self._household, self.principal(member_id))
 
     def sync(self, member_id: str, cursor: int | None, ops: list[Any]) -> dict[str, Any]:
         """One sync round trip as this member (never as admin)."""
-        response = self._household.sync(cursor, ops, Principal(Role.MEMBER, member_id))
+        response = self._household.sync(cursor, ops, self.principal(member_id))
         response["capabilities"] = CAPABILITIES
         return response
 
@@ -67,7 +77,7 @@ class GatewayFacade:
         """Only apply operations as this member, without pulling changes."""
         if len(ops) > 10:
             raise RequestError("too_many_ops")
-        results = self._household.apply(ops, Principal(Role.MEMBER, member_id))
+        results = self._household.apply(ops, self.principal(member_id))
         return {"results": [r.as_dict() for r in results]}
 
     async def read_ics(self, text: str) -> dict[str, Any]:
