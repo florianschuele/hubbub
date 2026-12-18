@@ -1,4 +1,6 @@
 import { css, html, LitElement, nothing, svg } from "lit";
+import { live } from "lit/directives/live.js";
+import { repeat } from "lit/directives/repeat.js";
 import { define } from "../components/define";
 import { encode } from "uqr";
 
@@ -406,14 +408,14 @@ export class HubbubDevicesView extends LitElement {
     return html`<details class="area arrangement">
       <summary>${t("home.arrange")}</summary>
       <p class="muted small">${t("home.arrange_hint")}</p>
-      ${rows.map((row) => {
+      ${repeat(rows, (row) => row[0], (row) => {
         const id = row[0];
         const climate = id.startsWith("climate.");
         const others = thermostats.filter((other) => other[0] !== id);
         return html`<div class="arranged">
           <label class="grow">
             <span class="muted small">${row.map(nameOf).join(" + ")}</span>
-            <input name="name" maxlength="40" .value=${home.names[id] ?? ""} placeholder=${nameOf(id)}
+            <input name="name" maxlength="40" .value=${live(home.names[id] ?? "")} placeholder=${nameOf(id)}
               ?disabled=${this.busy} aria-label=${t("home.name")}
               @change=${(e: Event) => void this.nameHome(id, (e.target as HTMLInputElement).value)} />
           </label>
@@ -427,9 +429,9 @@ export class HubbubDevicesView extends LitElement {
               ? html`<button class="text" ?disabled=${this.busy} @click=${() => void this.splitHome(id)}>
                   ${t("home.separate")}</button>`
               : others.length
-                ? html`<select aria-label=${t("home.together_with")} ?disabled=${this.busy}
+                ? html`<select aria-label=${t("home.together_with")} ?disabled=${this.busy} .value=${live("")}
                     @change=${(e: Event) => void this.joinHome(id, (e.target as HTMLSelectElement).value)}>
-                    <option value="" selected>${t("home.together_with")}</option>
+                    <option value="">${t("home.together_with")}</option>
                     ${others.map((other) => html`<option value=${other[0]}>
                       ${home.names[other[0]] ?? other.map(nameOf).join(" + ")}</option>`)}
                   </select>`
