@@ -29,9 +29,10 @@ The same rules as on the ESP32 display:
 - **Anyone** can tick off and add shopping, add, change (tap the text) and
   remove notes on the pinboard, put a meal's ingredients on a shopping list
   (🛒 next to the meal), and switch the lights and set the heating.
-- **Adding or changing events and tasks** takes an adult's PIN: tap **+** in
-  the calendar or **+ New task** on the overview, choose the adult and type
-  their PIN. Hold an event or a task to change or delete it. While an adult
+- **Adding or changing events, tasks and meals** takes an adult's PIN: tap
+  **+** in the calendar (then Event, Task or Meal) or **+ New task** on the
+  overview, choose the adult and type their PIN. Hold an event, a task or a
+  meal to change or delete it. While an adult
   is on, the header says so; **Done** ends it, and so does a minute without a
   touch. Repeating events and tasks, and entries from other calendars, are
   changed in the app.
@@ -43,7 +44,8 @@ The same rules as on the ESP32 display:
 **Day** shows one column per member, plus one for "everyone" when something
 is for nobody in particular. Each event is a block in the member's colour
 from its start to its end; events at the same time sit side by side.
-All-day events and birthdays are above the hours, and a red line marks now.
+All-day events, birthdays and the day's meals are above the hours, and a
+red line marks now.
 **Week** shows one column per day; an event has the colour of its first
 participant and a thin bar for each of the others. Tap a day (or an event)
 to open that day. The arrows step through the days, **Today** jumps back.
@@ -52,6 +54,18 @@ Calendars from Home Assistant are included unless hidden in the panel.
 ![The day: one column per member, the events as blocks from start to end, a red line for now](screenshots/wall-calendar-day.png)
 
 ![The week: one column per day, each event in its first participant's colour with bars for the others](screenshots/wall-calendar-week.png)
+
+## Meals
+
+The meals show in the overview's week, in the calendar's list and above the
+hours in the Day view. **+** in the calendar, then **Meal**, plans one after
+an adult's PIN: what, the day, which meal (breakfast, lunch, dinner or a
+snack), who cooks, and, with the tablet's keyboard, the ingredients (one per
+line) and notes. Hold a meal to change it, or tap **Delete** twice to remove
+it; a change keeps what the wall does not show, such as the recipe link. The
+🛒 next to a meal puts its ingredients on a shopping list, without a PIN.
+
+![Planning a meal on the wall: the day, which meal, who cooks, ingredients and notes](screenshots/wall-meal.png)
 
 ## Shopping
 

@@ -4,6 +4,15 @@ All notable changes are listed here. The project follows semantic versioning.
 
 ## [Unreleased]
 
+### Added
+
+- Meals can be planned on the wall tablet: after an adult's PIN, **+** in the
+  calendar offers Event, Task or Meal; a meal gets its title, day, which meal
+  of the day, who cooks, and its ingredients and notes. Holding a meal in the
+  overview's week, the calendar list or the Day view (which now shows the
+  day's meals above the hours) changes it or, with two taps, deletes it. A
+  change keeps the recipe link and anything else the wall does not show.
+
 ## [1.6.0] - 2026-12-18
 
 ### Added

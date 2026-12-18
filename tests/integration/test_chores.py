@@ -111,12 +111,16 @@ async def test_wall_flow_child_redeems_reward(hass: HomeAssistant, setup_hubbub,
 async def test_an_adult_plans_on_the_wall_after_the_pin(
     hass: HomeAssistant, setup_hubbub, ws
 ) -> None:
-    """Adding and changing events and tasks on the wall takes an adult's PIN."""
+    """Adding and changing events, tasks and meals on the wall takes an adult's PIN."""
     household = setup_hubbub.runtime_data.household
     mia = await add_member(ws, "Mia", "child")
     tom = await add_member(ws, "Tom", "adult")  # no PIN
-    chore = new_ulid()
-    await apply(ws, put("tasks", chore, title="Feed the cat", assignees=[mia], points=15))
+    chore, meal_id = new_ulid(), new_ulid()
+    await apply(
+        ws,
+        put("tasks", chore, title="Feed the cat", assignees=[mia], points=15),
+        put("meals", meal_id, date="2026-12-19", title="Pizza", url="https://example.com/pizza"),
+    )
     event_id = new_ulid()
 
     def event() -> dict[str, Any]:  # each attempt is a new operation
@@ -133,20 +137,35 @@ async def test_an_adult_plans_on_the_wall_after_the_pin(
     # a child, or an adult without a PIN (a child could tap them), plans nothing
     for member in (mia, tom):
         token = (await ws.call("hubbub/wall/unlock", member_id=member))["token"]
-        result = await ws.call("hubbub/wall/act", token=token, ops=[event()])
-        assert [r["error"] for r in result["results"]] == ["forbidden"]
+        result = await ws.call(
+            "hubbub/wall/act",
+            token=token,
+            ops=[event(), put("meals", meal_id, title="Ice cream")],
+        )
+        assert [r["error"] for r in result["results"]] == ["forbidden", "forbidden"]
 
     await ws.call("hubbub/member/set_pin", member_id=anna(setup_hubbub), pin="2468")
     token = (await ws.call("hubbub/wall/unlock", member_id=anna(setup_hubbub), pin="2468"))["token"]
     result = await ws.call(
         "hubbub/wall/act",
         token=token,
-        ops=[event(), put("tasks", chore, title="Feed the cat and the fish")],
+        ops=[
+            event(),
+            put("tasks", chore, title="Feed the cat and the fish"),
+            put("meals", meal_id, title="Pizza Margherita", slot="lunch", cook=tom),
+        ],
     )
-    assert [r["status"] for r in result["results"]] == ["applied", "applied"]
+    assert [r["status"] for r in result["results"]] == ["applied", "applied", "applied"]
     assert household.get("events", event_id)["created_by"] == anna(setup_hubbub)
     task = household.get("tasks", chore)
     assert (task["title"], task["points"]) == ("Feed the cat and the fish", 15)
+    meal = household.get("meals", meal_id)
+    assert (meal["title"], meal["slot"], meal["cook"], meal["url"]) == (
+        "Pizza Margherita",
+        "lunch",
+        tom,
+        "https://example.com/pizza",  # a change keeps what the wall does not show
+    )
 
 
 async def test_pin_guessing_locks_member(hass: HomeAssistant, setup_hubbub, ws) -> None:

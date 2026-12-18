@@ -15,7 +15,8 @@ import {
   type Placed,
   weekColumns,
 } from "../data/time-grid";
-import type { Member } from "../data/types";
+import { slotOf } from "../data/meals";
+import type { Meal, Member } from "../data/types";
 import type { Localize } from "../localize";
 
 /** Pixels per hour. */
@@ -29,14 +30,16 @@ const px = (minutes: number) => (minutes * HOUR) / 60;
  * The calendar on a time grid, in everyone's color. Day: a column per member,
  * each event a block in that member's color from its start to its end. Week: a
  * column per day, each event in the first participant's color with a thin bar
- * for each other one. Fires `open-day` (a day's name or an event in the week
- * tapped) and `hold` (an event held, to change it).
+ * for each other one. The day's meals show above the hours in Day. Fires
+ * `open-day` (a day's name or an event in the week tapped), `hold` (an event
+ * held, to change it) and `hold-meal` (a meal held).
  */
 export class HubbubTimeGrid extends LitElement {
   static override properties = {
     mode: { type: String },
     day: { type: String },
     occurrences: { attribute: false },
+    meals: { attribute: false },
     members: { attribute: false },
     colorOf: { attribute: false },
     localize: { attribute: false },
@@ -47,6 +50,8 @@ export class HubbubTimeGrid extends LitElement {
   /** the day shown, or the first day of the week */
   declare day: string;
   declare occurrences: Occurrence[];
+  /** the day's meals, for Day */
+  declare meals: Meal[];
   declare members: Member[];
   declare colorOf: (o: Occurrence) => string;
   declare localize: Localize;
@@ -60,6 +65,7 @@ export class HubbubTimeGrid extends LitElement {
     this.mode = "day";
     this.day = localDay(new Date());
     this.occurrences = [];
+    this.meals = [];
     this.members = [];
     this.colorOf = () => "var(--primary-color, #03a9f4)";
     this.now = new Date();
@@ -95,8 +101,11 @@ export class HubbubTimeGrid extends LitElement {
           </div>`,
         )}
       </div>
-      ${above.length
-        ? html`<div class="above day">${above.map((o) => this.renderChip(o))}</div>`
+      ${above.length || this.meals.length
+        ? html`<div class="above day">
+            ${above.map((o) => this.renderChip(o))}
+            ${this.meals.map((meal) => this.renderMeal(meal))}
+          </div>`
         : nothing}
       <div class="scroller">
         <div class="body" style=${styleMap({ "grid-template-columns": template, height: `${px(DAY_MINUTES)}px` })}>
@@ -205,6 +214,22 @@ export class HubbubTimeGrid extends LitElement {
       ${birthday ? "🎂 " : ""}${o.title}</button>`;
   }
 
+  /** A meal above the hours: which meal, what, and who cooks. Hold it to change it. */
+  private renderMeal(meal: Meal) {
+    const t = this.localize;
+    const cook = meal.cook ? this.members.find((m) => m.id === meal.cook) : undefined;
+    return html`<button class="chip-meal" style=${styleMap({ "border-color": cook?.color ?? "var(--divider-color, #9e9e9e)" })}
+      title=${cook ? t("meals.cook_is", { name: cook.name }) : meal.title}
+      @pointerdown=${(e: PointerEvent) => this.hold.down(e, () => this.fire("hold-meal", meal))}
+      @pointermove=${this.hold.move} @pointerup=${this.hold.cancel} @pointercancel=${this.hold.cancel}
+      @pointerleave=${this.hold.cancel} @contextmenu=${this.hold.noMenu} @click=${() => this.hold.consumed()}>
+      <span aria-hidden="true">🍽</span>
+      <span class="slot">${t(`meals.slot.${slotOf(meal)}`)}</span>
+      <span class="title">${meal.title}</span>
+      ${cook ? avatar(cook) : nothing}
+    </button>`;
+  }
+
   /** The colors of the other people taking part, for thin bars (up to three). */
   private othersOf(o: Occurrence): string[] {
     return o.members
@@ -224,7 +249,7 @@ export class HubbubTimeGrid extends LitElement {
     return date.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
   }
 
-  private fire(name: "open-day" | "hold", detail: string | Occurrence) {
+  private fire(name: "open-day" | "hold" | "hold-meal", detail: string | Occurrence | Meal) {
     this.dispatchEvent(new CustomEvent(name, { detail }));
   }
 
@@ -313,6 +338,33 @@ export class HubbubTimeGrid extends LitElement {
         white-space: nowrap;
         text-align: left;
         border: 2px solid transparent;
+      }
+      .chip-meal {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        min-height: 34px;
+        max-width: 100%;
+        padding: 0 4px 0 12px;
+        border-radius: 17px;
+        border: 2px solid;
+        font-weight: 500;
+        white-space: nowrap;
+        user-select: none;
+        -webkit-user-select: none;
+      }
+      .chip-meal .slot {
+        color: var(--secondary-text-color, #727272);
+        font-weight: 400;
+      }
+      .chip-meal .title {
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .chip-meal .avatar {
+        width: 26px;
+        height: 26px;
+        font-size: 13px;
       }
       .chip-event.birthday {
         background: transparent;

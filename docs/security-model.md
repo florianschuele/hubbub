@@ -134,8 +134,9 @@ Assistant, so a bug in it is a bug in Home Assistant.
   tasks and meals are refused (rewards are for admins anyway). Only an adult
   who has a PIN (and so typed it to be selected) acts as themselves
   (`Role.MEMBER`), like on their own phone or the ESP32 display after the
-  PIN, and may add and change events and tasks there. An adult without a PIN stays `Role.DISPLAY`, since
-  anyone at the wall could tap them. `test_chores.py` checks both.
+  PIN, and may add and change events, tasks and meals there. An adult
+  without a PIN stays `Role.DISPLAY`, since anyone at the wall could tap
+  them. `test_chores.py` checks both.
   An HA login linked to a child is not a wall tablet: there the child can
   select only themselves, or a member whose PIN they enter. Logins linked to
   no member (the tablet's own) can select anyone, so link every family

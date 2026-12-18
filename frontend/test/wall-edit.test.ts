@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { CalendarEvent } from "../src/data/types";
-import { eventFields, taskFields } from "../src/data/wall-edit";
+import { eventFields, mealFields, taskFields } from "../src/data/wall-edit";
 
 const event = (start: string, end: string, tz: string | null = "Europe/London") =>
   ({ start, end, tz, summary: "x", participants: [] }) as unknown as CalendarEvent;
@@ -51,5 +51,33 @@ describe("tasks from the wall", () => {
       assignment: "fixed",
     });
     expect(taskFields({ title: "Bins", due: null, assignees: [] }).assignment).toBe("open");
+  });
+});
+
+describe("meals from the wall", () => {
+  it("writes what the sheet shows and nothing else, so a recipe link stays", () => {
+    const fields = mealFields({
+      title: "  Lasagne ",
+      day: "2026-12-22",
+      slot: "lunch",
+      cook: "tom",
+      ingredients: " 500 g minced beef \n\n  lasagne sheets\n \n",
+      notes: "  double the cheese ",
+    });
+    expect(fields).toEqual({
+      title: "Lasagne",
+      date: "2026-12-22",
+      slot: "lunch",
+      cook: "tom",
+      ingredients: "500 g minced beef\nlasagne sheets",
+      notes: "double the cheese",
+    });
+    expect(fields).not.toHaveProperty("url");
+  });
+
+  it("stores empty ingredients, notes and cook as none", () => {
+    expect(
+      mealFields({ title: "Soup", day: "2026-12-23", slot: "dinner", cook: null, ingredients: " \n ", notes: "  " }),
+    ).toMatchObject({ cook: null, ingredients: null, notes: null });
   });
 });

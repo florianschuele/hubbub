@@ -8,6 +8,12 @@ cooks, its ingredients, notes and a link to the recipe.
 
 ![The meal plan in the panel; the cart puts a meal's ingredients on a shopping list](screenshots/panel-meals.png)
 
+Meals are planned there, and also with an adult's PIN at the
+[ESP32 display](esp32-display.md) (title, day, which meal and who cooks) and
+on the [wall tablet](wall-tablet.md#meals) (the same plus ingredients and
+notes). A change made there keeps what that screen does not show, such as the
+recipe link.
+
 Ingredients are written one per line, the way recipes list them:
 
 ```text
@@ -28,7 +34,8 @@ twice does no harm. Amounts can be written as `1,5`, `1.5`, `1/2`, `1 1/2`,
 tsp, tbsp, cup, can, clove, EL, TL, Prise, Dose, Bund, Zehe, Stück, …). A
 line without an amount goes on the list as it is.
 
-Today's meals appear on the Today view, the wall (in the week, with 🍽), the
+Today's meals appear on the Today view, the wall (in the week, the calendar
+list and the Day view, with 🍽), the
 ESP32 display and the `hubbub-meals-card` and `hubbub-today-card` dashboard
 cards.
 

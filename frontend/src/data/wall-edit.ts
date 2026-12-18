@@ -1,7 +1,7 @@
-/** What the wall's sheet for events and tasks writes (after an adult's PIN). */
+/** What the wall's sheet for events, tasks and meals writes (after an adult's PIN). */
 
 import { addDays, deviceTimeZone, floating, formatFloating, isAllDay } from "./agenda";
-import type { CalendarEvent, Fields } from "./types";
+import type { CalendarEvent, Fields, MealSlot } from "./types";
 
 const HOUR_MS = 3_600_000;
 
@@ -48,5 +48,32 @@ export function taskFields(draft: { title: string; due: string | null; assignees
     due: draft.due,
     assignees: draft.assignees,
     assignment: draft.assignees.length ? "fixed" : "open",
+  };
+}
+
+/**
+ * The fields a meal gets from the wall's sheet: what the sheet shows, so a
+ * changed meal keeps its recipe link. Ingredients lose empty lines and
+ * surrounding spaces; nothing left is stored as none.
+ */
+export function mealFields(draft: {
+  title: string;
+  day: string;
+  slot: MealSlot;
+  cook: string | null;
+  ingredients: string;
+  notes: string;
+}): Fields {
+  const lines = draft.ingredients
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean);
+  return {
+    title: draft.title.trim(),
+    date: draft.day,
+    slot: draft.slot,
+    cook: draft.cook,
+    ingredients: lines.length ? lines.join("\n") : null,
+    notes: draft.notes.trim() || null,
   };
 }

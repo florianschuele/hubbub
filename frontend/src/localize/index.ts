@@ -519,6 +519,11 @@ const en = {
   "wall.within_reach": "Enough points!",
   "wall.pick_list": "Which list?",
   "wall.nothing_planned": "Nothing planned",
+  "wall.no_cook": "Nobody yet",
+  "wall.what_to_add": "What would you like to add?",
+  "wall.kind_event": "Event",
+  "wall.kind_task": "Task",
+  "wall.kind_meal": "Meal",
 };
 
 export type Key = keyof typeof en;
@@ -1044,6 +1049,11 @@ const de: Record<Key, string> = {
   "wall.within_reach": "Genug Punkte!",
   "wall.pick_list": "Welche Liste?",
   "wall.nothing_planned": "Nichts geplant",
+  "wall.no_cook": "Noch niemand",
+  "wall.what_to_add": "Was möchtest du eintragen?",
+  "wall.kind_event": "Termin",
+  "wall.kind_task": "Aufgabe",
+  "wall.kind_meal": "Essen",
 };
 
 /** For tests: every table. */

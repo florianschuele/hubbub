@@ -53,9 +53,10 @@ const TAB_ICONS: Record<WallTab, string> = {
 
 /** What the sheet for events and tasks is open for. */
 interface Editing {
-  kind: "event" | "task";
+  kind: "event" | "task" | "meal";
   event?: CalendarEvent;
   task?: Task;
+  meal?: Meal;
   day: string;
 }
 
@@ -89,6 +90,7 @@ export class HubbubWallView extends LitElement {
     pin: { state: true },
     pinError: { state: true },
     choosingAdult: { state: true },
+    choosingKind: { state: true },
     editing: { state: true },
     cartFor: { state: true },
     toast: { state: true },
@@ -117,6 +119,8 @@ export class HubbubWallView extends LitElement {
   declare pin: string;
   declare pinError: string | undefined;
   declare choosingAdult: boolean;
+  /** the calendar's +: an event, a task or a meal? */
+  declare choosingKind: boolean;
   declare editing: Editing | undefined;
   /** a meal whose ingredients go to a list, while the list is chosen */
   declare cartFor: Meal | undefined;
@@ -158,6 +162,7 @@ export class HubbubWallView extends LitElement {
     this.settings = loadWallSettings();
     this.showSettings = false;
     this.choosingAdult = false;
+    this.choosingKind = false;
     this.tab = "overview";
     this.calMode = "day";
     this.calDay = localDay(this.now);
@@ -305,11 +310,12 @@ export class HubbubWallView extends LitElement {
           </button>`,
         )}
       </nav>
+      ${this.choosingKind ? this.renderKinds() : nothing}
       ${this.choosingAdult ? this.renderAdults() : nothing}
       ${this.pinFor ? this.renderPinPad(this.pinFor) : nothing}
       ${this.editing
         ? html`<hubbub-wall-editor .kind=${this.editing.kind} .event=${this.editing.event} .task=${this.editing.task}
-            .day=${this.editing.day} .members=${this.members()} .localize=${this.localize}
+            .meal=${this.editing.meal} .day=${this.editing.day} .members=${this.members()} .localize=${this.localize}
             @save=${(e: CustomEvent<Fields>) => this.saveEdit(e.detail)} @delete=${() => this.deleteEdit()}
             @close=${() => (this.editing = undefined)}></hubbub-wall-editor>`
         : nothing}
@@ -434,13 +440,19 @@ export class HubbubWallView extends LitElement {
   private renderMeal(meal: Meal) {
     const t = this.localize;
     const cart = ingredients(meal).length > 0 && this.replica.list("shopping_lists").length > 0;
-    return html`<div class="entry meal">
+    return html`<div class="entry meal" role="button" tabindex="0"
+      @pointerdown=${(e: PointerEvent) => this.hold.down(e, () => this.holdMeal(meal))}
+      @pointermove=${this.hold.move} @pointerup=${this.hold.cancel} @pointercancel=${this.hold.cancel}
+      @pointerleave=${this.hold.cancel} @contextmenu=${this.hold.noMenu} @click=${() => this.hold.consumed()}>
       <span class="dot" aria-hidden="true"></span>
       <span class="when" aria-label=${t("meals.title")}>🍽</span>
       <span class="what">${meal.title}</span>
       ${cart
         ? html`<button class="cart" aria-label=${t("meals.to_list")} title=${t("meals.to_list")}
-            @click=${() => this.toList(meal)}>🛒</button>`
+            @click=${(e: Event) => {
+              e.stopPropagation(); // the row's click would end a hold that never was
+              if (!this.hold.consumed()) this.toList(meal);
+            }}>🛒</button>`
         : nothing}
     </div>`;
   }
@@ -502,13 +514,14 @@ export class HubbubWallView extends LitElement {
         <button class="round" aria-label=${t("calendar.next")} @click=${() => this.step(1)}>›</button>
         <span class="cal-label">${label}</span>
         <span class="hold-hint">${t("wall.hold_hint")}</span>
-        <button class="fab-inline" aria-label=${t("wall.new_event")}
-          @click=${() => this.needAdult(() => (this.editing = { kind: "event", day: this.calDay < today ? today : this.calDay }))}>
+        <button class="fab-inline" aria-label=${t("wall.what_to_add")} @click=${() => (this.choosingKind = true)}>
           +</button>
       </div>
       ${this.calMode === "list"
         ? this.renderList(occurrences)
         : html`<hubbub-time-grid .mode=${this.calMode} .day=${this.calDay} .occurrences=${occurrences}
+            .meals=${this.calMode === "day" ? mealsOn(this.replica, this.calDay) : []}
+            @hold-meal=${(e: CustomEvent<Meal>) => this.holdMeal(e.detail)}
             .members=${this.members()} .colorOf=${(o: Occurrence) => occurrenceColor(o, this.replica)}
             .localize=${this.localize} .now=${this.now}
             @open-day=${(e: CustomEvent<string>) => {
@@ -553,6 +566,33 @@ export class HubbubWallView extends LitElement {
       return this.showToast(t("wall.change_in_app"));
     }
     this.needAdult(() => (this.editing = { kind: "event", event, day: o.startDay }));
+  }
+
+  /** Holding a meal: change it (after an adult's PIN). Its recipe link stays. */
+  private holdMeal(meal: Meal) {
+    this.needAdult(() => (this.editing = { kind: "meal", meal, day: meal.date }));
+  }
+
+  /** The calendar's +: what to add, then an adult's PIN, then the sheet. */
+  private renderKinds() {
+    const t = this.localize;
+    const today = localDay(this.now);
+    const day = this.calDay < today ? today : this.calDay;
+    const choose = (kind: Editing["kind"]) => {
+      this.choosingKind = false;
+      this.needAdult(() => (this.editing = { kind, day }));
+    };
+    return html`<div class="overlay" @click=${(e: Event) => e.target === e.currentTarget && (this.choosingKind = false)}>
+      <div class="dialog kinds" role="dialog" aria-label=${t("wall.what_to_add")}>
+        <h2>${t("wall.what_to_add")}</h2>
+        <div class="kind-buttons">
+          <button class="kind" @click=${() => choose("event")}><span aria-hidden="true">📅</span>${t("wall.kind_event")}</button>
+          <button class="kind" @click=${() => choose("task")}><span aria-hidden="true">✅</span>${t("wall.kind_task")}</button>
+          <button class="kind" @click=${() => choose("meal")}><span aria-hidden="true">🍽</span>${t("wall.kind_meal")}</button>
+        </div>
+        <button class="text" @click=${() => (this.choosingKind = false)}>${t("common.cancel")}</button>
+      </div>
+    </div>`;
   }
 
   private holdTask(task: Task) {
@@ -923,6 +963,7 @@ export class HubbubWallView extends LitElement {
       this.cancelAdult();
       if (this.pinFor) this.closePin();
       this.cartFor = undefined;
+      this.choosingKind = false;
       this.tab = "overview";
     }, IDLE_MS);
   }
@@ -942,12 +983,12 @@ export class HubbubWallView extends LitElement {
   private async saveEdit(fields: Fields) {
     const editing = this.editing;
     if (!editing) return;
-    const record = editing.kind === "event" ? editing.event : editing.task;
+    const record = editing.kind === "event" ? editing.event : editing.kind === "meal" ? editing.meal : editing.task;
     if (editing.kind === "task" && editing.task && (fields.assignees as string[]).length) {
       // a changed task keeps how it is shared out (open to its people, or fixed)
       fields = { ...fields, assignment: editing.task.assignment ?? fields.assignment };
     }
-    const collection = editing.kind === "event" ? "events" : "tasks";
+    const collection = editing.kind === "event" ? "events" : editing.kind === "meal" ? "meals" : "tasks";
     if (await this.actAsAdult([this.put(collection, record?.id ?? ulid(), fields)], this.localize("wall.saved"))) {
       this.editing = undefined;
     }
@@ -955,12 +996,12 @@ export class HubbubWallView extends LitElement {
 
   private async deleteEdit() {
     const editing = this.editing;
-    const record = editing?.kind === "event" ? editing.event : editing?.task;
+    const record = editing?.kind === "event" ? editing.event : editing?.kind === "meal" ? editing.meal : editing?.task;
     if (!editing || !record) return;
     const op: Op = {
       id: ulid(),
       type: "delete",
-      collection: editing.kind === "event" ? "events" : "tasks",
+      collection: editing.kind === "event" ? "events" : editing.kind === "meal" ? "meals" : "tasks",
       record_id: record.id,
     };
     if (await this.actAsAdult([op], this.localize("wall.deleted"))) this.editing = undefined;
@@ -1453,6 +1494,25 @@ export class HubbubWallView extends LitElement {
       }
       button.member.small {
         min-height: 130px;
+      }
+      .kind-buttons {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 14px;
+      }
+      button.kind {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 8px;
+        min-height: 120px;
+        min-width: 160px;
+        border-radius: 20px;
+        border: 2px solid var(--divider-color, #e0e0e0);
+        font-size: 20px;
+      }
+      button.kind span {
+        font-size: 40px;
       }
       .dialog.adults {
         min-width: min(720px, 90vw);
