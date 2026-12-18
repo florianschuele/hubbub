@@ -739,3 +739,21 @@ async def test_display_changes_and_deletes(hass: HomeAssistant, setup_hubbub, ws
     assert household.get("tasks", once) is None
     assert await edit_event(dentist, "") == f"{session.counter}:ok"
     assert household.get("events", dentist) is None
+
+
+async def test_today_keeps_its_id_in_any_language(hass: HomeAssistant) -> None:
+    """A display finds sensor.hubbub_today without being told, also in German."""
+    from custom_components.hubbub.const import CONF_FIRST_MEMBER, CONF_HOUSEHOLD_NAME, DOMAIN
+
+    hass.config.language = "de"
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="Die Müllers",
+        data={CONF_HOUSEHOLD_NAME: "Die Müllers", CONF_FIRST_MEMBER: "Anna"},
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    state = hass.states.get(TODAY)
+    assert state is not None
+    assert state.attributes["friendly_name"] == "Hubbub Heute"

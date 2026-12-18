@@ -97,12 +97,13 @@ add-on) and Hubbub 0.7 or newer.
    `hubbub_display_api_key` (a random key; the Device Builder makes one for
    new devices, or run `openssl rand -base64 32`) and
    `hubbub_display_ota_password`.
-3. Look up what Hubbub's "Today" sensor is called in your Home Assistant
-   (**Settings → Devices & services → Hubbub → Entities**). If it is not
-   `sensor.hubbub_today`, add its name to the `substitutions:` of the device
-   file as `hubbub_entity`. That happens when Home Assistant runs in another
-   language or the Hubbub device is in an area (for example
-   `sensor.kitchen_hubbub_heute`).
+3. Hubbub's "Today" sensor is `sensor.hubbub_today`, whatever the language
+   of Home Assistant. Only if Hubbub was set up before version 1.4 it may
+   have another name (**Settings → Devices & services → Hubbub →
+   Entities**), for example `sensor.kitchen_hubbub_heute` when Home
+   Assistant runs in German or the Hubbub device is in an area. Then add that
+   name to the `substitutions:` of the device file as `hubbub_entity`, or
+   rename the entity to `sensor.hubbub_today` there.
 4. Install it: over USB the first time, wirelessly after that. The first build
    takes a while. On the Waveshare board use the USB-C socket labelled UART;
    on the other one the board drops off the computer a second after it starts.

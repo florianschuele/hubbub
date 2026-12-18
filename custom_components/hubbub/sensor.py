@@ -193,6 +193,9 @@ class TodaySensor(SensorEntity):
         self._household = household
         self._attr_unique_id = f"{entry.entry_id}_today"
         self._attr_device_info = device_info(entry)
+        # The same ID whatever the language or the device's area, so a display finds
+        # it without being told. Only when it is created: one that exists keeps its ID.
+        self.entity_id = "sensor.hubbub_today"
         self._overview: dict[str, Any] = {}
 
     async def async_added_to_hass(self) -> None:

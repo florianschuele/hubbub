@@ -48,6 +48,9 @@ All notable changes are listed here. The project follows semantic versioning.
 
 ### Changed
 
+- Hubbub's "Today" sensor is called `sensor.hubbub_today` in every language
+  and area, so an ESP32 display finds it without `hubbub_entity`. Only new
+  setups: an existing sensor keeps its ID.
 - The ESP32 display scrolls twice as smoothly on the Waveshare 7" board
   (60 instead of 120 ms a frame, measured): the example draws an eighth of
   the screen at a time, keeps Wi-Fi's buffers in the PSRAM, and runs program
