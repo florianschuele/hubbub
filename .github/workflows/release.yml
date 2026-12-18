@@ -1,7 +1,8 @@
 name: Release
 
-# A tag v<version> builds once, publishes the GitHub release (the HACS zip)
-# and uploads the same build of the phone app to the central host over FTPS
+# A tag v<version> builds once, publishes the GitHub release (the HACS zip
+# and the ESP32 display firmware) and uploads the same build of the phone
+# app to the central host over FTPS
 # or SFTP (hosting/deploy.sh), after approval in the central-app environment
 # (docs/central-app.md). Started by hand, it only uploads the app from the
 # chosen branch; the environment decides which branches and tags may be
@@ -67,14 +68,33 @@ jobs:
         run: |
           tag="${GITHUB_REF_NAME#v}"
           test "$(jq -r .version custom_components/hubbub/manifest.json)" = "$tag"
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        if: startsWith(github.ref, 'refs/tags/v')
+        with:
+          python-version: "3.12"
+      - name: Build the display firmware
+        # From this checkout with a pinned ESPHome and no cache: the tagged code,
+        # nothing else. build.sh checks the version against the tag; any failure
+        # fails the release.
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          uv venv
+          uv pip install esphome==2026.11.3
+          for board in waveshare-esp32-s3-touch-lcd-7; do
+            uv run --no-sync esphome/firmware/build.sh "$board" "$GITHUB_REF_NAME" dist
+          done
       - name: Package
         run: |
-          mkdir dist
+          mkdir -p dist
           (cd custom_components/hubbub && zip -qr ../../dist/hubbub.zip . -x '__pycache__/*')
-          cp -r custom_components/hubbub/frontend/app dist/central-app
+          cp -R custom_components/hubbub/frontend/app dist/central-app
           cp hosting/.htaccess dist/central-app/
           cd dist
-          { sha256sum hubbub.zip; find central-app -type f | LC_ALL=C sort | xargs sha256sum; } > SHA256SUMS
+          {
+            sha256sum hubbub.zip
+            find . -maxdepth 1 \( -name '*.bin' -o -name '*.manifest.json' \) -printf '%f\n' | LC_ALL=C sort | xargs -r sha256sum
+            find central-app -type f | LC_ALL=C sort | xargs sha256sum
+          } > SHA256SUMS
           cat SHA256SUMS
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
@@ -92,7 +112,7 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     permissions:
-      contents: write # attach the HACS zip to the release
+      contents: write # attach the HACS zip and the firmware to the release
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -102,7 +122,10 @@ jobs:
         with:
           files: |
             dist/hubbub.zip
+            dist/*.bin
+            dist/*.manifest.json
             dist/SHA256SUMS
+          fail_on_unmatched_files: true
           generate_release_notes: true
 
   central-app:

@@ -60,6 +60,14 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           python-version: "3.12"
+      # ESP-IDF, its toolchain and compiler cache (the release builds without it)
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/esphome
+            ~/.platformio
+          key: esphome-2026.11.3-${{ runner.os }}-${{ hashFiles('esphome/firmware/*.yaml', 'esphome/packages/*.yaml', 'esphome/components/**') }}
+          restore-keys: esphome-2026.11.3-${{ runner.os }}-
       - name: Install ESPHome and SDL2
         run: |
           sudo apt-get update
@@ -70,6 +78,8 @@ jobs:
         run: uv run --no-sync esphome/check-examples.sh
       - name: Build the desktop simulator (compiles the display component)
         run: uv run --no-sync esphome compile esphome/examples/desktop.yaml
+      - name: Build the display firmware as the release does
+        run: uv run --no-sync esphome/firmware/build.sh waveshare-esp32-s3-touch-lcd-7
 
   hacs:
     runs-on: ubuntu-latest

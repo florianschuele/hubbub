@@ -172,6 +172,7 @@ def _no_home_list(value):
         "(see docs/esp32-display.md, Moving from the home list)."
     )
 
+
 CONFIG_SCHEMA = cv.All(
     cv.Schema(
         {

@@ -1,0 +1,157 @@
+# Hubbub's firmware for the Waveshare ESP32-S3-Touch-LCD-7 (7", 800×480).
+#
+# Each release builds this file from the signed tag and attaches the result to
+# the GitHub release (release.yml), with a manifest for Home Assistant's
+# update button. Nothing of a household is in it: the display gets Wi-Fi from
+# its hotspot or over USB, its encryption key from Home Assistant, and what it
+# shows from Hubbub. See docs/esp32-display.md.
+#
+# Built from this checkout (components and package next to this folder), so a
+# release build is exactly the tagged code. To change anything, build your own
+# from esphome/examples instead.
+
+substitutions:
+  name: hubbub-display
+  friendly_name: Hubbub Display
+  board: waveshare-esp32-s3-touch-lcd-7
+  hubbub_components: ../components
+  hubbub_dark: "true"
+  # The screen switches off after this long without a touch; a tap wakes it.
+  screen_off_after: 5min
+
+esphome:
+  name: ${name}
+  friendly_name: ${friendly_name}
+  # hubbub-display-a1b2c3: two displays in one house keep apart
+  name_add_mac_suffix: true
+  project:
+    name: florianschuele.hubbub-display
+    # the package's version, which the release checks against the tag
+    version: ${hubbub_version}
+
+esp32:
+  variant: esp32s3
+  flash_size: 8MB
+  framework:
+    type: esp-idf
+    advanced:
+      # Hubbub's screens need more than ESPHome's 8192 bytes to draw.
+      loop_task_stack_size: 16384
+    # Program code and fonts run from the PSRAM, faster than the flash, with a
+    # bigger cache in front of it: scrolling twice as smooth.
+    sdkconfig_options:
+      CONFIG_SPIRAM_XIP_FROM_PSRAM: y
+      CONFIG_ESP32S3_DATA_CACHE_64KB: y
+      CONFIG_ESP32S3_DATA_CACHE_LINE_64B: y
+
+psram:
+  mode: octal
+  speed: 80MHz
+
+# On the board's UART port (the USB-C socket marked UART), where improv_serial
+# and the browser installer talk to it too.
+logger:
+  hardware_uart: UART0
+
+# No key here: Home Assistant sets one when it adds the display and keeps it
+# (trust on first use, see docs/security-model.md).
+api:
+  encryption: {}
+
+# Until the display has Wi-Fi and a key, anyone nearby could give it either.
+# That is possible for 15 minutes after it is switched on; then it waits to be
+# unplugged and plugged in again.
+provisioning:
+  timeout: 15min
+
+wifi:
+  # keeps the internal RAM free for drawing
+  use_psram: true
+  # No network here: the display opens this hotspot until it has one (and
+  # again if it cannot reach its network). The network stays across updates.
+  ap:
+    ssid: Hubbub Display
+
+captive_portal:
+
+# Wi-Fi from the browser installer, over USB
+improv_serial:
+
+http_request:
+  verify_ssl: true
+  # GitHub's large downloads take longer than the default 4.5 seconds to start
+  timeout: 20s
+
+# Updates only from GitHub over HTTPS, started from Home Assistant; nothing
+# can be pushed to the display on the network. Development goes over USB.
+ota:
+  - platform: http_request
+    id: hubbub_ota
+
+update:
+  - platform: http_request
+    name: Firmware
+    ota_id: hubbub_ota
+    source: https://github.com/florianschuele/hubbub/releases/latest/download/${board}.manifest.json
+
+packages:
+  hubbub: !include ../packages/hubbub-display.yaml
+
+# The board's IO expander drives the backlight and the reset lines.
+i2c:
+  sda: GPIO8
+  scl: GPIO9
+
+ch422g:
+  - id: exio
+
+display:
+  - platform: mipi_rgb
+    model: ESP32-S3-TOUCH-LCD-7-800X480
+    id: hubbub_screen
+    update_interval: never
+    auto_clear_enabled: false
+    # EXIO2 (the backlight) is a light below, so it can be switched off.
+    enable_pin:
+      - ch422g: exio
+        number: 6
+
+output:
+  - platform: gpio
+    id: backlight_output
+    pin:
+      ch422g: exio
+      number: 2
+
+light:
+  - platform: binary
+    id: backlight
+    name: Backlight
+    output: backlight_output
+    restore_mode: ALWAYS_ON
+
+touchscreen:
+  - platform: gt911
+    id: hubbub_touch
+    interrupt_pin: GPIO4
+    reset_pin:
+      ch422g: exio
+      number: 1
+    on_release:
+      - if:
+          condition: lvgl.is_paused
+          then:
+            - logger.log: Waking up
+            - lvgl.resume:
+            - lvgl.widget.redraw:
+            - light.turn_on: backlight
+
+lvgl:
+  # An eighth of the screen at a time still fits in the fast internal RAM.
+  buffer_size: 12%
+  on_idle:
+    timeout: ${screen_off_after}
+    then:
+      - logger.log: Screen off
+      - light.turn_off: backlight
+      - lvgl.pause:
