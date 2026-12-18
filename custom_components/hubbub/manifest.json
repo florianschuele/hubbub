@@ -20,5 +20,5 @@
     "python-dateutil==2.9.0.post0"
   ],
   "single_config_entry": true,
-  "version": "1.6.0"
+  "version": "1.7.0"
 }
