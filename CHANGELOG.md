@@ -34,6 +34,11 @@ All notable changes are listed here. The project follows semantic versioning.
   within reach to ask for it. An adult selects themselves, taps **Wishes**,
   types their PIN and grants or declines with **Yes** or **No**. Needs the
   display package from this version.
+- Changing things at the display: hold a row for a moment, and the sheet
+  for adding opens filled in, with **Delete** (tap twice). Shopping items
+  and notes can be renamed, recolored or deleted by anyone; tasks and
+  events that do not repeat take an adult's PIN, like adding them. A moved
+  event keeps its length. A short tap still ticks off as before.
 
 ### Changed
 

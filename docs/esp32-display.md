@@ -43,6 +43,13 @@ included; planning happens in the app.
   in the app if needed. Checking the PIN takes about a second.
 - Notes, tasks and events need a Hubbub newer than 1.2; with an older one
   the **+** on those tabs is not shown.
+- Hold a row for a moment to change it: the same sheet as for adding opens,
+  filled in, with **Delete** at the top (tap it twice). A short tap still
+  ticks off as before. Shopping items and notes anyone may rename, recolor or
+  delete. A task or an event takes an adult's PIN, like adding one, and only
+  one that does not repeat; events from other calendars cannot be changed
+  here. Change the rest in the app. A changed event keeps its length. Needs a
+  Hubbub newer than 1.3.
 - Meals from the meal plan show on Today and in the week. A meal with
   ingredients has a cart: tap it, pick the list (with more than one), and the
   green check mark puts the ingredients on it, with their quantities. What is
@@ -153,17 +160,19 @@ The mouse is the finger.
   `member` and `due`, `action: check` with `item`, `action: add_item` with
   `list` and `name`, `action: add_note` with `text` and `color`,
   `action: add_ingredients` with `meal` and `list`, `action: wish` with
-  `reward` and `member`, and for an adult `unlock`, `add_task`, `add_event`,
-  `decide` and `lock`, see below). Home
+  `reward` and `member`, `action: edit_item` with `item` and `name`,
+  `action: edit_note` with `note`, `text` and `color` (no name or text
+  deletes), and for an adult `unlock`, `add_task`, `add_event`, `edit_task`,
+  `edit_event`, `decide` and `lock`, see below). Home
   Assistant forwards these from every ESPHome device and adds the device's ID.
 - Hubbub accepts them only from enabled devices of the ESPHome integration
   (devices an admin added), at most 30 a minute per device, and applies them as
   a display: it may check off a task for a member it is open for, tick off
   shopping items, put new items on a shopping list (a name of up to 60
-  characters) or a meal's ingredients, pin a note, and ask for a reward for a
-  member with enough points, nothing else. It cannot approve, change plans,
-  change or delete anything, and it never counts as a parent; what an adult
-  does at it is signed with their PIN.
+  characters) or a meal's ingredients, rename or delete shopping items, pin,
+  change or delete a note, and ask for a reward for a member with enough
+  points, nothing else. It cannot approve or change plans, and it never counts
+  as a parent; what an adult does at it is signed with their PIN.
 - The PIN never leaves the display. Hubbub stores a PIN as a salted PBKDF2
   hash; the sensor carries the salt and rounds of each adult's hash (not the
   hash) and a random number that changes with every try. The display derives

@@ -31,6 +31,8 @@ struct Event {
   std::string time, title;
   uint32_t color{0};
   bool has_color{false};
+  std::string id, at;    // only for an event this display may change; at: "HH:MM", or "" all day
+  std::vector<int> who;  // member indexes
 };
 
 struct Meal {
@@ -51,6 +53,7 @@ struct Day {
 struct Note {
   std::string text;
   uint32_t color{0};
+  std::string id;
 };
 
 struct Reward {
@@ -75,6 +78,9 @@ struct Task {
   std::vector<int> open_for;
   std::string icon;  // an emoji, if Hubbub has a picture for this chore
   uint32_t icon_color{0};
+  bool editable{false};        // does not repeat: an adult may change it here
+  std::vector<int> assignees;  // member indexes; none: open to everyone
+  std::string due_label;       // the due day in words
 };
 
 struct Item {
@@ -153,6 +159,17 @@ class HubbubDisplay : public Component {
   }
   void add_on_wish(Trigger<std::string, std::string> *trigger) { this->on_wish_.push_back(trigger); }
   void add_on_decide(Trigger<std::string, std::string, std::string> *trigger) { this->on_decide_.push_back(trigger); }
+  void add_on_edit_item(Trigger<std::string, std::string> *trigger) { this->on_edit_item_.push_back(trigger); }
+  void add_on_edit_note(Trigger<std::string, std::string, std::string> *trigger) {
+    this->on_edit_note_.push_back(trigger);
+  }
+  void add_on_edit_task(Trigger<std::string, std::string, std::string, std::string, std::string> *trigger) {
+    this->on_edit_task_.push_back(trigger);
+  }
+  void add_on_edit_event(
+      Trigger<std::string, std::string, std::string, std::string, std::string, std::string> *trigger) {
+    this->on_edit_event_.push_back(trigger);
+  }
 
   void setup() override;
   void loop() override;
@@ -163,6 +180,7 @@ class HubbubDisplay : public Component {
   void select_member(int index);
   /// Called from LVGL when a row is tapped.
   void tapped(Row *row);
+  void held(Row *row);
   /// Called from LVGL when a key of the on-screen keyboard is pressed.
   void key(const char *text);
   /// Called from LVGL when a key of the PIN pad is pressed.
@@ -184,6 +202,10 @@ class HubbubDisplay : public Component {
   void render_rewards_();
   void open_meal_(const Meal &meal);
   void decide_(size_t wish, bool yes);
+  bool can_edit_(const char *what) const;
+  void holdable_(lv_obj_t *obj, int tab, int kind, size_t index);
+  void edit_text_(int form, const std::string &id, const std::string &text);
+  void delete_();
   std::string tab_text_(const char *symbol, const char *key) const;
   void render_tasks_();
   void render_shopping_();
@@ -250,6 +272,11 @@ class HubbubDisplay : public Component {
   std::vector<Trigger<std::string, std::string> *> on_add_ingredients_;
   std::vector<Trigger<std::string, std::string> *> on_wish_;
   std::vector<Trigger<std::string, std::string, std::string> *> on_decide_;
+  std::vector<Trigger<std::string, std::string> *> on_edit_item_;
+  std::vector<Trigger<std::string, std::string, std::string> *> on_edit_note_;
+  std::vector<Trigger<std::string, std::string, std::string, std::string, std::string> *> on_edit_task_;
+  std::vector<Trigger<std::string, std::string, std::string, std::string, std::string, std::string> *>
+      on_edit_event_;
 
   // data
   bool has_data_{false};
@@ -321,6 +348,10 @@ class HubbubDisplay : public Component {
   std::string form_meal_id_;  // the meal whose ingredients go on a list
   int form_count_{0};
   std::set<std::string> decided_;  // wishes decided here, until Hubbub's data drops them
+  std::string edit_id_;              // the item, note, task or event the sheet changes
+  std::string edit_due_, edit_due_label_;  // a task's day that is not in the week
+  bool delete_armed_{false};         // the trash was tapped once: once more deletes
+  bool close_after_toast_{false};    // done: the sheet closes when the toast is gone
   size_t note_color_{0};
   lv_obj_t *details_{nullptr}, *pin_panel_{nullptr}, *pin_head_{nullptr}, *pin_dots_{nullptr}, *pin_keys_{nullptr};
   lv_obj_t *tasks_plus_{nullptr};
@@ -397,6 +428,27 @@ class WishTrigger : public Trigger<std::string, std::string> {
 class DecideTrigger : public Trigger<std::string, std::string, std::string> {
  public:
   explicit DecideTrigger(HubbubDisplay *parent) { parent->add_on_decide(this); }
+};
+
+class EditItemTrigger : public Trigger<std::string, std::string> {
+ public:
+  explicit EditItemTrigger(HubbubDisplay *parent) { parent->add_on_edit_item(this); }
+};
+
+class EditNoteTrigger : public Trigger<std::string, std::string, std::string> {
+ public:
+  explicit EditNoteTrigger(HubbubDisplay *parent) { parent->add_on_edit_note(this); }
+};
+
+class EditTaskTrigger : public Trigger<std::string, std::string, std::string, std::string, std::string> {
+ public:
+  explicit EditTaskTrigger(HubbubDisplay *parent) { parent->add_on_edit_task(this); }
+};
+
+class EditEventTrigger
+    : public Trigger<std::string, std::string, std::string, std::string, std::string, std::string> {
+ public:
+  explicit EditEventTrigger(HubbubDisplay *parent) { parent->add_on_edit_event(this); }
 };
 
 }  // namespace esphome::hubbub_display

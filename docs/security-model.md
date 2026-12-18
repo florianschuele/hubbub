@@ -225,7 +225,9 @@ Assistant, so a bug in it is a bug in Home Assistant.
   rewards. At most 30 taps a minute per device are applied.
 - Pinning a note is open to whoever stands at the display, like adding to a
   shopping list: a text of at most 120 characters in one of the app's colors,
-  without an author. A display cannot change or remove notes.
+  without an author. Changing a note's text or color and deleting a note are
+  open too, as on the paper pinboard in a hallway; the worst is a lost
+  note.
 - Adding a task or an event needs an adult's PIN, typed at the display. The
   PIN must not travel: integrations can listen to the event bus, and the
   recorder writes events to its database. So the sensor carries, per adult
@@ -246,9 +248,12 @@ Assistant, so a bug in it is a bug in Home Assistant.
 - What an adult can add this way is narrow: a title of at most 60
   characters, members of the household, a day from yesterday to 60 days
   ahead, and for an event an hour; no points, approval or repeat. It is
-  applied as that adult. The only other signed request grants or declines a
-  wish that is waiting, again as that adult, with the rules of the app.
-  Changing or deleting stays in the app.
+  applied as that adult. The other signed requests grant or decline a wish
+  that is waiting, and change or delete a task or an event, again as that
+  adult with the rules of the app. Only tasks and events that do not repeat
+  can be changed there, Hubbub's own events only, and only in the fields a
+  display can add (title, members, day, time); deleting a task also deletes
+  its completions, as in the app.
 - The limit, stated plainly: anyone who can read the event bus or the
   recorder's database sees an `unlock` and could try all PINs against it
   offline, as they could against the stored hash in `.storage`. A four-digit
@@ -258,10 +263,12 @@ Assistant, so a bug in it is a bug in Home Assistant.
 - Adding to a shopping list is open to whoever stands at the display, without
   a PIN and without saying who they are: that is the point (a child adds
   bananas). What it can do is narrow: a name of at most 60 characters on an
-  existing list, nothing with that name twice, no quantity, note or category,
-  and no change to or removal of what is there. An item added this way has no
-  author. The worst a display can do is fill a list with up to 30 unwanted
-  items a minute, which anyone can tick off again.
+  existing list, nothing with that name twice, no quantity, note or category.
+  Renaming and deleting an item is open the same way (a child who misspelled
+  "Banane" fixes it). An item added this way has no author. The worst a
+  display can do is fill a list with up to 30 unwanted items a minute, which
+  anyone can tick off again, or delete up to 30 items a minute, which the app
+  cannot bring back.
 - A meal's ingredients go on a list the same way, without a PIN: the
   ingredients of a meal in the plan, on an existing list, nothing that is
   already on it twice. The display names the meal and the list, not the items.

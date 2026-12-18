@@ -4,8 +4,9 @@ The interface is built at runtime from ``sensor.hubbub_today`` (attribute
 ``display``), so it shows as many members, tasks and items as there are.
 Taps are handed to ``on_complete``, ``on_check``, ``on_add_item``,
 ``on_add_note``, ``on_add_task``, ``on_add_event``, ``on_unlock``,
-``on_lock``, ``on_add_ingredients``, ``on_wish`` and ``on_decide``; the
-package turns them into ``esphome.hubbub`` events for Home Assistant.
+``on_lock``, ``on_add_ingredients``, ``on_wish``, ``on_decide``,
+``on_edit_item``, ``on_edit_note``, ``on_edit_task`` and ``on_edit_event``;
+the package turns them into ``esphome.hubbub`` events for Home Assistant.
 """
 
 import esphome.codegen as cg
@@ -43,6 +44,10 @@ CONF_ON_LOCK = "on_lock"
 CONF_ON_ADD_INGREDIENTS = "on_add_ingredients"
 CONF_ON_WISH = "on_wish"
 CONF_ON_DECIDE = "on_decide"
+CONF_ON_EDIT_ITEM = "on_edit_item"
+CONF_ON_EDIT_NOTE = "on_edit_note"
+CONF_ON_EDIT_TASK = "on_edit_task"
+CONF_ON_EDIT_EVENT = "on_edit_event"
 
 hubbub_ns = cg.esphome_ns.namespace("hubbub_display")
 HubbubDisplay = hubbub_ns.class_("HubbubDisplay", cg.Component)
@@ -76,6 +81,18 @@ WishTrigger = hubbub_ns.class_(
 )
 DecideTrigger = hubbub_ns.class_(
     "DecideTrigger", automation.Trigger.template(cg.std_string, cg.std_string, cg.std_string)
+)
+EditItemTrigger = hubbub_ns.class_(
+    "EditItemTrigger", automation.Trigger.template(cg.std_string, cg.std_string)
+)
+EditNoteTrigger = hubbub_ns.class_(
+    "EditNoteTrigger", automation.Trigger.template(cg.std_string, cg.std_string, cg.std_string)
+)
+EditTaskTrigger = hubbub_ns.class_(
+    "EditTaskTrigger", automation.Trigger.template(*[cg.std_string] * 5)
+)
+EditEventTrigger = hubbub_ns.class_(
+    "EditEventTrigger", automation.Trigger.template(*[cg.std_string] * 6)
 )
 AddItemTrigger = hubbub_ns.class_(
     "AddItemTrigger", automation.Trigger.template(cg.std_string, cg.std_string)
@@ -167,6 +184,18 @@ CONFIG_SCHEMA = cv.All(
             cv.Optional(CONF_ON_DECIDE): automation.validate_automation(
                 {cv.GenerateID(CONF_TRIGGER_ID): cv.declare_id(DecideTrigger)}
             ),
+            cv.Optional(CONF_ON_EDIT_ITEM): automation.validate_automation(
+                {cv.GenerateID(CONF_TRIGGER_ID): cv.declare_id(EditItemTrigger)}
+            ),
+            cv.Optional(CONF_ON_EDIT_NOTE): automation.validate_automation(
+                {cv.GenerateID(CONF_TRIGGER_ID): cv.declare_id(EditNoteTrigger)}
+            ),
+            cv.Optional(CONF_ON_EDIT_TASK): automation.validate_automation(
+                {cv.GenerateID(CONF_TRIGGER_ID): cv.declare_id(EditTaskTrigger)}
+            ),
+            cv.Optional(CONF_ON_EDIT_EVENT): automation.validate_automation(
+                {cv.GenerateID(CONF_TRIGGER_ID): cv.declare_id(EditEventTrigger)}
+            ),
         }
     ).extend(cv.COMPONENT_SCHEMA),
     _use_widgets,
@@ -249,6 +278,23 @@ async def to_code(config):
         (CONF_ON_ADD_INGREDIENTS, [(text, "meal"), (text, "list")]),
         (CONF_ON_WISH, [(text, "reward"), (text, "member")]),
         (CONF_ON_DECIDE, [(text, "wish"), (text, "answer"), (text, "auth")]),
+        (CONF_ON_EDIT_ITEM, [(text, "item"), (text, "name")]),
+        (CONF_ON_EDIT_NOTE, [(text, "note"), (text, "text"), (text, "color")]),
+        (
+            CONF_ON_EDIT_TASK,
+            [(text, "task"), (text, "title"), (text, "members"), (text, "due"), (text, "auth")],
+        ),
+        (
+            CONF_ON_EDIT_EVENT,
+            [
+                (text, "event"),
+                (text, "title"),
+                (text, "date"),
+                (text, "at"),
+                (text, "members"),
+                (text, "auth"),
+            ],
+        ),
     ):
         for conf in config.get(key, []):
             trigger = cg.new_Pvariable(conf[CONF_TRIGGER_ID], var)

@@ -360,6 +360,49 @@ class Displays:
                     op = display_format.add_event_op(
                         self._household, title, day, at, members, new_ulid(), new_ulid()
                     )
+                case "edit_item":
+                    # renaming or deleting (no name) is open to all, like adding
+                    op = display_format.edit_item_op(
+                        self._household,
+                        _text(data, "item"),
+                        _long(data, "name", required=False),
+                        new_ulid(),
+                    )
+                    principal = Principal(Role.SCREEN)
+                case "edit_note":
+                    op = display_format.edit_note_op(
+                        self._household,
+                        _text(data, "note"),
+                        _long(data, "text", required=False),
+                        _text(data, "color", required=False),
+                        new_ulid(),
+                    )
+                    principal = Principal(Role.SCREEN)
+                case "edit_task":
+                    fields = [
+                        _text(data, "task"),
+                        _long(data, "title", required=False),
+                        _long(data, "members", required=False),
+                        _text(data, "due", required=False),
+                    ]
+                    principal, session, counter = self._adult(data, action, fields)
+                    task, title, members, due = fields
+                    op = display_format.edit_task_op(
+                        self._household, task, title, members, due, new_ulid()
+                    )
+                case "edit_event":
+                    fields = [
+                        _text(data, "event"),
+                        _long(data, "title", required=False),
+                        _text(data, "date", required=False),
+                        _text(data, "time", required=False),
+                        _long(data, "members", required=False),
+                    ]
+                    principal, session, counter = self._adult(data, action, fields)
+                    event, title, day, at, members = fields
+                    op = display_format.edit_event_op(
+                        self._household, event, title, day, at, members, new_ulid()
+                    )
                 case _:
                     raise RequestError("unknown_action")
             [result] = self._household.apply([op], principal)

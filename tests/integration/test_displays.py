@@ -289,7 +289,7 @@ async def test_display_adds_tasks_and_events_with_an_adults_pin(
     assert stored.split("$")[3] not in state.attributes["display"]
     data = shown(hass)
     assert [data["m"][a["m"]]["id"] for a in data["pin"]["a"]] == [anna]
-    assert data["can"] == ["note", "task", "event"]
+    assert data["can"] == ["note", "task", "event", "edit"]
 
     # without a PIN: no task, no event
     await tap(hass, kitchen, action="add_task", title="Feed the cat", members=mia)
@@ -574,3 +574,168 @@ async def test_display_wishes_for_a_reward_and_an_adult_decides(
     assert (decided["status"], decided["decided_by"]) == ("approved", anna)
     assert household.balance(mia) == 15
     assert shown(hass)["rq"] == []
+
+
+async def test_display_changes_and_deletes(hass: HomeAssistant, setup_hubbub, ws, freezer) -> None:
+    """Items and notes freely; tasks and events with an adult's PIN, if they do not repeat."""
+    household = setup_hubbub.runtime_data.household
+    displays = setup_hubbub.runtime_data.displays
+    anna, mia = adult_id(setup_hubbub), new_ulid()
+    groceries, milk, eggs, note = new_ulid(), new_ulid(), new_ulid(), new_ulid()
+    once, chore, dentist, trip, weekly = new_ulid(), new_ulid(), new_ulid(), new_ulid(), new_ulid()
+    today = household.today()
+    tomorrow = today + timedelta(days=1)
+    await apply(
+        ws,
+        put("members", mia, name="Mia", kind="child"),
+        put("shopping_lists", groceries, name="Groceries"),
+        put("shopping_items", milk, list_id=groceries, name="Milk"),
+        put("shopping_items", eggs, list_id=groceries, name="Eggs"),
+        put("notes", note, text="Hello", color="#fff3b0"),
+        put("tasks", once, title="Feed the cat", assignees=[mia], due=today.isoformat()),
+        put(
+            "tasks",
+            chore,
+            title="Trash",
+            due=today.isoformat(),
+            repeat="FREQ=WEEKLY",
+            assignment="open",
+        ),
+        put(
+            "events",
+            dentist,
+            summary="Dentist",
+            start=f"{today.isoformat()}T15:30:00",
+            end=f"{today.isoformat()}T16:15:00",
+            participants=[mia],
+        ),
+        put(
+            "events",
+            trip,
+            summary="Trip",
+            start=today.isoformat(),
+            end=(today + timedelta(days=3)).isoformat(),
+        ),
+        put(
+            "events",
+            weekly,
+            summary="Swimming",
+            start=f"{today.isoformat()}T17:00:00",
+            end=f"{today.isoformat()}T18:00:00",
+            rrule="FREQ=WEEKLY",
+        ),
+    )
+    await ws.call("hubbub/member/set_pin", member_id=anna, pin="2468")
+    kitchen = make_device(hass, "esphome", "Kitchen display")
+
+    # what the display needs to fill in its forms, for what it may change
+    data = shown(hass)
+    index = next(i for i, m in enumerate(data["m"]) if m["id"] == mia)
+    assert data["n"] == [{"id": note, "t": "Hello", "c": "#fff3b0"}]
+    tasks = {t["s"]: t for t in data["t"]}
+    assert tasks["Feed the cat"]["x"] == [index] and "dl" in tasks["Feed the cat"]
+    assert "x" not in tasks["Trash"]
+    events = {e["s"]: e for e in data["e"]}
+    assert (events["Dentist"]["id"], events["Dentist"]["at"]) == (dentist, "15:30")
+    assert (events["Trip"]["id"], events["Trip"]["at"]) == (trip, "")
+    assert "id" not in events["Swimming"]
+    # in the week only on the day it starts, with whom it is for
+    week = {e["s"]: e for e in data["w"][1]["e"]}
+    assert "id" not in week["Trip"] and "w" not in week["Trip"]
+    assert {e["s"]: e for e in data["w"][0]["e"]}["Dentist"]["w"] == [index]
+
+    # shopping items and notes: no PIN
+    await tap(hass, kitchen, action="edit_item", item=milk, name=" Oat  milk ")
+    assert household.get("shopping_items", milk)["name"] == "Oat milk"
+    await tap(hass, kitchen, action="edit_item", item=milk, name="eggs")
+    assert displays.seen[kitchen].last_error == "already_there"
+    await tap(hass, kitchen, action="edit_item", item=eggs, name="")
+    assert household.get("shopping_items", eggs) is None
+    await tap(hass, kitchen, action="edit_note", note=note, text="Hi there", color="#ffd6e0")
+    assert (household.get("notes", note)["text"], household.get("notes", note)["color"]) == (
+        "Hi there",
+        "#ffd6e0",
+    )
+    await tap(hass, kitchen, action="edit_note", note=note, text="Red", color="#ff0000")
+    assert household.get("notes", note)["text"] == "Hi there"
+    await tap(hass, kitchen, action="edit_note", note=note)
+    assert household.get("notes", note) is None
+
+    # tasks and events: not without a PIN
+    await tap(hass, kitchen, action="edit_task", task=once, title="", members="", due="")
+    await tap(hass, kitchen, action="edit_event", event=dentist, title="")
+    assert household.get("tasks", once) is not None
+    assert household.get("events", dentist) is not None
+
+    session = await open_session(hass, kitchen, anna, "2468", "a1b2c3d4e5f60718")
+
+    async def edit_task(task: str, title: str, members: str = "", due: str = "") -> str | None:
+        auth = session.auth("edit_task", [task, title, members, due])
+        await tap(
+            hass,
+            kitchen,
+            action="edit_task",
+            task=task,
+            title=title,
+            members=members,
+            due=due,
+            auth=auth,
+        )
+        return session.result()
+
+    async def edit_event(
+        event: str, title: str, date: str = "", time: str = "", members: str = ""
+    ) -> str | None:
+        auth = session.auth("edit_event", [event, title, date, time, members])
+        await tap(
+            hass,
+            kitchen,
+            action="edit_event",
+            event=event,
+            title=title,
+            date=date,
+            time=time,
+            members=members,
+            auth=auth,
+        )
+        return session.result()
+
+    assert (
+        await edit_task(once, "Feed the dog", "", tomorrow.isoformat()) == f"{session.counter}:ok"
+    )
+    changed = household.get("tasks", once)
+    assert (changed["title"], changed["assignees"], changed["assignment"], changed["due"]) == (
+        "Feed the dog",
+        [],
+        "open",
+        tomorrow.isoformat(),
+    )
+    # a repeating chore is changed in the app
+    assert await edit_task(chore, "Bins") == f"{session.counter}:error"
+    assert household.get("tasks", chore)["title"] == "Trash"
+
+    # an event keeps its length: 45 minutes, three days
+    assert (
+        await edit_event(dentist, "Dentist", tomorrow.isoformat(), "08:00", mia)
+        == f"{session.counter}:ok"
+    )
+    moved = household.get("events", dentist)
+    assert (moved["start"], moved["end"], moved["participants"]) == (
+        f"{tomorrow.isoformat()}T08:00:00",
+        f"{tomorrow.isoformat()}T08:45:00",
+        [mia],
+    )
+    assert await edit_event(trip, "Holiday", tomorrow.isoformat()) == f"{session.counter}:ok"
+    trip_now = household.get("events", trip)
+    assert (trip_now["summary"], trip_now["start"], trip_now["end"]) == (
+        "Holiday",
+        tomorrow.isoformat(),
+        (tomorrow + timedelta(days=3)).isoformat(),
+    )
+    assert await edit_event(weekly, "Swim") == f"{session.counter}:error"
+
+    # deleting: no title
+    assert await edit_task(once, "") == f"{session.counter}:ok"
+    assert household.get("tasks", once) is None
+    assert await edit_event(dentist, "") == f"{session.counter}:ok"
+    assert household.get("events", dentist) is None

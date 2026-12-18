@@ -184,6 +184,42 @@ hubbub_display:
           wish: !lambda return wish;
           answer: !lambda return answer;
           auth: !lambda return auth;
+  on_edit_item:
+    - homeassistant.event:
+        event: esphome.hubbub
+        data:
+          action: edit_item
+          item: !lambda return item;
+          name: !lambda return name;
+  on_edit_note:
+    - homeassistant.event:
+        event: esphome.hubbub
+        data:
+          action: edit_note
+          note: !lambda return note;
+          text: !lambda return text;
+          color: !lambda return color;
+  on_edit_task:
+    - homeassistant.event:
+        event: esphome.hubbub
+        data:
+          action: edit_task
+          task: !lambda return task;
+          title: !lambda return title;
+          members: !lambda return members;
+          due: !lambda return due;
+          auth: !lambda return auth;
+  on_edit_event:
+    - homeassistant.event:
+        event: esphome.hubbub
+        data:
+          action: edit_event
+          event: !lambda return event;
+          title: !lambda return title;
+          date: !lambda return date;
+          time: !lambda return at;
+          members: !lambda return members;
+          auth: !lambda return auth;
   on_add_task:
     - homeassistant.event:
         event: esphome.hubbub

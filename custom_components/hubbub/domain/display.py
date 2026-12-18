@@ -41,8 +41,9 @@ MAX_NOTE_TEXT = 120  # of a note typed on a display
 # the app's note colors (frontend/src/views/pinboard.ts); the first is the default
 NOTE_COLORS = ("#fff3b0", "#ffd6e0", "#cdeac0", "#c9e4ff", "#e5d4ff")
 # What a display may offer to add besides shopping items. "task" and "event" need an
-# adult's PIN first (see ``pin.display_proof``).
-CAN_ADD = ("note", "task", "event")
+# adult's PIN first (see ``pin.display_proof``). "edit": it may change and delete what
+# it shows an id for (shopping items and notes freely, tasks and events with a PIN).
+CAN_ADD = ("note", "task", "event", "edit")
 MAX_DAYS_AHEAD = 60  # how far ahead a display may put a task or an event
 WEEK_DAYS = 7  # today and the six days after it
 MAX_DAY_EVENTS = 5  # per day of the week (today's own list shows more)
@@ -82,6 +83,12 @@ LABELS: dict[str, dict[str, str]] = {
         "event": "New event",
         "pinned": "Pinned!",
         "added": "Added!",
+        "change": "Change",
+        "save": "Save",
+        "saved": "Saved!",
+        "delete": "Delete",
+        "really_delete": "Really delete?",
+        "deleted": "Deleted",
         "who_for": "Who is it for?",
         "everyone": "Everyone",
         "when": "When?",
@@ -141,6 +148,12 @@ LABELS: dict[str, dict[str, str]] = {
         "event": "Neuer Termin",
         "pinned": "Angepinnt!",
         "added": "Eingetragen!",
+        "change": "Ändern",
+        "save": "Speichern",
+        "saved": "Gespeichert!",
+        "delete": "Löschen",
+        "really_delete": "Wirklich löschen?",
+        "deleted": "Gelöscht",
         "who_for": "Für wen?",
         "everyone": "Alle",
         "when": "Wann?",
@@ -437,7 +450,14 @@ def _events(
             sort = (bool(label), local.isoformat())
         else:
             label, sort = "", (False, "")
-        entries.append((sort, {"t": label, "s": event["summary"], "c": color or "", "w": who}))
+        entry = {"t": label, "s": event["summary"], "c": color or "", "w": who}
+        if editable_event(event) and _starts_on(occurrence.start, day, tz):
+            # a display may change it: what it needs to show the event's form filled in
+            entry["id"] = event["id"]
+            entry["at"] = (
+                starts.astimezone(tz).strftime("%H:%M") if isinstance(starts, datetime) else ""
+            )
+        entries.append((sort, entry))
     for item in external_today(household, start, end):
         if "T" in item["start"]:
             local = datetime.fromisoformat(item["start"]).astimezone(tz)
@@ -512,6 +532,22 @@ def icon(name: str) -> str:
     return _ICONS.get(name.strip().casefold(), "")
 
 
+def editable_event(event: Mapping[str, Any]) -> bool:
+    """Whether a display may change an event: Hubbub's own, one that does not repeat."""
+    return not event.get("rrule") and not event.get("recurrence_of")
+
+
+def editable_task(task: Mapping[str, Any]) -> bool:
+    """Whether a display may change a task: one that does not repeat."""
+    return not task.get("repeat")
+
+
+def _starts_on(start: date | datetime, day: date, tz: Any) -> bool:
+    if isinstance(start, datetime):
+        return start.astimezone(tz).date() == day
+    return start == day
+
+
 def overview(
     household: Household,
     now: datetime,
@@ -556,6 +592,11 @@ def overview(
         }
         if picture := task_picture(task["title"], task.get("icon")):
             entry["e"], entry["k"] = picture
+        if editable_task(task):
+            # for whom it is (open_for is everyone when it is for nobody in particular)
+            entry["x"] = [index[m] for m in task["assignees"] or [] if m in index]
+            if task["due"]:
+                entry["dl"] = short_day_label(date.fromisoformat(task["due"]), day, language)
         tasks.append(entry)
     tasks.sort(key=lambda t: (t["d"] == "", t["d"], t["s"].casefold()))
 
@@ -597,7 +638,10 @@ def overview(
             {
                 "l": short_day_label(that, day, language),
                 "d": that.isoformat(),
-                "e": [{"t": e["t"], "s": e["s"], "c": e["c"]} for e in on_day[:MAX_DAY_EVENTS]],
+                "e": [
+                    {k: v for k, v in e.items() if k != "w" or "id" in e}
+                    for e in on_day[:MAX_DAY_EVENTS]
+                ],
                 "more": max(0, len(on_day) - MAX_DAY_EVENTS),
                 "ml": [_meal(m, index) for m in meals.on_day(household, that)[:MAX_DAY_MEALS]],
                 "b": [
@@ -632,7 +676,7 @@ def overview(
         "b": birthdays,
         "ml": [_meal(m, index) for m in meals.on_day(household, day)],
         "n": [
-            {"t": n["text"][:200], "c": n["color"] or ""}
+            {"id": n["id"], "t": n["text"][:200], "c": n["color"] or ""}
             for n in meals.notes_on(household, day)[:MAX_NOTES]
         ],
         "t": tasks[:MAX_TASKS],
@@ -789,6 +833,134 @@ def decide_op(household: Household, redemption_id: str, answer: str, op_id: str)
         "collection": "redemptions",
         "record_id": redemption_id,
         "fields": {"status": answer},
+    }
+
+
+def edit_item_op(household: Household, item_id: str, name: str, op_id: str) -> dict[str, Any]:
+    """A display renaming a shopping item, or deleting it (no name)."""
+    item = household.get("shopping_items", item_id)
+    if item is None:
+        raise RequestError("invalid:item")
+    if not name.strip():
+        return {"id": op_id, "type": "delete", "collection": "shopping_items", "record_id": item_id}
+    name = " ".join(name.split())
+    if len(name) > MAX_ITEM_NAME:
+        raise RequestError("invalid:name")
+    for other in household.records("shopping_items"):
+        if (
+            other["id"] != item_id
+            and other["list_id"] == item["list_id"]
+            and not other["checked"]
+            and " ".join(other["name"].split()).casefold() == name.casefold()
+        ):
+            raise RequestError("already_there")
+    return {
+        "id": op_id,
+        "type": "put",
+        "collection": "shopping_items",
+        "record_id": item_id,
+        "fields": {"name": name},
+    }
+
+
+def edit_note_op(
+    household: Household, note_id: str, text: str, color: str, op_id: str
+) -> dict[str, Any]:
+    """A display changing a note's text and color, or deleting it (no text)."""
+    if household.get("notes", note_id) is None:
+        raise RequestError("invalid:note")
+    if not text.strip():
+        return {"id": op_id, "type": "delete", "collection": "notes", "record_id": note_id}
+    fields: dict[str, Any] = {"text": _title(text, MAX_NOTE_TEXT, "text")}
+    if color:
+        if color not in NOTE_COLORS:
+            raise RequestError("invalid:color")
+        fields["color"] = color
+    return {
+        "id": op_id,
+        "type": "put",
+        "collection": "notes",
+        "record_id": note_id,
+        "fields": fields,
+    }
+
+
+def edit_task_op(
+    household: Household, task_id: str, title: str, members: str, due: str, op_id: str
+) -> dict[str, Any]:
+    """An adult at a display changing a task that does not repeat, or deleting it.
+
+    As when adding: the title, for whom and the day; points, approval and the
+    rest stay as they are.
+    """
+    task = household.get("tasks", task_id)
+    if task is None or not editable_task(task):
+        raise RequestError("invalid:task")
+    if not title.strip():
+        return {"id": op_id, "type": "delete", "collection": "tasks", "record_id": task_id}
+    assignees = _members(household, members)
+    fields: dict[str, Any] = {
+        "title": _title(title, MAX_TITLE, "title"),
+        "assignees": assignees,
+        "assignment": "fixed" if assignees else "open",
+        # a day it already had stays possible, even long past
+        "due": (due if due == task["due"] else _day(household, due, "due").isoformat())
+        if due
+        else None,
+    }
+    return {
+        "id": op_id,
+        "type": "put",
+        "collection": "tasks",
+        "record_id": task_id,
+        "fields": fields,
+    }
+
+
+def edit_event_op(
+    household: Household,
+    event_id: str,
+    title: str,
+    day: str,
+    at: str,
+    members: str,
+    op_id: str,
+) -> dict[str, Any]:
+    """An adult at a display changing one of Hubbub's own events, or deleting it.
+
+    It keeps its length: a timed event its hours and minutes, an all-day one
+    its days. Changed from one kind to the other it lasts an hour or a day.
+    """
+    event = household.get("events", event_id)
+    if event is None or not editable_event(event):
+        raise RequestError("invalid:event")
+    if not title.strip():
+        return {"id": op_id, "type": "delete", "collection": "events", "record_id": event_id}
+    on = _day(household, day, "date")
+    start, end = agenda.parse_when(event["start"]), agenda.parse_when(event["end"])
+    timed = isinstance(start, datetime) and isinstance(end, datetime)
+    fields: dict[str, Any] = {
+        "summary": _title(title, MAX_TITLE, "title"),
+        "participants": _members(household, members),
+    }
+    if at:
+        if not _CLOCK.fullmatch(at):
+            raise RequestError("invalid:time")
+        length = end - start if timed and end > start else timedelta(hours=1)
+        begins = datetime.combine(on, time.fromisoformat(at))
+        fields["start"] = begins.isoformat(timespec="seconds")
+        fields["end"] = (begins + length).isoformat(timespec="seconds")
+        fields["tz"] = None  # the times are the household's, as the display shows them
+    else:
+        days = (end - start).days if not timed and end > start else 1
+        fields["start"] = on.isoformat()
+        fields["end"] = (on + timedelta(days=max(1, days))).isoformat()
+    return {
+        "id": op_id,
+        "type": "put",
+        "collection": "events",
+        "record_id": event_id,
+        "fields": fields,
     }
 
 

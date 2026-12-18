@@ -34,12 +34,16 @@ static const int KIND_SEND = 11;      // the big check mark under the choices
 static const int KIND_MEAL = 12;      // a meal with ingredients (index: day * MEAL_STRIDE + n)
 static const int KIND_REWARD = 13;    // a reward on the tasks tab (index into rewards_)
 static const int KIND_WISHES = 14;    // "Wishes" for an adult on the tasks tab
+static const int KIND_NOTE = 15;      // a note on the today tab (held to change it)
+static const int KIND_EVENT = 16;     // an event (index: day * EVENT_STRIDE + n), held to change it
+static const int KIND_DELETE = 17;    // the trash on a sheet that changes something
 static const int FORM_SHOP = 0;
 static const int FORM_NOTE = 1;
 static const int FORM_TASK = 2;
 static const int FORM_EVENT = 3;
 static const int FORM_MEAL = 4;    // a meal's ingredients to a shopping list
 static const int FORM_DECIDE = 5;  // an adult grants or declines wishes
+static const int FORM_ITEM = 6;    // a shopping item renamed or deleted
 static const int STEP_PIN = 0;
 static const int STEP_TEXT = 1;
 static const int STEP_DETAILS = 2;
@@ -56,6 +60,11 @@ static const size_t CHOICE_YES = 8;       // grant wish n
 static const size_t CHOICE_NO = 9;        // decline wish n
 static const size_t MEAL_STRIDE = 16;     // meal rows: day * stride + meal
 static const size_t TODAY_MEALS = 15;     // the "day" of the today tab's meals
+static const size_t EVENT_STRIDE = 16;    // event rows: day * stride + event
+static const size_t TODAY_EVENTS = 15;    // the "day" of the today tab's events
+static const size_t KEEP_DAY_CHOICE = CHOICE_STRIDE - 1;  // a task's day outside the week, kept
+static const int KEEP_DAY = -2;                           // form_day_ for it
+static const uint32_t HOLD_MS = 700;  // a finger this long on a row changes it instead of a tap
 static const int FIRST_HOUR = 6, LAST_HOUR = 22;
 static const size_t MAX_NOTE_TEXT = 120;
 static const size_t MAX_TITLE = 60;
@@ -167,6 +176,11 @@ static void on_click(lv_event_t *e) {
   row->parent->tapped(row);
 }
 
+static void on_hold(lv_event_t *e) {
+  auto *row = static_cast<Row *>(lv_event_get_user_data(e));
+  row->parent->held(row);
+}
+
 static void on_pin_key(lv_event_t *e) {
   auto *display = static_cast<HubbubDisplay *>(lv_event_get_user_data(e));
   auto *keys = static_cast<lv_obj_t *>(lv_event_get_target(e));
@@ -228,8 +242,8 @@ void HubbubDisplay::loop() {
   if (this->toast_shown_ && millis() - this->toast_at_ >= FEEDBACK_MS) {
     this->toast_shown_ = false;
     lv_obj_set_hidden(this->add_toast_, true);
-    // the ingredients are on their way: back to the meal plan
-    if (this->add_open_ && this->form_ == FORM_MEAL && this->form_meal_id_.empty())
+    // sent (ingredients, a change): back to where it was opened
+    if (this->add_open_ && this->close_after_toast_)
       this->close_sheet_();
   }
   // No week from an older Hubbub: its button is hidden, but a swipe still gets to its
@@ -343,6 +357,10 @@ void HubbubDisplay::parse_(const std::string &text) {
     const char *color = e["c"] | "";
     event.has_color = color[0] != '\0';
     event.color = parse_color(color, this->accent_);
+    event.id = e["id"] | "";
+    event.at = e["at"] | "";
+    for (JsonVariant w : e["w"].as<JsonArray>())
+      event.who.push_back(w.as<int>());
     this->events_.push_back(std::move(event));
   }
   this->more_events_ = doc["more"] | 0;
@@ -354,7 +372,7 @@ void HubbubDisplay::parse_(const std::string &text) {
     this->meals_.push_back(Meal{m["id"] | "", m["s"] | "", m["t"] | "", m["c"] | -1, m["z"] | 0});
   this->notes_.clear();
   for (JsonObject n : doc["n"].as<JsonArray>())
-    this->notes_.push_back(Note{n["t"] | "", parse_color(n["c"] | "", NOTE_YELLOW)});
+    this->notes_.push_back(Note{n["t"] | "", parse_color(n["c"] | "", NOTE_YELLOW), n["id"] | ""});
   this->week_.clear();
   JsonArray week = doc["w"];
   this->has_week_ = !week.isNull();
@@ -370,6 +388,10 @@ void HubbubDisplay::parse_(const std::string &text) {
       const char *color = e["c"] | "";
       event.has_color = color[0] != '\0';
       event.color = parse_color(color, this->accent_);
+      event.id = e["id"] | "";
+      event.at = e["at"] | "";
+      for (JsonVariant w : e["w"].as<JsonArray>())
+        event.who.push_back(w.as<int>());
       day.events.push_back(std::move(event));
     }
     for (JsonVariant b : d["b"].as<JsonArray>())
@@ -432,6 +454,11 @@ void HubbubDisplay::parse_(const std::string &text) {
     JsonArray open_for = t["f"];
     for (JsonVariant f : open_for)
       task.open_for.push_back(f.as<int>());
+    JsonArray assignees = t["x"];
+    task.editable = !assignees.isNull();
+    for (JsonVariant a : assignees)
+      task.assignees.push_back(a.as<int>());
+    task.due_label = t["dl"] | "";
     this->tasks_.push_back(std::move(task));
   }
   auto has_task = [this](const std::string &id) {
@@ -608,6 +635,9 @@ void HubbubDisplay::tapped(Row *row) {
     case KIND_WISHES:
       this->open_form_(FORM_DECIDE);
       return;
+    case KIND_DELETE:
+      this->delete_();
+      return;
     case KIND_MEAL: {
       size_t day = row->index / MEAL_STRIDE, n = row->index % MEAL_STRIDE;
       const std::vector<Meal> *meals = day == TODAY_MEALS          ? &this->meals_
@@ -643,7 +673,7 @@ void HubbubDisplay::tapped(Row *row) {
       if (group == CHOICE_MEMBER && n < this->form_members_.size()) {
         this->form_members_[n] = !this->form_members_[n];
       } else if (group == CHOICE_DAY) {
-        this->form_day_ = static_cast<int>(n) - 1;
+        this->form_day_ = n == KEEP_DAY_CHOICE ? KEEP_DAY : static_cast<int>(n) - 1;
       } else if (group == CHOICE_HOUR) {
         this->form_hour_ = n == 0 ? -1 : FIRST_HOUR + static_cast<int>(n) - 1;
       } else if (group == CHOICE_MINUTE) {
@@ -869,12 +899,21 @@ lv_obj_t *HubbubDisplay::check_row_(lv_obj_t *parent, int kind, size_t index, bo
   } else {
     auto &rows = this->rows_[tab_of(kind)];
     rows.push_back(std::unique_ptr<Row>(new Row{this, kind, index, row}));
-    lv_obj_add_event_cb(row, on_click, LV_EVENT_CLICKED, rows.back().get());
+    bool hold = kind == KIND_ITEM ? this->can_edit_("item")
+                                  : kind == KIND_TASK && this->tasks_[index].editable && this->can_edit_("task");
+    // held: changed; then the release must not also tick it off (only a short click does)
+    lv_obj_add_event_cb(row, on_click, hold ? LV_EVENT_SHORT_CLICKED : LV_EVENT_CLICKED, rows.back().get());
+    if (hold)
+      lv_obj_add_event_cb(row, on_hold, LV_EVENT_LONG_PRESSED, rows.back().get());
   }
   return row;
 }
 
 void HubbubDisplay::build_() {
+  // Holding a row changes it. LVGL counts 400 ms as holding; a child pressing a
+  // little long would open the sheet instead of ticking it off.
+  for (lv_indev_t *indev = lv_indev_get_next(nullptr); indev != nullptr; indev = lv_indev_get_next(indev))
+    lv_indev_set_long_press_time(indev, HOLD_MS);
   uint32_t background = this->color_(0xf4f5f7, 0x111315);
   uint32_t text = this->color_(0x1b1f23, 0xe8eaed);
   const lv_font_t *body = this->font_body_->get_lv_font();
@@ -1098,14 +1137,19 @@ void HubbubDisplay::render_today_() {
     this->label_(events, birthday, body, this->accent_);
   if (this->events_.empty() && this->birthdays_.empty() && this->meals_.empty() && this->notes_.empty())
     this->label_(events, this->label_text_("no_events"), body, muted);
-  for (const auto &event : this->events_)
-    this->event_row_(events, event.has_color ? event.color : muted,
-                     event.time.empty() ? this->label_text_("all_day") : event.time, event.title);
+  for (size_t i = 0; i < this->events_.size() && i < EVENT_STRIDE; i++) {
+    const Event &event = this->events_[i];
+    lv_obj_t *row = this->event_row_(events, event.has_color ? event.color : muted,
+                                     event.time.empty() ? this->label_text_("all_day") : event.time, event.title);
+    if (!event.id.empty() && this->can_edit_("event"))
+      this->holdable_(row, TAB_TODAY, KIND_EVENT, TODAY_EVENTS * EVENT_STRIDE + i);
+  }
   if (this->more_events_ > 0)
     this->label_(events, this->label_text_("more", this->more_events_), small, muted);
   for (size_t i = 0; i < this->meals_.size() && i < MEAL_STRIDE; i++)
     this->meal_row_(events, this->meals_[i], TAB_TODAY, TODAY_MEALS * MEAL_STRIDE + i);
-  for (const auto &note : this->notes_) {
+  for (size_t i = 0; i < this->notes_.size(); i++) {
+    const Note &note = this->notes_[i];
     // paper colors are light in both themes, so the text stays dark
     lv_obj_t *paper = lv_obj_create(events);
     plain(paper);
@@ -1118,6 +1162,8 @@ void HubbubDisplay::render_today_() {
     lv_obj_t *label = this->label_(paper, note.text, body, 0x2b2b2b);
     lv_obj_set_width(label, LV_PCT(100));
     lv_label_set_long_mode(label, LV_LABEL_LONG_WRAP);
+    if (!note.id.empty() && this->can_edit_("note"))
+      this->holdable_(paper, TAB_TODAY, KIND_NOTE, i);
   }
 
   lv_obj_t *members = this->card_(this->today_tab_);
@@ -1329,6 +1375,158 @@ void HubbubDisplay::decide_(size_t index, bool yes) {
   this->dirty_ |= DIRTY_ADD | DIRTY_TASKS;
 }
 
+// ------------------------------------------------------------------ changing what is there
+
+bool HubbubDisplay::can_edit_(const char *what) const {
+  if (std::find(this->can_add_what_.begin(), this->can_add_what_.end(), "edit") == this->can_add_what_.end())
+    return false;
+  if (strcmp(what, "item") == 0)
+    return !this->on_edit_item_.empty();
+  if (strcmp(what, "note") == 0)
+    return !this->on_edit_note_.empty() && !this->note_colors_.empty();
+  if (this->on_unlock_.empty())
+    return false;
+  if (strcmp(what, "task") == 0)
+    return !this->on_edit_task_.empty();
+  return !this->on_edit_event_.empty();
+}
+
+void HubbubDisplay::holdable_(lv_obj_t *obj, int tab, int kind, size_t index) {
+  lv_obj_set_clickable(obj, true);
+  // a frame while the finger is on it
+  lv_obj_set_style_border_width(obj, 2, LV_STATE_PRESSED);
+  lv_obj_set_style_border_color(obj, lv_color_hex(this->accent_), LV_STATE_PRESSED);
+  auto &rows = this->rows_[tab];
+  rows.push_back(std::unique_ptr<Row>(new Row{this, kind, index, obj}));
+  lv_obj_add_event_cb(obj, on_hold, LV_EVENT_LONG_PRESSED, rows.back().get());
+}
+
+void HubbubDisplay::edit_text_(int form, const std::string &id, const std::string &text) {
+  this->open_form_(form);
+  this->edit_id_ = id;
+  // the text to change; the keyboard goes on in small letters
+  lv_textarea_set_text(this->input_, text.c_str());
+  this->set_keyboard_(KB_LOWER);
+}
+
+void HubbubDisplay::held(Row *row) {
+  if (this->add_open_)
+    return;
+  ESP_LOGD(TAG, "Held: kind %d, %u", row->kind, static_cast<unsigned>(row->index));
+  switch (row->kind) {
+    case KIND_ITEM: {
+      size_t list = row->index / ITEM_STRIDE, index = row->index % ITEM_STRIDE;
+      if (list >= this->lists_.size() || index >= this->lists_[list].items.size())
+        return;
+      const Item &item = this->lists_[list].items[index];
+      if (item.ghost || this->done_.count(item.id))
+        return;
+      this->edit_text_(FORM_ITEM, item.id, item.name);
+      return;
+    }
+    case KIND_NOTE: {
+      if (row->index >= this->notes_.size())
+        return;
+      const Note &note = this->notes_[row->index];
+      this->edit_text_(FORM_NOTE, note.id, note.text);
+      this->note_color_ = 0;
+      for (size_t i = 0; i < this->note_colors_.size(); i++) {
+        if (parse_color(this->note_colors_[i].c_str(), NOTE_YELLOW) == note.color)
+          this->note_color_ = i;
+      }
+      return;
+    }
+    case KIND_TASK: {
+      if (row->index >= this->tasks_.size())
+        return;
+      const Task &task = this->tasks_[row->index];
+      if (!task.editable || task.ghost || this->done_.count(task.id))
+        return;
+      this->edit_text_(FORM_TASK, task.id, task.title);
+      for (int a : task.assignees) {
+        if (a >= 0 && static_cast<size_t>(a) < this->form_members_.size())
+          this->form_members_[a] = true;
+      }
+      this->form_day_ = -1;
+      if (!task.due.empty()) {
+        this->form_day_ = KEEP_DAY;
+        for (size_t i = 0; i < this->week_.size(); i++) {
+          if (this->week_[i].date == task.due)
+            this->form_day_ = static_cast<int>(i);
+        }
+        if (this->form_day_ == KEEP_DAY) {
+          // overdue, or later than the week: offered as it is
+          this->edit_due_ = task.due;
+          this->edit_due_label_ = task.due_label.empty() ? task.due : task.due_label;
+        }
+      }
+      return;
+    }
+    case KIND_EVENT: {
+      size_t day = row->index / EVENT_STRIDE, n = row->index % EVENT_STRIDE;
+      const std::vector<Event> *events = day == TODAY_EVENTS          ? &this->events_
+                                         : day < this->week_.size() ? &this->week_[day].events
+                                                                     : nullptr;
+      if (events == nullptr || n >= events->size() || this->week_.empty())
+        return;
+      const Event &event = (*events)[n];
+      this->edit_text_(FORM_EVENT, event.id, event.title);
+      this->form_day_ = day == TODAY_EVENTS ? 0 : static_cast<int>(day);
+      for (int w : event.who) {
+        if (w >= 0 && static_cast<size_t>(w) < this->form_members_.size())
+          this->form_members_[w] = true;
+      }
+      this->form_hour_ = -1;
+      if (event.at.size() == 5) {
+        this->form_hour_ = atoi(event.at.substr(0, 2).c_str());
+        this->form_minute_ = atoi(event.at.substr(3, 2).c_str());
+      }
+      return;
+    }
+    default:
+      return;
+  }
+}
+
+void HubbubDisplay::delete_() {
+  if (this->edit_id_.empty() || this->close_after_toast_)
+    return;
+  if (!this->delete_armed_) {
+    this->delete_armed_ = true;
+    this->dirty_ |= DIRTY_ADD;
+    return;
+  }
+  bool signed_ = this->form_ == FORM_TASK || this->form_ == FORM_EVENT;
+  if (signed_ && !this->unlocked_()) {
+    this->step_ = STEP_PIN;
+    this->pin_status_.clear();
+    this->dirty_ |= DIRTY_ADD;
+    return;
+  }
+  ESP_LOGI(TAG, "Deleted: %s", this->edit_id_.c_str());
+  const std::string none;
+  if (this->form_ == FORM_ITEM) {
+    for (auto *trigger : this->on_edit_item_)
+      trigger->trigger(this->edit_id_, none);
+  } else if (this->form_ == FORM_NOTE) {
+    for (auto *trigger : this->on_edit_note_)
+      trigger->trigger(this->edit_id_, none, none);
+  } else if (this->form_ == FORM_TASK) {
+    std::string auth = this->sign_("edit_task", {&this->edit_id_, &none, &none, &none});
+    for (auto *trigger : this->on_edit_task_)
+      trigger->trigger(this->edit_id_, none, none, none, auth);
+  } else if (this->form_ == FORM_EVENT) {
+    std::string auth = this->sign_("edit_event", {&this->edit_id_, &none, &none, &none, &none});
+    for (auto *trigger : this->on_edit_event_)
+      trigger->trigger(this->edit_id_, none, none, none, none, auth);
+  }
+  if (signed_)
+    this->unlocked_at_ = millis();
+  this->toast_(this->label_text_("deleted"), RED);
+  this->close_after_toast_ = true;
+  this->dirty_ |= DIRTY_ADD;
+}
+
 std::string HubbubDisplay::tab_text_(const char *symbol, const char *key) const {
   if (!this->tab_symbols_)
     return this->label_text_(key);
@@ -1360,9 +1558,13 @@ void HubbubDisplay::render_week_() {
     lv_obj_set_style_pad_row(column, 8, 0);
     for (const auto &birthday : day.birthdays)
       this->label_(column, birthday, body, this->accent_);
-    for (const auto &event : day.events)
-      this->event_row_(column, event.has_color ? event.color : muted,
-                       event.time.empty() ? this->label_text_("all_day") : event.time, event.title);
+    for (size_t j = 0; j < day.events.size() && j < EVENT_STRIDE; j++) {
+      const Event &event = day.events[j];
+      lv_obj_t *row = this->event_row_(column, event.has_color ? event.color : muted,
+                                       event.time.empty() ? this->label_text_("all_day") : event.time, event.title);
+      if (!event.id.empty() && this->can_edit_("event") && !day.date.empty())
+        this->holdable_(row, TAB_WEEK, KIND_EVENT, i * EVENT_STRIDE + j);
+    }
     if (day.more > 0)
       this->label_(column, this->label_text_("more", day.more), small, muted);
     for (size_t j = 0; j < day.meals.size() && j < MEAL_STRIDE; j++)
@@ -1828,6 +2030,8 @@ void HubbubDisplay::key(const char *text) {
 }
 
 void HubbubDisplay::submit_() {
+  if (this->close_after_toast_)
+    return;  // sent already
   std::string name = lv_textarea_get_text(this->input_);
   size_t first = name.find_first_not_of(' '), last = name.find_last_not_of(' ');
   if (first == std::string::npos)
@@ -1838,6 +2042,20 @@ void HubbubDisplay::submit_() {
     this->form_title_ = name;
     this->step_ = STEP_DETAILS;
     this->dirty_ |= DIRTY_ADD;
+    return;
+  }
+  if (this->form_ == FORM_ITEM || (this->form_ == FORM_NOTE && !this->edit_id_.empty())) {
+    ESP_LOGI(TAG, "Changed: %s", name.c_str());
+    if (this->form_ == FORM_ITEM) {
+      for (auto *trigger : this->on_edit_item_)
+        trigger->trigger(this->edit_id_, name);
+    } else {
+      std::string color = this->note_color_ < this->note_colors_.size() ? this->note_colors_[this->note_color_] : "";
+      for (auto *trigger : this->on_edit_note_)
+        trigger->trigger(this->edit_id_, name, color);
+    }
+    this->toast_(this->label_text_("saved"));
+    this->close_after_toast_ = true;
     return;
   }
   if (this->form_ == FORM_NOTE) {
@@ -1870,9 +2088,9 @@ void HubbubDisplay::open_add_(bool open) {
   this->toast_shown_ = false;
   lv_obj_set_hidden(this->add_toast_, true);
   lv_textarea_set_text(this->input_, "");
-  lv_textarea_set_max_length(this->input_, this->form_ == FORM_NOTE   ? MAX_NOTE_TEXT
-                                           : this->form_ == FORM_SHOP ? MAX_ITEM_NAME
-                                                                      : MAX_TITLE);
+  lv_textarea_set_max_length(this->input_, this->form_ == FORM_NOTE                               ? MAX_NOTE_TEXT
+                                           : this->form_ == FORM_SHOP || this->form_ == FORM_ITEM ? MAX_ITEM_NAME
+                                                                                                  : MAX_TITLE);
   if (open) {
     this->typing_ = this->quick_.empty();
     this->set_keyboard_(KB_UPPER);
@@ -2016,6 +2234,11 @@ bool HubbubDisplay::unlocked_() const {
 void HubbubDisplay::open_form_(int form) {
   this->form_ = form;
   this->form_title_.clear();
+  this->edit_id_.clear();
+  this->edit_due_.clear();
+  this->edit_due_label_.clear();
+  this->delete_armed_ = false;
+  this->close_after_toast_ = false;
   this->form_members_.assign(this->members_.size(), false);
   this->form_day_ = form == FORM_EVENT ? 0 : -1;
   this->form_hour_ = -1;
@@ -2068,6 +2291,9 @@ void HubbubDisplay::close_sheet_() {
   this->pin_tag_.clear();
   this->pin_digits_.clear();
   this->form_title_.clear();
+  this->edit_id_.clear();
+  this->delete_armed_ = false;
+  this->close_after_toast_ = false;
   this->open_add_(false);
 }
 
@@ -2112,7 +2338,31 @@ void HubbubDisplay::render_form_() {
   lv_obj_set_hidden(this->add_typing_, this->step_ != STEP_TEXT);
   lv_obj_set_hidden(this->details_, this->step_ != STEP_DETAILS);
   lv_obj_set_hidden(this->pin_panel_, this->step_ != STEP_PIN);
-  const char *heading = this->form_ == FORM_NOTE ? "note" : this->form_ == FORM_TASK ? "task" : "event";
+  const char *heading = !this->edit_id_.empty()   ? "change"
+                        : this->form_ == FORM_NOTE ? "note"
+                        : this->form_ == FORM_TASK ? "task"
+                                                   : "event";
+  // the trash, when changing something: red once tapped, and a second tap deletes
+  auto trash = [&]() {
+    if (this->edit_id_.empty())
+      return;
+    lv_obj_t *button = lv_obj_create(this->add_chips_);
+    plain(button);
+    lv_obj_set_clickable(button, true);
+    lv_obj_set_scrollable(button, false);
+    lv_obj_set_size(button, LV_SIZE_CONTENT, 56);
+    lv_obj_set_style_pad_hor(button, 18, 0);
+    lv_obj_set_style_radius(button, 28, 0);
+    lv_obj_set_style_border_width(button, 2, 0);
+    lv_obj_set_style_border_color(button, lv_color_hex(RED), 0);
+    lv_obj_set_style_bg_opa(button, LV_OPA_COVER, 0);
+    lv_obj_set_style_bg_color(button, lv_color_hex(this->delete_armed_ ? RED : this->color_(0xffffff, 0x1c1f23)), 0);
+    lv_obj_set_style_opa(button, LV_OPA_70, LV_STATE_PRESSED);
+    lv_obj_center(this->label_(button, this->label_text_(this->delete_armed_ ? "really_delete" : "delete"),
+                               this->font_body_->get_lv_font(), this->delete_armed_ ? 0xffffff : RED));
+    this->add_rows_.push_back(std::unique_ptr<Row>(new Row{this, KIND_DELETE, 0, button}));
+    lv_obj_add_event_cb(button, on_click, LV_EVENT_CLICKED, this->add_rows_.back().get());
+  };
 
   if (this->step_ == STEP_PIN) {
     this->render_pin_();
@@ -2126,6 +2376,7 @@ void HubbubDisplay::render_form_() {
       this->render_details_();
       return;
     }
+    trash();
     // the green check mark that puts it in, where it stays in sight
     lv_obj_t *send = lv_obj_create(this->add_chips_);
     plain(send);
@@ -2137,7 +2388,10 @@ void HubbubDisplay::render_form_() {
     lv_obj_set_style_bg_opa(send, LV_OPA_COVER, 0);
     lv_obj_set_style_bg_color(send, lv_color_hex(GREEN), 0);
     lv_obj_set_style_opa(send, LV_OPA_70, LV_STATE_PRESSED);
-    lv_obj_center(this->label_(send, std::string(this->kb_ok_) + " " + this->label_text_("add"), large, 0xffffff));
+    lv_obj_center(this->label_(send,
+                               std::string(this->kb_ok_) + " " +
+                                   this->label_text_(this->edit_id_.empty() ? "add" : "save"),
+                               large, 0xffffff));
     this->add_rows_.push_back(std::unique_ptr<Row>(new Row{this, KIND_SEND, 0, send}));
     lv_obj_add_event_cb(send, on_click, LV_EVENT_CLICKED, this->add_rows_.back().get());
     this->render_details_();
@@ -2166,6 +2420,7 @@ void HubbubDisplay::render_form_() {
     lv_obj_set_style_bg_color(this->input_, lv_color_hex(this->color_(0xffffff, 0x1c1f23)), 0);
     lv_obj_set_style_text_color(this->input_, lv_color_hex(text), 0);
   }
+  trash();
 }
 
 void HubbubDisplay::render_details_() {
@@ -2230,7 +2485,10 @@ void HubbubDisplay::render_details_() {
   }
   lv_obj_t *days = section("when");
   if (this->form_ == FORM_TASK)
-    this->choice_chip_(days, this->label_text_("no_date"), this->form_day_ < 0, 0, CHOICE_DAY * CHOICE_STRIDE);
+    this->choice_chip_(days, this->label_text_("no_date"), this->form_day_ == -1, 0, CHOICE_DAY * CHOICE_STRIDE);
+  if (this->form_ == FORM_TASK && !this->edit_due_label_.empty())
+    this->choice_chip_(days, this->edit_due_label_, this->form_day_ == KEEP_DAY, 0,
+                       CHOICE_DAY * CHOICE_STRIDE + KEEP_DAY_CHOICE);
   for (size_t i = 0; i < this->week_.size(); i++) {
     if (!this->week_[i].date.empty())
       this->choice_chip_(days, this->week_[i].label, this->form_day_ == static_cast<int>(i), 0,
@@ -2415,14 +2673,16 @@ void HubbubDisplay::pin_result_(const std::string &result) {
 }
 
 void HubbubDisplay::send_form_() {
+  if (this->close_after_toast_)
+    return;  // sent already
   if (this->form_ == FORM_MEAL) {
     if (this->form_meal_id_.empty() || this->add_list_id_.empty())
       return;
     ESP_LOGI(TAG, "Ingredients: %s", this->form_title_.c_str());
     for (auto *trigger : this->on_add_ingredients_)
       trigger->trigger(this->form_meal_id_, this->add_list_id_);
-    this->form_meal_id_.clear();  // once; the sheet closes when the toast is gone
     this->toast_(this->label_text_("listed"));
+    this->close_after_toast_ = true;
     return;
   }
   if (this->form_ == FORM_DECIDE)
@@ -2444,6 +2704,30 @@ void HubbubDisplay::send_form_() {
   }
   bool has_day = this->form_day_ >= 0 && static_cast<size_t>(this->form_day_) < this->week_.size();
   std::string day = has_day ? this->week_[this->form_day_].date : "";
+  char clock[6] = "";
+  if (this->form_hour_ >= 0)
+    snprintf(clock, sizeof(clock), "%02d:%02d", this->form_hour_, this->form_minute_);
+  std::string at = clock;
+  if (!this->edit_id_.empty()) {
+    if (this->form_ == FORM_TASK) {
+      std::string due = this->form_day_ == KEEP_DAY ? this->edit_due_ : day;
+      ESP_LOGI(TAG, "Task changed: %s", this->form_title_.c_str());
+      std::string auth = this->sign_("edit_task", {&this->edit_id_, &this->form_title_, &members, &due});
+      for (auto *trigger : this->on_edit_task_)
+        trigger->trigger(this->edit_id_, this->form_title_, members, due, auth);
+    } else {
+      if (day.empty())
+        return;
+      ESP_LOGI(TAG, "Event changed: %s on %s %s", this->form_title_.c_str(), day.c_str(), at.c_str());
+      std::string auth = this->sign_("edit_event", {&this->edit_id_, &this->form_title_, &day, &at, &members});
+      for (auto *trigger : this->on_edit_event_)
+        trigger->trigger(this->edit_id_, this->form_title_, day, at, members, auth);
+    }
+    this->unlocked_at_ = millis();
+    this->toast_(this->label_text_("saved"));
+    this->close_after_toast_ = true;
+    return;
+  }
   if (this->form_ == FORM_TASK) {
     ESP_LOGI(TAG, "Task: %s", this->form_title_.c_str());
     std::string auth = this->sign_("add_task", {&this->form_title_, &members, &day});
@@ -2452,10 +2736,6 @@ void HubbubDisplay::send_form_() {
   } else {
     if (day.empty())
       return;
-    char buffer[6] = "";
-    if (this->form_hour_ >= 0)
-      snprintf(buffer, sizeof(buffer), "%02d:%02d", this->form_hour_, this->form_minute_);
-    std::string at = buffer;
     ESP_LOGI(TAG, "Event: %s on %s %s", this->form_title_.c_str(), day.c_str(), at.c_str());
     std::string auth = this->sign_("add_event", {&this->form_title_, &day, &at, &members});
     for (auto *trigger : this->on_add_event_)

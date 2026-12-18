@@ -168,4 +168,6 @@ def test_the_display_shows_meals_and_notes() -> None:
     assert [m["t"] for m in data["w"][0]["ml"]] == ["Soup", "Pasta"]
     assert [m["t"] for m in data["w"][1]["ml"]] == ["Pizza"]
     assert data["l"]["dinner"] == "Abend"
-    assert data["n"] == [{"t": "Swim bag!", "c": ""}]
+    assert [{k: v for k, v in n.items() if k != "id"} for n in data["n"]] == [
+        {"t": "Swim bag!", "c": ""}
+    ]

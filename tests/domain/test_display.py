@@ -108,10 +108,11 @@ def test_today_for_a_display() -> None:
         ("Trash", 1, [0, 1, 2]),
         ("Dishes", 0, [mia]),
     ]
-    # (a chore with a picture carries it and its color)
+    # (a chore with a picture carries it and its color; one that does not repeat,
+    # for whom it is and its day in words, so a display can change it)
     assert data["t"][1] == {
         "id": dishes, "s": "Dishes", "d": "2026-12-15", "p": 5, "r": 1, "o": 0, "f": [mia],
-        "e": "🍽", "k": "#e8eaed",
+        "e": "🍽", "k": "#e8eaed", "x": [mia], "dl": "Today",
     }  # fmt: skip
     # lists with something to buy, in their order; items in theirs
     # (things with a picture to tap carry it)
@@ -152,16 +153,26 @@ def test_the_week_ahead() -> None:
     assert [d["l"] for d in week] == [
         "Today", "Tomorrow", "Mon 12/14", "Tue 12/15", "Wed 12/16", "Thu 12/17", "Fri 12/18"
     ]  # fmt: skip
-    # today's entry is the Today tab's list without the participants
-    assert week[0]["e"] == [{"t": "10:00 AM", "s": "Today", "c": ""}]
+    # Hubbub's own events that do not repeat carry what a display needs to change
+    # them, on the day they start: the id, the time and the participants
+    [today] = week[0]["e"]
+    assert today == {
+        "t": "10:00 AM",
+        "s": "Today",
+        "c": "",
+        "w": [],
+        "id": today["id"],
+        "at": "10:00",
+    }
     assert [e["s"] for e in data["e"]] == ["Today"]
     # all-day first; an event over several days is on each of them
     mia = data["m"][2]
-    assert week[1]["e"] == [
-        {"t": "", "s": "Trip", "c": ""},
-        {"t": "4:30 PM", "s": "Swimming", "c": mia["c"]},
+    assert [{k: v for k, v in e.items() if k != "id"} for e in week[1]["e"]] == [
+        {"t": "", "s": "Trip", "c": "", "w": [], "at": ""},
+        {"t": "4:30 PM", "s": "Swimming", "c": mia["c"], "w": [2], "at": "16:30"},
     ]
-    assert [e["s"] for e in week[2]["e"]] == ["Trip"]
+    # on the days after its first, an event is only shown
+    assert week[2]["e"] == [{"t": "", "s": "Trip", "c": ""}]
     assert [e["s"] for e in week[3]["e"]] == ["Trip"]
     assert week[4]["e"] == []
     assert (week[2]["b"], week[3]["b"]) == (["Tom turns 36"], [])
