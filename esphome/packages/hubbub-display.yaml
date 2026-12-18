@@ -1,11 +1,12 @@
 # Hubbub on an ESPHome touch display: today, the week ahead, tasks to check
-# off, shopping (tick off and add).
+# off, shopping (tick off and add), lights and heating.
 #
 # Include it in a device configuration that sets up the display and the
 # touchscreen (see ../examples). The interface is drawn with LVGL from
-# sensor.hubbub_today; taps go back to Home Assistant as esphome.hubbub events,
-# which Hubbub turns into check-offs. The device needs no permission to
-# perform Home Assistant actions.
+# sensor.hubbub_today and sensor.hubbub_home; taps go back to Home Assistant as
+# esphome.hubbub events, which Hubbub turns into check-offs, and switches only
+# the lights and thermostats picked in its panel. The device needs no
+# permission to perform Home Assistant actions.
 #
 #   packages:
 #     hubbub: github://florianschuele/hubbub/esphome/packages/hubbub-display.yaml@main
@@ -17,6 +18,8 @@ substitutions:
   hubbub_components: github://florianschuele/hubbub@main
   hubbub_version: "1.7.0"
   hubbub_entity: sensor.hubbub_today
+  # lights and heating picked in Hubbub's panel
+  hubbub_home_entity: sensor.hubbub_home
   hubbub_dark: "false"
   hubbub_accent: "#3f88c5"
   hubbub_font: Roboto
@@ -53,6 +56,11 @@ text_sensor:
   - platform: homeassistant
     id: hubbub_data
     entity_id: ${hubbub_entity}
+    attribute: display
+    internal: true
+  - platform: homeassistant
+    id: hubbub_home_data
+    entity_id: ${hubbub_home_entity}
     attribute: display
     internal: true
 
@@ -116,6 +124,7 @@ lvgl:
 hubbub_display:
   id: hubbub
   source: hubbub_data
+  home_source: hubbub_home_data
   time_id: hubbub_time
   font_small: hubbub_font_small
   font_body: hubbub_font_body
@@ -191,18 +200,21 @@ hubbub_display:
           wish: !lambda return wish;
           answer: !lambda return answer;
           auth: !lambda return auth;
-  # Lights and heating: for these, Home Assistant must allow the device to perform
-  # actions (Settings > Devices > ESPHome > the display > Configure).
+  # Lights and heating: Hubbub switches what was picked in its panel (a group of
+  # thermostats all at once), nothing else.
   on_home_switch:
-    - homeassistant.action:
-        action: !lambda 'return on == "on" ? std::string("homeassistant.turn_on") : std::string("homeassistant.turn_off");'
+    - homeassistant.event:
+        event: esphome.hubbub
         data:
-          entity_id: !lambda return entity;
+          action: home_switch
+          entity: !lambda return entity;
+          "on": !lambda return on;
   on_home_temperature:
-    - homeassistant.action:
-        action: climate.set_temperature
+    - homeassistant.event:
+        event: esphome.hubbub
         data:
-          entity_id: !lambda return entity;
+          action: home_temperature
+          entity: !lambda return entity;
           temperature: !lambda return temperature;
   on_edit_item:
     - homeassistant.event:

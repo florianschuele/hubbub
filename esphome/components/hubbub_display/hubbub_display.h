@@ -58,20 +58,18 @@ struct Note {
   std::string id;
 };
 
-/// What Home Assistant says about one entity on the home tab.
-struct HomeState {
-  std::string state;
-  float current{NAN}, target{NAN}, min{NAN}, max{NAN};  // thermostats
-};
-
-/// A light, a switch or a thermostat on the home tab; several entities act as one.
+/// A light, a switch or a thermostat on the lights or heating tab, as Hubbub sends it
+/// (sensor.hubbub_home). Thermostats of one room may be one row; Hubbub sets them all.
 struct HomeThing {
-  std::vector<std::string> entities;
-  std::string ids;  // the entities, comma-separated, as Home Assistant takes them
+  std::string id;  // the row's entity; Hubbub knows which ones it stands for
   std::string name, section;
   bool climate{false};
-  bool heating{false};  // on the heating tab (thermostats unless the device file says otherwise)
-  std::vector<HomeState> states;
+  bool light{false};
+  bool heating{false};  // on the heating tab: thermostats, and switches picked for it
+  bool reachable{false};
+  bool on{false};       // lights and switches
+  bool warming{false};  // thermostats: heating now
+  float current{NAN}, target{NAN}, min{NAN}, max{NAN}, step{NAN};
   int switched{-1};  // tapped to off (0) or on (1): shown so until Home Assistant agrees
   uint32_t switched_at{0};
   float wanted{NAN};  // a temperature tapped in, sent a moment after the last tap
@@ -211,11 +209,8 @@ class HubbubDisplay : public Component {
   /// Called from LVGL when a row is tapped.
   void tapped(Row *row);
   void held(Row *row);
-  /// A row on the home tab: entities (comma-separated, one domain), its name, and the
-  /// heading it goes under.
-  void add_home(const std::string &entities, const std::string &name, const std::string &section, bool heating);
-  /// A state or attribute of a home tab entity, from Home Assistant.
-  void set_home_state(size_t thing, size_t entity, const std::string &attribute, const std::string &value);
+  /// Lights and heating as Hubbub sends them (sensor.hubbub_home, attribute display).
+  void set_home_source(text_sensor::TextSensor *source) { this->home_source_ = source; }
   void add_on_home_switch(Trigger<std::string, std::string> *trigger) { this->on_home_switch_.push_back(trigger); }
   void add_on_home_temperature(Trigger<std::string, std::string> *trigger) {
     this->on_home_temperature_.push_back(trigger);
@@ -230,6 +225,10 @@ class HubbubDisplay : public Component {
 
  protected:
   void parse_(const std::string &json);
+  void parse_home_(const std::string &json);
+  /// Which tab buttons show (the week, lights, heating), and how the tabs are labelled.
+  void layout_tabs_();
+  bool tab_hidden_(int tab) const;
   void build_();
   void render_next_();
   void render_header_();
@@ -316,6 +315,7 @@ class HubbubDisplay : public Component {
 
   lvgl::LvglComponent *lvgl_{nullptr};
   text_sensor::TextSensor *source_{nullptr};
+  text_sensor::TextSensor *home_source_{nullptr};
 #ifdef USE_TIME
   time::RealTimeClock *time_{nullptr};
 #endif
@@ -351,6 +351,7 @@ class HubbubDisplay : public Component {
   bool has_data_{false};
   uint8_t dirty_{0};  // DIRTY_* parts to redraw, one per loop() to keep each pass short
   std::string pending_json_;
+  std::string pending_home_json_;
   std::string date_, day_;
   bool h12_{false};
   std::map<std::string, std::string> labels_;
@@ -373,9 +374,10 @@ class HubbubDisplay : public Component {
   std::vector<PinAdult> pin_adults_;
   std::vector<Reward> rewards_;
   std::vector<HomeThing> home_;
-  // the tab for lights and switches, and the one for heating; each only with things on it
+  // the tab for lights and switches, and the one for heating; their buttons only with
+  // things on them (picked in Hubbub's panel, so it changes while running)
   lv_obj_t *home_tabs_[2]{nullptr, nullptr};
-  int home_index_[2]{-1, -1};  // their place in the tab view
+  bool home_shown_[2]{false, false};
   std::vector<Wish> wishes_;
 
   // state on the display
@@ -397,6 +399,8 @@ class HubbubDisplay : public Component {
   lv_obj_t *tabview_{nullptr};
   lv_obj_t *today_tab_{nullptr}, *week_tab_{nullptr}, *tasks_tab_{nullptr}, *shopping_tab_{nullptr};
   bool tab_symbols_{false}, tab_symbols_only_{false};
+  // the large font has the symbols of the first four tabs, and a bulb and a thermostat
+  bool core_symbols_{false}, home_symbols_{false};
   lv_obj_t *picker_{nullptr}, *task_list_{nullptr};
   std::vector<std::unique_ptr<Row>> rows_[6];  // per tab
 

@@ -36,18 +36,3 @@ display:
 
 touchscreen:
   - platform: sdl
-
-# A tab for lights, switches and thermostats (optional; replace the entities
-# with yours). Switching them needs Home Assistant's permission for this
-# device to perform actions; see the display guide.
-hubbub_display:
-  home:
-    - section: Living room
-      entity: light.living_room
-      name: Ceiling
-    - section: Living room
-      entity: switch.christmas_tree
-      name: Tree
-    - section: Living room
-      entity: climate.living_room, climate.living_room_window
-      name: Radiators

@@ -9,17 +9,18 @@ Taps are handed to ``on_complete``, ``on_check``, ``on_add_item``,
 ``on_add_meal`` and ``on_edit_meal``;
 the package turns them into ``esphome.hubbub`` events for Home Assistant.
 
-``home`` adds a tab with lights and switches and one with thermostats from Home
-Assistant.
-Taps there go to ``on_home_switch`` and ``on_home_temperature``, which the
-package turns into Home Assistant actions.
+Lights and heating come from ``home_source`` (``sensor.hubbub_home``,
+attribute ``display``): what an admin picked in Hubbub's panel, with their
+states. The tabs for them show as long as there is something on them. Taps
+there go to ``on_home_switch`` and ``on_home_temperature``, which the package
+sends as ``esphome.hubbub`` events too; Hubbub switches only what was picked.
 """
 
 import esphome.codegen as cg
 from esphome.components.lvgl import defines as lv_defines
 from esphome.components.lvgl.lvcode import LvglComponent
 import esphome.config_validation as cv
-from esphome.const import CONF_ID, CONF_NAME, CONF_SOURCE, CONF_TIME_ID, CONF_TRIGGER_ID
+from esphome.const import CONF_ID, CONF_SOURCE, CONF_TIME_ID, CONF_TRIGGER_ID
 from esphome.core import CORE
 import esphome.final_validate as fv
 
@@ -51,14 +52,9 @@ CONF_ON_ADD_INGREDIENTS = "on_add_ingredients"
 CONF_ON_WISH = "on_wish"
 CONF_ON_DECIDE = "on_decide"
 CONF_HOME = "home"
-CONF_TAB = "tab"
-HOME_TABS = ("lights", "heating")
-CONF_ENTITY = "entity"
-CONF_SECTION = "section"
+CONF_HOME_SOURCE = "home_source"
 CONF_ON_HOME_SWITCH = "on_home_switch"
 CONF_ON_HOME_TEMPERATURE = "on_home_temperature"
-# what the home tab can show: switched on and off, or a thermostat
-HOME_DOMAINS = ("light", "switch", "fan", "input_boolean", "climate")
 CONF_ON_EDIT_ITEM = "on_edit_item"
 CONF_ON_EDIT_NOTE = "on_edit_note"
 CONF_ON_EDIT_TASK = "on_edit_task"
@@ -165,30 +161,16 @@ def _color(value):
         raise cv.Invalid("Use a color like '#3f88c5'") from err
 
 
-def _home_entities(value):
-    """One entity, or several of one kind that act as one (comma-separated or a list)."""
-    if isinstance(value, str):
-        value = [part.strip() for part in value.split(",") if part.strip()]
-    entities = [cv.entity_id(v) for v in cv.ensure_list(cv.string)(value)]
-    if not entities:
-        raise cv.Invalid("at least one entity")
-    domains = {e.split(".", 1)[0] for e in entities}
-    if not domains <= set(HOME_DOMAINS):
-        raise cv.Invalid(f"only {', '.join(HOME_DOMAINS)} entities")
-    if ("climate" in domains) != (domains == {"climate"}):
-        raise cv.Invalid("thermostats and switches cannot share a row")
-    return entities
-
-
-HOME_SCHEMA = cv.Schema(
-    {
-        cv.Required(CONF_ENTITY): _home_entities,
-        cv.Required(CONF_NAME): cv.string_strict,
-        cv.Optional(CONF_SECTION, default=""): cv.string,
-        # thermostats go on the heating tab, everything else on the lights tab
-        cv.Optional(CONF_TAB): cv.one_of(*HOME_TABS, lower=True),
-    }
-)
+def _no_home_list(value):
+    """The lights and heating are picked in Hubbub's panel now, not in the device file."""
+    raise cv.Invalid(
+        "The list of lights and heating moved from the device file to Hubbub: remove "
+        "'home:' here and pick them in Home Assistant under Hubbub > Devices > Lights "
+        "and heating (names, thermostats of one room as one row, a socket with the "
+        "heating). The display shows them from sensor.hubbub_home and needs no "
+        "permission to perform Home Assistant actions any more "
+        "(see docs/esp32-display.md, Moving from the home list)."
+    )
 
 CONFIG_SCHEMA = cv.All(
     cv.Schema(
@@ -205,7 +187,9 @@ CONFIG_SCHEMA = cv.All(
             cv.Optional(CONF_DARK, default=False): cv.boolean,
             cv.Optional(CONF_ACCENT_COLOR, default="#3f88c5"): _color,
             cv.Optional(CONF_RESET_AFTER, default="2min"): cv.positive_time_period_milliseconds,
-            cv.Optional(CONF_HOME, default=[]): cv.ensure_list(HOME_SCHEMA),
+            # lights and heating from Hubbub (sensor.hubbub_home, attribute display)
+            cv.Optional(CONF_HOME_SOURCE): cv.use_id(text_sensor.TextSensor),
+            cv.Optional(CONF_HOME): _no_home_list,
             cv.Optional(CONF_ON_HOME_SWITCH): automation.validate_automation(
                 {cv.GenerateID(CONF_TRIGGER_ID): cv.declare_id(HomeSwitchTrigger)}
             ),
@@ -317,20 +301,8 @@ async def to_code(config):
     cg.add(var.set_dark(config[CONF_DARK]))
     cg.add(var.set_accent(config[CONF_ACCENT_COLOR]))
     cg.add(var.set_reset_after(config[CONF_RESET_AFTER]))
-    for home in config[CONF_HOME]:
-        climate = home[CONF_ENTITY][0].startswith("climate.")
-        tab = home.get(CONF_TAB, "heating" if climate else "lights")
-        cg.add(
-            var.add_home(
-                ",".join(home[CONF_ENTITY]),
-                home[CONF_NAME],
-                home[CONF_SECTION],
-                tab == "heating",
-            )
-        )
-    if config[CONF_HOME]:
-        # follows the entities like a homeassistant sensor
-        cg.add_define("USE_API_HOMEASSISTANT_STATES")
+    if CONF_HOME_SOURCE in config:
+        cg.add(var.set_home_source(await cg.get_variable(config[CONF_HOME_SOURCE])))
     for conf in config.get(CONF_ON_COMPLETE, []):
         trigger = cg.new_Pvariable(conf[CONF_TRIGGER_ID], var)
         await automation.build_automation(

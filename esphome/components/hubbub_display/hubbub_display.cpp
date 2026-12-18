@@ -116,8 +116,7 @@ static const int TAB_TODAY = 0;
 static const int TAB_WEEK = 1;
 static const int TAB_TASKS = 2;
 static const int TAB_SHOPPING = 3;
-// Lights and heating come after these, each only with things to show on it, so their
-// place in the tab view varies (home_index_).
+// Lights and heating come after these; their buttons show only with things on them.
 static const int TAB_LIGHTS = 4;
 static const int TAB_HEATING = 5;
 static const int TABS = 6;
@@ -297,26 +296,13 @@ void HubbubDisplay::setup() {
   this->source_->add_on_state_callback([this](const std::string &state) { this->pending_json_ = state; });
   if (!this->source_->state.empty())
     this->pending_json_ = this->source_->state;
-#if defined(USE_API) && defined(USE_API_HOMEASSISTANT_STATES)
-  // The home tab follows its entities like a homeassistant sensor does.
-  if (api::global_api_server != nullptr) {
-    for (size_t i = 0; i < this->home_.size(); i++) {
-      for (size_t j = 0; j < this->home_[i].entities.size(); j++) {
-        std::vector<std::string> attributes{""};
-        if (this->home_[i].climate)
-          attributes.insert(attributes.end(), {"current_temperature", "temperature", "min_temp", "max_temp"});
-        for (const auto &attribute : attributes) {
-          std::function<void(StringRef)> callback = [this, i, j, attribute](StringRef value) {
-            this->set_home_state(i, j, attribute, value.str());
-          };
-          api::global_api_server->subscribe_home_assistant_state(
-              this->home_[i].entities[j],
-              attribute.empty() ? optional<std::string>() : optional<std::string>(attribute), std::move(callback));
-        }
-      }
-    }
+  // Lights and heating: Hubbub sends what was picked in its panel, with their states.
+  if (this->home_source_ != nullptr) {
+    this->home_source_->add_on_state_callback(
+        [this](const std::string &state) { this->pending_home_json_ = state; });
+    if (!this->home_source_->state.empty())
+      this->pending_home_json_ = this->home_source_->state;
   }
-#endif
 }
 
 void HubbubDisplay::dump_config() {
@@ -336,6 +322,11 @@ void HubbubDisplay::loop() {
     json.swap(this->pending_json_);
     this->parse_(json);
   }
+  if (!this->pending_home_json_.empty()) {
+    std::string json;
+    json.swap(this->pending_home_json_);
+    this->parse_home_(json);
+  }
   this->expire_taps_();
   this->home_loop_();
   this->pin_loop_();
@@ -346,11 +337,21 @@ void HubbubDisplay::loop() {
     if (this->add_open_ && this->close_after_toast_)
       this->close_sheet_();
   }
-  // No week from an older Hubbub: its button is hidden, but a swipe still gets to its
-  // empty page. Carry on to the tab beyond it.
+  // A tab whose button is hidden (no week from an older Hubbub, no lights or no heating
+  // picked) still has its page, and a swipe gets there. Carry on in the same direction,
+  // or back if there is nothing beyond; a tab emptied while shown goes the same way.
   int active = this->active_tab_();
-  if (active == TAB_WEEK && !this->has_week_) {
-    active = this->last_tab_ == TAB_TODAY ? TAB_TASKS : TAB_TODAY;
+  if (this->tab_hidden_(active)) {
+    int direction = active > this->last_tab_ ? 1 : -1;
+    int next = active;
+    while (next >= 0 && next < TABS && this->tab_hidden_(next))
+      next += direction;
+    if (next < 0 || next >= TABS) {
+      next = active;
+      while (next >= 0 && next < TABS && this->tab_hidden_(next))
+        next -= direction;
+    }
+    active = next >= 0 && next < TABS ? next : TAB_TODAY;
     // at once: an animation here would run into the tab view's own snapping
     lv_tabview_set_active(this->tabview_, active, LV_ANIM_OFF);
   }
@@ -1091,10 +1092,11 @@ void HubbubDisplay::build_() {
   lv_obj_t *bar = lv_tabview_get_tab_bar(this->tabview_);
   // A symbol on every tab if the large font has them (the package's does); on a
   // narrow screen there is room for the symbol only.
-  this->tab_symbols_ = has_glyph(large, SYMBOL_HOME) && has_glyph(large, SYMBOL_WEEK) &&
-                       has_glyph(large, SYMBOL_TASKS) && has_glyph(large, SYMBOL_CART);
-  this->tab_symbols_only_ = this->lvgl_ != nullptr && lv_display_get_horizontal_resolution(this->lvgl_->get_disp()) < 700;
-  lv_obj_set_style_text_font(bar, this->tab_symbols_ ? large : body, 0);
+  // (layout_tabs_ decides, as lights and heating come and go)
+  this->core_symbols_ = has_glyph(large, SYMBOL_HOME) && has_glyph(large, SYMBOL_WEEK) &&
+                        has_glyph(large, SYMBOL_TASKS) && has_glyph(large, SYMBOL_CART);
+  this->home_symbols_ = has_glyph(large, SYMBOL_BULB) && has_glyph(large, SYMBOL_THERMOSTAT);
+  lv_obj_set_style_text_font(bar, body, 0);
   lv_obj_set_style_bg_color(bar, lv_color_hex(this->color_(0xffffff, 0x1c1f23)), 0);
   lv_obj_set_style_border_side(bar, LV_BORDER_SIDE_TOP, 0);
   lv_obj_set_style_border_width(bar, 1, 0);
@@ -1106,18 +1108,11 @@ void HubbubDisplay::build_() {
   this->tasks_tab_ = lv_tabview_add_tab(this->tabview_, "Tasks");
   this->shopping_tab_ = lv_tabview_add_tab(this->tabview_, "Shopping");
   for (int heating = 0; heating < 2; heating++) {
-    if (std::none_of(this->home_.begin(), this->home_.end(),
-                     [heating](const HomeThing &thing) { return thing.heating == (heating == 1); }))
-      continue;
-    this->home_index_[heating] = static_cast<int>(lv_tabview_get_tab_count(this->tabview_));
+    // always there; their buttons show while Hubbub sends things for them
     lv_obj_t *tab = lv_tabview_add_tab(this->tabview_, heating ? "Heating" : "Lights");
     lv_obj_set_flex_flow(tab, LV_FLEX_FLOW_ROW_WRAP);
     lv_obj_set_scrollbar_mode(tab, LV_SCROLLBAR_MODE_ACTIVE);
     this->home_tabs_[heating] = tab;
-    // five or six tabs: the words do not fit next to the symbols on a 7" screen
-    if (this->lvgl_ != nullptr && lv_display_get_horizontal_resolution(this->lvgl_->get_disp()) < 1000)
-      this->tab_symbols_only_ = true;
-    this->tab_symbols_ = this->tab_symbols_ && has_glyph(large, SYMBOL_BULB) && has_glyph(large, SYMBOL_THERMOSTAT);
   }
   uint32_t count = lv_obj_get_child_count(bar);
   for (uint32_t i = 0; i < count; i++) {
@@ -1225,12 +1220,6 @@ void HubbubDisplay::render_next_() {
     return;
   // The tab on screen first; the others in the next passes.
   static const uint8_t BITS[TABS] = {DIRTY_TODAY, DIRTY_WEEK, DIRTY_TASKS, DIRTY_SHOPPING, DIRTY_LIGHTS, DIRTY_HEATING};
-  if (this->home_tabs_[0] == nullptr)
-    this->dirty_ &= ~DIRTY_LIGHTS;
-  if (this->home_tabs_[1] == nullptr)
-    this->dirty_ &= ~DIRTY_HEATING;
-  if ((this->dirty_ & DIRTY_TABS) == 0)
-    return;
   int active = this->active_tab_();
   int tab = (active < TABS && (this->dirty_ & BITS[active])) ? active : -1;
   for (int i = 0; tab < 0 && i < TABS; i++) {
@@ -1287,34 +1276,50 @@ void HubbubDisplay::render_next_() {
   }
 }
 
-// The tab on screen, as TAB_*: lights and heating are not always at 4 and 5.
+// The tab on screen, as TAB_*.
 int HubbubDisplay::active_tab_() const {
   int index = static_cast<int>(lv_tabview_get_tab_active(this->tabview_));
-  for (int heating = 0; heating < 2; heating++) {
-    if (index == this->home_index_[heating])
-      return TAB_LIGHTS + heating;
-  }
-  return index < TAB_LIGHTS ? index : TAB_TODAY;
+  return index < TABS ? index : TAB_TODAY;
+}
+
+bool HubbubDisplay::tab_hidden_(int tab) const {
+  if (tab == TAB_WEEK)
+    return !this->has_week_;  // an older Hubbub sends no week
+  if (tab == TAB_LIGHTS || tab == TAB_HEATING)
+    return !this->home_shown_[tab - TAB_LIGHTS];
+  return false;
+}
+
+void HubbubDisplay::layout_tabs_() {
+  bool home = this->home_shown_[0] || this->home_shown_[1];
+  int32_t width =
+      this->lvgl_ != nullptr ? lv_display_get_horizontal_resolution(this->lvgl_->get_disp()) : INT32_MAX;
+  // A symbol on every tab if the large font has them (the package's does); five or six
+  // tabs leave no room for the words next to them on a 7" screen, a narrow one never.
+  this->tab_symbols_ = this->core_symbols_ && (!home || this->home_symbols_);
+  this->tab_symbols_only_ = width < 700 || (home && width < 1000);
+  lv_obj_t *bar = lv_tabview_get_tab_bar(this->tabview_);
+  lv_obj_set_style_text_font(
+      bar, this->tab_symbols_ ? this->font_large_->get_lv_font() : this->font_body_->get_lv_font(), 0);
+  for (int tab = 0; tab < TABS; tab++)
+    lv_obj_set_hidden(lv_obj_get_child(bar, tab), this->tab_hidden_(tab));
 }
 
 void HubbubDisplay::render_header_() {
+  this->layout_tabs_();
   lv_label_set_text(this->day_label_, this->day_.c_str());
   lv_tabview_set_tab_text(this->tabview_, TAB_TODAY, this->tab_text_(SYMBOL_HOME, "today").c_str());
   lv_tabview_set_tab_text(this->tabview_, TAB_WEEK, this->tab_text_(SYMBOL_WEEK, "week").c_str());
   lv_tabview_set_tab_text(this->tabview_, TAB_TASKS, this->tab_text_(SYMBOL_TASKS, "tasks").c_str());
   lv_tabview_set_tab_text(this->tabview_, TAB_SHOPPING, this->tab_text_(SYMBOL_CART, "shopping").c_str());
   for (int heating = 0; heating < 2; heating++) {
-    if (this->home_tabs_[heating] == nullptr)
-      continue;
     const char *symbol = heating ? SYMBOL_THERMOSTAT : SYMBOL_BULB;
     std::string word = heating ? this->label_or_("heating", "Heating") : this->label_or_("lights", "Lights");
     std::string text = this->tab_symbols_only_ ? std::string(symbol)
                        : this->tab_symbols_    ? std::string(symbol) + " " + word
                                                : word;
-    lv_tabview_set_tab_text(this->tabview_, this->home_index_[heating], text.c_str());
+    lv_tabview_set_tab_text(this->tabview_, TAB_LIGHTS + heating, text.c_str());
   }
-  // no week from an older Hubbub: no button for it
-  lv_obj_set_hidden(lv_obj_get_child(lv_tabview_get_tab_bar(this->tabview_), TAB_WEEK), !this->has_week_);
   this->last_minute_ = -1;  // the clock format may have changed
 }
 
@@ -1583,72 +1588,71 @@ void HubbubDisplay::decide_(size_t index, bool yes) {
 
 // ------------------------------------------------------------------ the home tab
 
-void HubbubDisplay::add_home(const std::string &entities, const std::string &name, const std::string &section,
-                             bool heating) {
-  HomeThing thing;
-  thing.ids = entities;
-  size_t start = 0;
-  while (start <= entities.size()) {
-    size_t comma = entities.find(',', start);
-    std::string id = entities.substr(start, comma == std::string::npos ? std::string::npos : comma - start);
-    if (!id.empty())
-      thing.entities.push_back(id);
-    if (comma == std::string::npos)
-      break;
-    start = comma + 1;
-  }
-  thing.name = name;
-  thing.section = section;
-  thing.climate = !thing.entities.empty() && thing.entities[0].rfind("climate.", 0) == 0;
-  thing.heating = heating;
-  thing.states.resize(thing.entities.size());
-  this->home_.push_back(std::move(thing));
-}
+static float number_or_nan(JsonVariantConst value) { return value.is<float>() ? value.as<float>() : NAN; }
 
-void HubbubDisplay::set_home_state(size_t index, size_t entity, const std::string &attribute,
-                                   const std::string &value) {
-  if (index >= this->home_.size() || entity >= this->home_[index].states.size())
+void HubbubDisplay::parse_home_(const std::string &text) {
+  JsonDocument doc = json::parse_json(text);
+  if (doc.isNull() || doc["v"].as<int>() != 1) {
+    ESP_LOGW(TAG, "Unexpected data from sensor.hubbub_home (update Hubbub and this display together)");
     return;
-  HomeThing &thing = this->home_[index];
-  HomeState &state = thing.states[entity];
-  if (attribute.empty()) {
-    state.state = value;
-    if (thing.switched >= 0 && value == (thing.switched ? "on" : "off"))
-      thing.switched = -1;  // Home Assistant agrees
-  } else {
-    char *end = nullptr;
-    float number = strtof(value.c_str(), &end);
-    if (end == value.c_str())
-      number = NAN;  // "None": not known
-    if (attribute == "current_temperature") {
-      state.current = number;
-    } else if (attribute == "temperature") {
-      state.target = number;
-      if (!std::isnan(thing.wanted) && thing.wanted_sent && !std::isnan(number) && std::fabs(number - thing.wanted) < 0.05f)
-        thing.wanted = NAN;
-    } else if (attribute == "min_temp") {
-      state.min = number;
-    } else if (attribute == "max_temp") {
-      state.max = number;
-    }
   }
-  this->dirty_ |= thing.heating ? DIRTY_HEATING : DIRTY_LIGHTS;
+  std::vector<HomeThing> things;
+  for (JsonObject h : doc["h"].as<JsonArray>()) {
+    HomeThing thing;
+    thing.id = h["i"] | "";
+    if (thing.id.empty())
+      continue;
+    thing.name = h["n"] | "";
+    thing.section = h["s"] | "";
+    std::string kind = h["k"] | "s";
+    thing.climate = kind == "c";
+    thing.light = kind == "l";
+    thing.heating = (h["h"] | 0) != 0;
+    thing.reachable = (h["r"] | 0) != 0;
+    thing.on = (h["o"] | 0) != 0;
+    thing.warming = (h["w"] | 0) != 0;
+    thing.current = number_or_nan(h["c"]);
+    thing.target = number_or_nan(h["t"]);
+    thing.min = number_or_nan(h["lo"]);
+    thing.max = number_or_nan(h["hi"]);
+    thing.step = number_or_nan(h["st"]);
+    // What was tapped here shows until Home Assistant agrees (or the wait is over).
+    for (const auto &old : this->home_) {
+      if (old.id != thing.id)
+        continue;
+      if (old.switched >= 0 && thing.on != (old.switched == 1)) {
+        thing.switched = old.switched;
+        thing.switched_at = old.switched_at;
+      }
+      bool arrived = old.wanted_sent && !std::isnan(thing.target) && std::fabs(thing.target - old.wanted) < 0.05f;
+      if (!std::isnan(old.wanted) && !arrived) {
+        thing.wanted = old.wanted;
+        thing.wanted_at = old.wanted_at;
+        thing.wanted_sent = old.wanted_sent;
+      }
+      break;
+    }
+    things.push_back(std::move(thing));
+  }
+  this->home_.swap(things);
+  bool shown[2] = {false, false};
+  for (const auto &thing : this->home_)
+    shown[thing.heating ? 1 : 0] = true;
+  if (shown[0] != this->home_shown_[0] || shown[1] != this->home_shown_[1]) {
+    ESP_LOGI(TAG, "Lights tab %s, heating tab %s", shown[0] ? "shown" : "hidden", shown[1] ? "shown" : "hidden");
+    this->home_shown_[0] = shown[0];
+    this->home_shown_[1] = shown[1];
+    this->dirty_ |= DIRTY_HEADER;
+  }
+  this->dirty_ |= DIRTY_LIGHTS | DIRTY_HEATING;
 }
 
 bool HubbubDisplay::home_on_(const HomeThing &thing) const {
-  if (thing.switched >= 0)
-    return thing.switched == 1;
-  return std::any_of(thing.states.begin(), thing.states.end(), [](const HomeState &s) { return s.state == "on"; });
+  return thing.switched >= 0 ? thing.switched == 1 : thing.on;
 }
 
 float HubbubDisplay::home_target_(const HomeThing &thing) const {
-  if (!std::isnan(thing.wanted))
-    return thing.wanted;
-  for (const auto &state : thing.states) {
-    if (!std::isnan(state.target))
-      return state.target;
-  }
-  return NAN;
+  return std::isnan(thing.wanted) ? thing.target : thing.wanted;
 }
 
 std::string HubbubDisplay::label_or_(const char *key, const char *fallback) const {
@@ -1679,19 +1683,19 @@ void HubbubDisplay::home_tapped_(size_t index, int what) {
     thing.switched = on ? 1 : 0;
     thing.switched_at = millis();
     for (auto *trigger : this->on_home_switch_)
-      trigger->trigger(thing.ids, on ? "on" : "off");
+      trigger->trigger(thing.id, on ? "on" : "off");
   } else {
     float target = this->home_target_(thing);
     if (std::isnan(target))
       return;
-    target = std::round(target / HOME_STEP) * HOME_STEP + (what == HOME_UP ? HOME_STEP : -HOME_STEP);
-    // within what every one of them takes
-    for (const auto &state : thing.states) {
-      if (!std::isnan(state.min))
-        target = std::max(target, state.min);
-      if (!std::isnan(state.max))
-        target = std::min(target, state.max);
-    }
+    // on the thermostat's steps, but half a degree at least (as in the app); within what
+    // every one of a group takes (Hubbub sends the narrowest limits)
+    float step = std::max(std::isnan(thing.step) ? HOME_STEP : thing.step, HOME_STEP);
+    target = std::round(target / step) * step + (what == HOME_UP ? step : -step);
+    if (!std::isnan(thing.min))
+      target = std::max(target, thing.min);
+    if (!std::isnan(thing.max))
+      target = std::min(target, thing.max);
     thing.wanted = target;
     thing.wanted_at = millis();
     thing.wanted_sent = false;
@@ -1703,7 +1707,7 @@ void HubbubDisplay::home_loop_() {
   uint32_t now = millis();
   for (auto &thing : this->home_) {
     if (thing.switched >= 0 && now - thing.switched_at >= PENDING_MS) {
-      thing.switched = -1;  // Home Assistant did not follow (no permission?): show what it says
+      thing.switched = -1;  // Home Assistant did not follow: show what it says
       this->dirty_ |= thing.heating ? DIRTY_HEATING : DIRTY_LIGHTS;
     }
     if (std::isnan(thing.wanted))
@@ -1713,7 +1717,7 @@ void HubbubDisplay::home_loop_() {
       snprintf(value, sizeof(value), "%.1f", thing.wanted);
       ESP_LOGI(TAG, "Home: %s to %s", thing.name.c_str(), value);
       for (auto *trigger : this->on_home_temperature_)
-        trigger->trigger(thing.ids, value);
+        trigger->trigger(thing.id, value);
       thing.wanted_sent = true;
       thing.wanted_at = now;
     } else if (thing.wanted_sent && now - thing.wanted_at >= PENDING_MS) {
@@ -1763,15 +1767,13 @@ void HubbubDisplay::render_home_(bool heating) {
       }
     }
     first = false;
-    bool reachable = std::any_of(thing.states.begin(), thing.states.end(), [](const HomeState &s) {
-      return !s.state.empty() && s.state != "unavailable" && s.state != "unknown";
-    });
+    bool reachable = thing.reachable;
     lv_obj_t *box = this->card_(page);
     lv_obj_set_style_pad_all(box, 10, 0);
     if (!thing.climate) {
       // a light or a switch: the whole tile switches it
       bool on = this->home_on_(thing);
-      bool light = thing.entities[0].rfind("light.", 0) == 0;
+      bool light = thing.light;
       lv_obj_set_size(box, tile, LV_SIZE_CONTENT);
       lv_obj_set_style_pad_row(box, 4, 0);
       lv_obj_set_flex_align(box, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
@@ -1796,13 +1798,8 @@ void HubbubDisplay::render_home_(bool heating) {
       continue;
     }
     // a thermostat: how warm it is, and the temperature it aims for between - and +
-    float current = NAN;
-    bool heating = false;
-    for (const auto &state : thing.states) {
-      if (std::isnan(current))
-        current = state.current;
-      heating |= state.state == "heat";
-    }
+    float current = thing.current;
+    bool warming = thing.warming;
     float target = this->home_target_(thing);
     lv_obj_set_size(box, std::min(width, 2 * tile + 12), LV_SIZE_CONTENT);
     lv_obj_set_flex_flow(box, LV_FLEX_FLOW_ROW);
@@ -1820,7 +1817,7 @@ void HubbubDisplay::render_home_(bool heating) {
     lv_label_set_long_mode(name, LV_LABEL_LONG_DOT);
     std::string now = reachable ? this->symbol_(SYMBOL_THERMOSTAT, "") + std::string(" ") + this->degrees_(current)
                                 : this->label_or_("unavailable", "Not reachable");
-    this->label_(column, now, reachable ? large : small, reachable && heating ? WARM : muted);
+    this->label_(column, now, reachable ? large : small, reachable && warming ? WARM : muted);
     if (!reachable || std::isnan(target) || this->on_home_temperature_.empty())
       continue;
     round(box, SYMBOL_REMOVE, "-", i, HOME_DOWN);
