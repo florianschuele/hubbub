@@ -160,7 +160,8 @@ five minutes and the client reconnects with a fresh signature.
 (`{"feeds": [{"id", "member_id", "scope", "created_at", "device_id", "name",
 "last_used"}]}`); `POST` with `{"scope": "mine" | "family", "name": ...}`
 makes one and answers `{"feed": {...}, "url": "https://.../feed/<secret>.ics"}`
-(the only time the address is shown); `DELETE` with `{"id": ...}` ends one.
+(the only time the address is shown); a child's device gets
+`400 {"error": "adults_only"}` instead. `DELETE` with `{"id": ...}` ends one.
 Admins use `hubbub/feeds/list`, `hubbub/feeds/create` (with `member_id`) and
 `hubbub/feeds/revoke` over the WebSocket. Calendar apps read the address
 itself without a signature (see [security-model.md](security-model.md)).
@@ -172,7 +173,9 @@ itself without a signature (see [security-model.md](security-model.md)).
 `POST` to the same path with
 `{"subscription": <PushSubscription.toJSON()> | null, "topics": {"reminders": true, "digest": true, "tasks": true, "approvals": true}}`
 stores or removes the phone's subscription (both signed). Topics left out are
-on. Only endpoints of the known push services are accepted. Message formats
+on. On a child's device, `approvals` stands for the answers to the child's own
+reward requests (`{"k": "answer", ...}`), and `digest` is never sent. Only
+endpoints of the known push services are accepted. Message formats
 are in `custom_components/hubbub/domain/notifications.py`; see also
 [notifications.md](notifications.md).
 

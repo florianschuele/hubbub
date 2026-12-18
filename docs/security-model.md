@@ -23,14 +23,14 @@ Assistant, so a bug in it is a bug in Home Assistant.
 | Invisibility | Anything not a valid signed request (or a pairing request during an open window, or a calendar feed's secret address) gets the same bare `404: Not Found` as an unknown path, whatever the method (no `405`). Also while remote access is off. |
 | Authentication | ECDSA P-256 signatures with non-extractable WebCrypto keys; signed over the configured public host, method, path, timestamp, nonce and body hash; ±5 min timestamp window; nonce cache against replay; since the cache is in memory, requests signed before the gateway (re)started are refused, and so is anything not newer than the newest request each phone had sent before (saved, for phones whose clock runs fast); unknown device IDs cost the same verification work |
 | Pairing | `/pair` exists only while an admin has a window open (10 min, one device); 128-bit secret in the QR link fragment; 8-character code for manual entry with 5 attempts per window, after which only the QR code works; the phone never sends either, only an HMAC of its public key with them (the code stretched with PBKDF2 first), and Home Assistant answers with a proof of its own, so whoever terminates TLS (a tunnel provider) cannot pair a key of their own; one registration per window even for requests that arrive at the same moment; four check digits derived from credential and public key, compared on phone and in HA before an admin confirms (against someone who photographed the QR code and was quicker); a phone not confirmed within 30 minutes is revoked |
-| Authorization | A device acts as exactly one adult member, with the `member` role: no member administration, no access to devices, settings or audit log |
+| Authorization | A device acts as exactly one member, adult or child, with the `member` role: no member administration, no access to devices, settings or audit log. Whether it counts as an adult is looked up with every request |
 | Isolation | The gateway package imports nothing from Home Assistant and never sees `hass`; it gets a narrow facade over the household. `tests/test_architecture.py` enforces this; `tests/integration/test_gateway.py` checks that device credentials open no HA API |
 | Input | Body limit 256 KB, at most 500 operations, schema validation of every field, unknown fields rejected; at most 10,000 records per collection from clients (100,000 for history: completions, redemptions, meals), tombstones included; operation IDs are remembered for 90 days against applying one twice, at most 50,000, and malformed operations not at all |
 | Rate limits | A request naming a known device (IDs are unguessable) counts only against that device's budget, so strangers cannot use up a phone's share: not from the same address (carrier NAT, café Wi-Fi), not by flooding. Everything else (pairing, unknown IDs) counts per address (IPv6 by /64) and then globally; CORS preflights have a per-address budget of their own. The request body is read only after these checks; pairing 5/min per address; 20 failed authentications in 10 min lock a public address out for 15 min, for everything but known devices. Loopback and private addresses are never locked out: there they stand for a proxy that does not pass on client addresses, or for everyone at home. A *revoked* phone that still signs correctly does not count either, so a forgotten phone cannot lock out a household behind one NAT address |
 | CORS | Only the central app origin, if enabled; never a wildcard; no credentials. Hygiene, not authentication |
 | Storage | Public keys and hashes of feed secrets only; a leaked backup can neither impersonate a device nor read a feed |
 | Visibility | Audit log (pairing, confirmation, revocation, failed authentication, replay, lockout, on/off) in the Devices tab, 500 entries; failed attempts and lockouts are dropped first, so a flood of them cannot push out who paired or revoked a phone; `hubbub_device_paired` and `hubbub_auth_lockout` events |
-| Hygiene | Devices unused for 180 days are revoked automatically; one-click revoke; deleting a member revokes their devices and ends their calendar feeds |
+| Hygiene | Devices unused for 180 days are revoked automatically; one-click revoke; deleting a member revokes their devices and ends their calendar feeds, and a device whose member is gone is refused |
 | Kill switch | `switch.hubbub_remote_access` |
 
 ## Calendars
@@ -104,8 +104,16 @@ Assistant, so a bug in it is a bug in Home Assistant.
   normal signed operation of the phone's member and passes the same rules as
   in the app; the service worker sends it only for a chore its own copy of
   the data shows as open for that member on that date, never for what the
-  push message alone names. Requests are approved in the app, behind the
-  phone's lock; a notification has nothing like the wall tablet's PIN.
+  push message alone names. On a child's device it completes as the child,
+  so a chore that needs approval waits for a parent. Requests are approved
+  in the app, behind the phone's lock; a notification has nothing like the
+  wall tablet's PIN.
+- A child's device gets only the child's own things: reminders of events the
+  child takes part in, the child's open chores, and a parent's answer to the
+  child's own reward requests. Never requests to approve, never the morning
+  summary of the family's day, never another member's events or chores.
+  Who gets a message is worked out when it is sent, from the members' kinds
+  at that moment.
 
 ## Points, approvals and the wall tablet
 
@@ -116,9 +124,9 @@ Assistant, so a bug in it is a bug in Home Assistant.
   with their own Home Assistant login, an HA user who is no member) may add
   and change only their own tasks without points, and cannot change or
   delete anyone else's, so nobody can give themselves points.
-- "Adult" means: an HA admin, a paired phone (phones belong to adult members),
-  an HA user linked to an adult member, or the wall tablet while an adult with
-  a PIN is selected. Only adults approve.
+- "Adult" means: an HA admin, an HA user or a paired phone linked to an adult
+  member, or the wall tablet while an adult with a PIN is selected. Only
+  adults approve.
 - The wall tablet acts as the member who was selected (`Role.DISPLAY`), not as
   the HA user logged in there. Selecting returns a random session token that
   is bound to that HA user and expires after two minutes without activity.
@@ -139,8 +147,32 @@ Assistant, so a bug in it is a bug in Home Assistant.
   is guessing. The counters live in memory and a correct PIN resets them,
   so after each unlock by the parent about ten more guesses fit into the
   first hour.
-- Phones belong to adults: a member changed to a child loses their phones
-  (revoked), and a phone whose member is not an adult is refused.
+- Children may have a phone or tablet of their own. An admin pairs it for
+  the child in the panel, as for an adult; nobody else can open a pairing
+  window, so a child cannot pair a device for anyone. The device acts as the
+  child, exactly like the child's own Home Assistant login (`Role.MEMBER`
+  with the child's member, never an admin): it ticks off the child's chores
+  (one that needs approval waits for a parent), asks for rewards, adds to
+  the shopping list, sees and adds to the family calendar, and plans the
+  child's own tasks without points. It never approves, never sets up chores
+  with points and never acts for a sibling. Like every member's device it
+  gets the whole household's planner data, which the child also sees on the
+  wall tablet or with their own login. `test_child_devices.py` sends the
+  same requests from a child's login and from a child's device and checks
+  that both get the same answers.
+- Whether a device counts as an adult is never stored on the device or in
+  the gateway: the rules look up the member's kind with every request. A
+  member changed from adult to child keeps their devices, and from the next
+  request on they have a child's rights; changed back, an adult's. Only
+  admins (and automations) change members, so a device cannot make its member
+  an adult. Deleting a member revokes their devices.
+- A child's device cannot make calendar feed addresses: an address opens the
+  family's calendar to whoever gets it, and a child might pass it on. An
+  adult makes one for the child in the panel; the child's device can list
+  and end its own.
+- The phone app hides on a child's device what the server would refuse
+  anyway (approving, points and approval on chores, ticking off a sibling's
+  chore). That is for convenience only; the server decides.
 
 ## Home Assistant actions and entities
 
@@ -168,6 +200,8 @@ Assistant, so a bug in it is a bug in Home Assistant.
 - `hubbub.adjust_points` is for admins (and automations) only.
   `hubbub.notify` and `hubbub.send_digest` are for admins, users linked to
   an adult member, and automations: they put any text on parents' phones.
+  `hubbub.notify` reaches a child's device only when the child is named in
+  `members`; the morning summary never goes to a child's device.
 - Calendar changes from Home Assistant's calendar panel carry no user; they
   act as Home Assistant itself. Events have no adult-only parts, so this
   grants nothing a member could not do anyway. Moving an item in a shopping
@@ -239,9 +273,10 @@ endpoint that a bearer secret opens:
 
 - The secret is 256 bits from `secrets.token_urlsafe`. Home Assistant keeps
   only its SHA-256 and compares in constant time; the address is shown once,
-  when it is made (by an admin in the panel, or by a phone for its own
-  member), and can be ended there at any time, effective at once. Deleting a
-  member ends their feeds; switching remote access off stops all of them.
+  when it is made (by an admin in the panel, or by an adult's phone for its
+  own member), and can be ended there at any time, effective at once.
+  Deleting a member ends their feeds; switching remote access off stops all
+  of them.
 - A feed is read-only and holds only the household's own events (for one
   member: theirs and the family's, or everyone's, as chosen) and the
   members' birthdays: no mirrored calendars, no tasks, points or devices.
@@ -253,7 +288,8 @@ endpoint that a bearer secret opens:
   read at most 30 times an hour (then `429`), and every request passes the
   per-address and global limits first. Query strings are refused.
 - Phones make and end feeds only with signed requests, only for their own
-  member, five changes an hour; at most five feeds per member.
+  member, five changes an hour; at most five feeds per member. A child's
+  device only lists and ends its own.
 - The secret ends up in the calendar app's settings and, if the app syncs its
   subscriptions, in that app's cloud (iCloud for iOS subscriptions). That is
   the trade-off for a calendar app reading it on its own; households that

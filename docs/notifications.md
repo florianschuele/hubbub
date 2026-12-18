@@ -12,14 +12,22 @@ Home Assistant companion app are needed.
 | Morning summary | every day at 07:00 (adjustable) | the family's day, your open tasks, birthdays |
 | Open tasks | every day at 18:00 (adjustable) | what is still open for you, with a **Done** button |
 | Requests from children | when a child checks off a chore that needs approval or asks for a reward | tap to open it in Hubbub and approve |
+| Answers to wishes (children's devices) | when a parent approves or declines a reward the child asked for | the reward, and whether it is a yes |
 | Messages | whenever an automation calls `hubbub.notify` | the message |
 
 - Reminders of all-day events count from 09:00 on their day: "1 day before"
   arrives at 09:00 the day before.
 - A reminder goes to the adults taking part in the event. If no adult takes
-  part (for example, a child's swimming lesson), it goes to every adult.
-- Only adults have paired phones, so only adults get notifications. Children
-  see their day on the wall tablet.
+  part (for example, a child's swimming lesson), it goes to every adult. The
+  children taking part get it too, on their own devices.
+- A child's phone or tablet gets only the child's own things: reminders of
+  events the child takes part in, the child's open tasks in the evening (with
+  **Done**), and the answers to the child's own wishes. Never requests to
+  approve, never the morning summary (it tells the whole family's day), never
+  other members' events or tasks. On a child's device, the *Requests from
+  children* switch is called *Answers to my wishes*.
+- **Done** on a child's device ticks the chore off as the child: if it needs
+  approval, it waits for a parent, and the parents get the request.
 - **Done** works right from the notification on Android and desktop
   browsers. Safari on iPhone does not show buttons; tapping the notification
   opens Hubbub where the task or request is.
@@ -73,8 +81,9 @@ data:
   view: shopping    # optional: what the app shows when the message is tapped
 ```
 
-It returns how many phones got the message (`sent`). **`hubbub.send_digest`**
-sends the morning summary right away.
+It returns how many phones got the message (`sent`). A child's device gets a
+message only when the child is named in `members`. **`hubbub.send_digest`**
+sends the morning summary right away, to adults only.
 
 Hubbub also fires events that work without any phone, for example to announce
 a reminder on a speaker or to notify through the companion app:

@@ -14,6 +14,29 @@ All notable changes are listed here. The project follows semantic versioning.
   ESP32 display shows a task's chosen picture instead of guessing one from
   the title; **Automatic** keeps guessing. The display's icon font now also
   holds the rewards' pictures, for when it shows rewards.
+- Children can have their own phone or tablet with the Hubbub app. An admin
+  pairs it for the child under Devices, as for an adult. It acts as the
+  child, exactly like the child's own Home Assistant login: it ticks off the
+  child's chores (those that need approval wait for a parent), asks for
+  rewards, adds to the shopping list, shows the family calendar and plans the
+  child's own tasks without points. It never approves and never acts for a
+  sibling; the app hides what the server would refuse anyway.
+- A child's device gets notifications about the child's own things only:
+  reminders of events the child takes part in, the child's open tasks in the
+  evening (**Done** ticks them off as the child), and whether a parent
+  granted or declined the child's wish. Never requests to approve and never
+  the morning summary.
+
+### Changed
+
+- A member changed from adult to child keeps their devices; from the next
+  request on they have a child's rights. Before, the devices were revoked.
+- Event reminders also go to the children taking part, on their own devices.
+  The adults still get them as before.
+- A child's device cannot make calendar feed addresses: an adult makes one in
+  the panel. It can list and end its own.
+- `hubbub.send_digest` sends the morning summary to adults only, also when a
+  child is named.
 
 ## [1.3.0] - 2026-12-18
 

@@ -103,12 +103,15 @@ Assistant itself.
 - **Phone app**: an installable web app (from `https://hubbub.schuele-embedded.de`
   or served by your own Home Assistant at `/hubbub-app/`) that works offline and
   syncs from anywhere through a small, signed gateway. Phones never get access
-  to Home Assistant itself.
+  to Home Assistant itself. Children can have one too: their phone or tablet
+  acts as the child, ticks off their chores and asks for rewards, and never
+  approves anything.
 - **Notifications** on paired phones, on Android and on iPhone (from the home
   screen): event reminders, a morning summary, open tasks in the evening with a
   *Done* button, children's requests to approve, and messages
-  from automations. End-to-end encrypted with standard Web Push; see
-  [docs/notifications.md](docs/notifications.md).
+  from automations. A child's device hears only about the child's own events
+  and chores, and whether a wish was granted. End-to-end encrypted with
+  standard Web Push; see [docs/notifications.md](docs/notifications.md).
 - **Pairing** with a QR code or a short code, confirmed in Home Assistant by
   comparing four check digits; revoke devices any time
 - **Remote access safety**: a kill switch (`switch.hubbub_remote_access`), an
@@ -122,7 +125,8 @@ Assistant itself.
    ([recipes](docs/remote-access.md)).
 2. In the Hubbub panel, open *Devices*, enter the public address and turn on
    remote access. Check that the exposure check says everything is fine.
-3. *Add device*, pick the family member, and scan the QR code with the phone.
+3. *Add device*, pick the family member (a child too), and scan the QR code
+   with the phone.
    On iPhone, first add the app to the home screen and pair inside it.
 4. Compare the four digits on the phone with the ones in Home Assistant and
    confirm.
