@@ -27,6 +27,18 @@ from tests.push_receiver import PushReceiver
 ENDPOINT = "https://fcm.googleapis.com/fcm/send/anna-phone"
 
 
+@pytest.fixture(autouse=True)
+def midday(freezer: FrozenDateTimeFactory) -> None:
+    """Start every test at noon (the tests run in US/Pacific, 20:00 UTC).
+
+    The tests wait up to three hours of frozen time from "now". Started in
+    the three hours before the morning summary (07:00), such a wait ran across
+    it and one more push arrived than the test counts: two tests failed every
+    day in the early morning Pacific, which is the early afternoon in Europe.
+    """
+    freezer.move_to(datetime.now(dt_util.UTC).replace(hour=20, minute=0, second=0, microsecond=0))
+
+
 async def settle(hass: HomeAssistant, freezer: FrozenDateTimeFactory, delta: timedelta) -> None:
     freezer.tick(delta)
     async_fire_time_changed(hass)
