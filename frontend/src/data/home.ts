@@ -25,6 +25,15 @@ export interface HomeThing {
   max?: number | null;
   step?: number;
   unit?: string;
+  /** on the heating part: thermostats, and switches an admin put there (older Hubbub: undefined) */
+  heating?: boolean;
+  /** several thermostats acting as one: their entities (the first is the row's ID) */
+  members?: string[];
+}
+
+/** Whether a thing belongs with the heating (a heater's socket can, too). */
+export function isHeating(thing: HomeThing): boolean {
+  return thing.heating ?? thing.kind === "climate";
 }
 
 export interface HomeApi {
@@ -73,4 +82,20 @@ export function stepTarget(thing: HomeThing, from: number, direction: 1 | -1): n
   if (typeof thing.min === "number") next = Math.max(next, thing.min);
   if (typeof thing.max === "number") next = Math.min(next, thing.max);
   return Math.round(next * 10) / 10;
+}
+
+/** The picked entities as rows: one entity, or a group of thermostats (first one first). */
+export function homeRows(choice: { entity_ids: string[]; groups: string[][] }): string[][] {
+  const byFirst = new Map(choice.groups.map((group) => [group[0], group]));
+  const later = new Set(choice.groups.flatMap((group) => group.slice(1)));
+  return choice.entity_ids.filter((id) => !later.has(id)).map((id) => byFirst.get(id) ?? [id]);
+}
+
+/** The groups after the row ``id`` joined the row ``into`` (its thermostats go after). */
+export function joinGroups(rows: string[][], id: string, into: string): string[][] {
+  const moving = rows.find((row) => row[0] === id) ?? [id];
+  return rows
+    .filter((row) => row[0] !== id)
+    .map((row) => (row[0] === into ? [...row, ...moving] : row))
+    .filter((row) => row.length > 1);
 }

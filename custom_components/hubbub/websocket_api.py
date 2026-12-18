@@ -536,7 +536,11 @@ def ws_wall_lock(
 
 
 def _things_for(home: HomeControl, user: User) -> list[dict[str, Any]]:
-    return [t for t in home.things() if user.permissions.check_entity(t["id"], POLICY_READ)]
+    return [
+        t
+        for t in home.things()
+        if all(user.permissions.check_entity(e, POLICY_READ) for e in t.get("members", [t["id"]]))
+    ]
 
 
 @websocket_api.websocket_command({vol.Required("type"): "hubbub/home/subscribe"})
@@ -588,10 +592,15 @@ async def ws_home_act(
         connection.send_error(msg["id"], "invalid", "invalid_request")
         return
     entity_id = msg["entity_id"]
-    if not connection.user.permissions.check_entity(entity_id, POLICY_CONTROL):
+    home = entry.runtime_data.home
+    try:
+        members = home.members(entity_id)
+    except HomeError as err:
+        connection.send_error(msg["id"], "invalid", str(err))
+        return
+    if not all(connection.user.permissions.check_entity(e, POLICY_CONTROL) for e in members):
         connection.send_error(msg["id"], "unauthorized", "unauthorized")
         return
-    home = entry.runtime_data.home
     context = Context(user_id=connection.user.id)
     try:
         if on is not None:
@@ -689,7 +698,13 @@ async def ws_weather_select(
 async def ws_home_get(hass: HomeAssistant, entry: HubbubConfigEntry, msg: dict[str, Any]) -> Any:
     """The lights and thermostats picked for the phones, and all that could be."""
     home = entry.runtime_data.home
-    return {"entity_ids": home.entity_ids, "candidates": home.candidates()}
+    return {
+        "entity_ids": home.entity_ids,
+        "groups": home.groups,
+        "heating": home.heating,
+        "names": home.names,
+        "candidates": home.candidates(),
+    }
 
 
 @_admin(
@@ -698,11 +713,32 @@ async def ws_home_get(hass: HomeAssistant, entry: HubbubConfigEntry, msg: dict[s
         vol.Required("entity_ids"): vol.All(
             [vol.All(str, vol.Length(max=255))], vol.Length(max=200)
         ),
+        vol.Optional("groups"): vol.All(
+            [vol.All([vol.All(str, vol.Length(max=255))], vol.Length(max=20))],
+            vol.Length(max=60),
+        ),
+        vol.Optional("heating"): vol.All([vol.All(str, vol.Length(max=255))], vol.Length(max=60)),
+        vol.Optional("names"): vol.All(
+            {vol.All(str, vol.Length(max=255)): vol.All(str, vol.Length(max=200))},
+            vol.Length(max=60),
+        ),
     }
 )
 async def ws_home_select(hass: HomeAssistant, entry: HubbubConfigEntry, msg: dict[str, Any]) -> Any:
-    """Pick the lights, switches and thermostats the phones show and switch."""
-    return {"entity_ids": entry.runtime_data.home.async_select(msg["entity_ids"])}
+    """Pick what the phones, the wall and the displays show and switch.
+
+    Groups, switches with the heating and own names stay as they were unless given.
+    """
+    home = entry.runtime_data.home
+    chosen = home.async_select(
+        msg["entity_ids"], msg.get("groups"), msg.get("heating"), msg.get("names")
+    )
+    return {
+        "entity_ids": chosen,
+        "groups": home.groups,
+        "heating": home.heating,
+        "names": home.names,
+    }
 
 
 # ------------------------------------------------------------ notifications

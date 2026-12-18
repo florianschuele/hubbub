@@ -42,6 +42,9 @@
       },
       "meal_today": {
         "name": "Meal today"
+      },
+      "home": {
+        "name": "Lights and heating"
       }
     },
     "binary_sensor": {

@@ -9,7 +9,7 @@ import { avatarStyles, pictureStyles, sharedStyles } from "../components/styles"
 import { addDays, covers, dayStart, localDay, type Occurrence } from "../data/agenda";
 import { balance, bucket, byDue, memberName, reserved, responsible } from "../data/chores";
 import type { HaError, HaHome, HaWall, WallSession } from "../data/ha-transport";
-import type { HomeThing } from "../data/home";
+import { isHeating, type HomeThing } from "../data/home";
 import { addToList, ingredients, mainMeal, mealsOn } from "../data/meals";
 import { localToday } from "../data/recurrence";
 import type { Replica } from "../data/replica";
@@ -255,8 +255,8 @@ export class HubbubWallView extends LitElement {
 
   private tabs(): WallTab[] {
     const tabs: WallTab[] = ["overview", "calendar", "shopping"];
-    if (this.things.some((t) => t.kind !== "climate")) tabs.push("lights");
-    if (this.things.some((t) => t.kind === "climate")) tabs.push("heating");
+    if (this.things.some((t) => !isHeating(t))) tabs.push("lights");
+    if (this.things.some((t) => isHeating(t))) tabs.push("heating");
     return tabs;
   }
 

@@ -18,6 +18,12 @@ display once an adult has typed their PIN there. The display proves that with
 ``pin.display_proof`` (the PIN itself never leaves it) and then signs each
 request with the same key (``pin.display_request``), for two minutes after its
 last use, like the wall tablet. Shopping items and notes it may change freely.
+
+Lights and thermostats picked in the panel are on the display too: it reads
+them from ``sensor.hubbub_home`` and asks Hubbub to switch them
+(``home_switch``, ``home_temperature``), like everyone else, without a PIN.
+Hubbub switches only what is picked, so the display needs no permission to
+perform Home Assistant actions.
 """
 
 from __future__ import annotations
@@ -32,13 +38,14 @@ import secrets
 import time
 from typing import Any
 
-from homeassistant.core import Event, HomeAssistant, callback
+from homeassistant.core import Context, Event, HomeAssistant, callback
 from homeassistant.helpers import device_registry as dr
 
 from .domain import Household, Principal, RequestError, Role, new_ulid
 from .domain import display as display_format
 from .domain.pin import PinGuard, display_proof, display_request
-from .events import EVENT_PIN_LOCKED
+from .events import EVENT_HOME_ACTION, EVENT_PIN_LOCKED
+from .home import HomeControl, HomeError
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -91,6 +98,7 @@ class Displays:
         household: Household,
         guard: PinGuard | None = None,
         clock: Callable[[], float] | None = None,
+        home: HomeControl | None = None,
     ) -> None:
         """Bind to the household; call ``async_start`` to listen.
 
@@ -99,6 +107,7 @@ class Displays:
         """
         self._hass = hass
         self._household = household
+        self._home = home
         # looked up at each call, not bound once, so tests can move the time
         self._clock = clock or (lambda: time.monotonic())
         self._guard = guard or PinGuard()
@@ -330,6 +339,9 @@ class Displays:
                         new_ulid(),
                     )
                     principal = Principal(Role.SCREEN)
+                case "home_switch" | "home_temperature":
+                    self._home_act(info, action, data)
+                    return
                 case "unlock":
                     self._unlock(info, data)
                     return
@@ -448,6 +460,48 @@ class Displays:
         if result.status == "rejected":
             # already_done is the usual case: someone else was quicker.
             _LOGGER.debug("Display %s: %s rejected (%s)", info.name, action, result.error)
+
+    def _home_act(self, info: DisplayInfo, action: str, data: Any) -> None:
+        """A light or a thermostat tapped at a display: only what is picked."""
+        if self._home is None:
+            raise RequestError("unavailable")
+        row_id = _long(data, "entity")
+        try:
+            self._home.members(row_id)
+        except HomeError as err:
+            raise RequestError(str(err)) from err
+        change: dict[str, Any]
+        if action == "home_switch":
+            on = data.get("on")
+            if on not in ("on", "off"):
+                raise RequestError("invalid:on")
+            change = {"on": on == "on"}
+        else:
+            try:
+                temperature = float(_text(data, "temperature"))
+            except ValueError as err:
+                raise RequestError("invalid:temperature") from err
+            change = {"temperature": temperature}
+        self._hass.async_create_task(self._async_home_act(info, row_id, change))
+
+    async def _async_home_act(self, info: DisplayInfo, row_id: str, change: dict[str, Any]) -> None:
+        assert self._home is not None
+        context = Context()
+        try:
+            if "on" in change:
+                await self._home.async_switch(row_id, change["on"], context)
+            else:
+                await self._home.async_set_temperature(row_id, change["temperature"], context)
+        except HomeError as err:
+            info.last_error = str(err)
+            _LOGGER.debug("Display %s: %s not switched (%s)", info.name, row_id, err)
+            return
+        info.last_error = None
+        self._hass.bus.async_fire(
+            EVENT_HOME_ACTION,
+            {"device_id": info.device_id, "entity_id": row_id, **change},
+            context=context,
+        )
 
 
 def _text(data: Any, key: str, *, required: bool = True) -> str:

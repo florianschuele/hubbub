@@ -30,6 +30,10 @@ SIGNAL_CHANGED: Final = "hubbub_changed"
 CONF_WEATHER_ENTITY: Final = "weather_entity"
 # lights, switches and thermostats the phones may show and switch (picked in the panel)
 CONF_HOME_ENTITIES: Final = "home_entities"
+# thermostats that act as one row, switches shown with the heating, own names
+CONF_HOME_GROUPS: Final = "home_groups"
+CONF_HOME_HEATING: Final = "home_heating"
+CONF_HOME_NAMES: Final = "home_names"
 # a picked entity, or the pick, changed (debounced). Survives reloads of the entry.
 SIGNAL_HOME_CHANGED: Final = "hubbub_home_changed"
 CONF_DIGEST_TIME: Final = "digest_time"

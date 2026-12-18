@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { byArea, type HomeThing, stepTarget } from "../src/data/home";
+import { byArea, type HomeThing, homeRows, isHeating, joinGroups, stepTarget } from "../src/data/home";
 
 const thing = (id: string, area: string | null, extra: Partial<HomeThing> = {}): HomeThing => ({
   id,
@@ -49,5 +49,45 @@ describe("stepTarget", () => {
 
   it("takes half a degree when the thermostat does not say", () => {
     expect(stepTarget(thing("plain", null), 20, 1)).toBe(20.5);
+  });
+});
+
+describe("rows, groups and the heating", () => {
+  const choice = {
+    entity_ids: ["light.kitchen", "climate.living", "switch.heater", "climate.window", "climate.hall"],
+    groups: [["climate.living", "climate.window"]],
+  };
+
+  it("makes one row of a group, where its first thermostat was picked", () => {
+    expect(homeRows(choice)).toEqual([
+      ["light.kitchen"],
+      ["climate.living", "climate.window"],
+      ["switch.heater"],
+      ["climate.hall"],
+    ]);
+  });
+
+  it("joins a row into another, and keeps only real groups", () => {
+    expect(joinGroups(homeRows(choice), "climate.hall", "climate.living")).toEqual([
+      ["climate.living", "climate.window", "climate.hall"],
+    ]);
+    // a group joining another brings all its thermostats
+    const rows = [["climate.a", "climate.b"], ["climate.c"], ["light.x"]];
+    expect(joinGroups(rows, "climate.a", "climate.c")).toEqual([["climate.c", "climate.a", "climate.b"]]);
+  });
+
+  it("puts thermostats and the switches an admin chose with the heating", () => {
+    const thing = (kind: HomeThing["kind"], heating?: boolean): HomeThing => ({
+      id: "x",
+      name: "x",
+      area: null,
+      kind,
+      reachable: true,
+      heating,
+    });
+    expect(isHeating(thing("climate"))).toBe(true); // an older Hubbub says nothing
+    expect(isHeating(thing("switch"))).toBe(false);
+    expect(isHeating(thing("switch", true))).toBe(true);
+    expect(isHeating(thing("light", false))).toBe(false);
   });
 });

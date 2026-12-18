@@ -208,6 +208,18 @@ export interface HomeCandidate {
   domain: string;
 }
 
+/** What an admin picked for phones, the wall and displays, and what could be. */
+export interface HomeChoice {
+  entity_ids: string[];
+  /** thermostats acting as one row; the first one is the row */
+  groups: string[][];
+  /** switches shown with the heating */
+  heating: string[];
+  /** rows' own names */
+  names: Record<string, string>;
+  candidates: HomeCandidate[];
+}
+
 export class HaAdmin {
   constructor(private readonly connection: HaConnection) {}
 
@@ -253,10 +265,13 @@ export class HaAdmin {
   selectWeather = (entityId: string | null) =>
     this.call<{ entity_id: string | null }>("hubbub/weather/select", { entity_id: entityId });
   /** What the phones show on their Home tab, and what could be picked. */
-  homeGet = () =>
-    this.call<{ entity_ids: string[]; candidates: HomeCandidate[] }>("hubbub/home/get");
-  homeSelect = (entityIds: string[]) =>
-    this.call<{ entity_ids: string[] }>("hubbub/home/select", { entity_ids: entityIds });
+  homeGet = () => this.call<HomeChoice>("hubbub/home/get");
+  /** Groups, switches with the heating and names stay as they are when not given. */
+  homeSelect = (entityIds: string[], extras: Partial<Pick<HomeChoice, "groups" | "heating" | "names">> = {}) =>
+    this.call<Omit<HomeChoice, "candidates">>("hubbub/home/select", {
+      entity_ids: entityIds,
+      ...Object.fromEntries(Object.entries(extras).filter(([, value]) => value !== undefined)),
+    });
   notificationTimes = () => this.call<NotificationTimes>("hubbub/notifications/get");
   setNotificationTimes = (times: Partial<NotificationTimes>) =>
     this.call<NotificationTimes>("hubbub/notifications/update", times);

@@ -117,7 +117,9 @@ async def test_an_admin_picks_what_the_phones_show(
         "kind": "light",
         "reachable": True,
         "on": True,
+        "heating": False,
     }
+    assert things["climate.living"]["heating"] is True
     assert things["switch.tree"]["kind"] == "switch"
     assert things["switch.tree"]["on"] is False
     living = things["climate.living"]

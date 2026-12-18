@@ -10,8 +10,10 @@ import type {
   GatewaySnapshot,
   HaAdmin,
   HomeCandidate,
+  HomeChoice,
   NotificationTimes,
 } from "../data/ha-transport";
+import { homeRows, joinGroups } from "../data/home";
 import type { Replica } from "../data/replica";
 import type { Member } from "../data/types";
 import type { Key, Localize } from "../localize";
@@ -47,7 +49,7 @@ export class HubbubDevicesView extends LitElement {
   declare times: NotificationTimes | undefined;
   declare tested: Record<string, string>;
   /** the lights and thermostats picked for the phones; undefined: an older Hubbub */
-  declare home: { entity_ids: string[]; candidates: HomeCandidate[] } | undefined;
+  declare home: HomeChoice | undefined;
   declare homeSearch: string;
 
   private unsubscribe?: () => Promise<void>;
@@ -389,18 +391,95 @@ export class HubbubDevicesView extends LitElement {
             </details>`,
           )
         : html`<p class="empty">${t("home.none_found")}</p>`}
+      ${this.renderArrangement(home)}
     </section>`;
+  }
+
+  /** The picked rows: names of their own, a socket with the heating, thermostats as one. */
+  private renderArrangement(home: HomeChoice) {
+    const t = this.localize;
+    const rows = homeRows(home);
+    if (!rows.length) return nothing;
+    const byId = new Map(home.candidates.map((c) => [c.entity_id, c]));
+    const nameOf = (id: string) => byId.get(id)?.name ?? id;
+    const thermostats = rows.filter((row) => row[0].startsWith("climate."));
+    return html`<details class="area arrangement">
+      <summary>${t("home.arrange")}</summary>
+      <p class="muted small">${t("home.arrange_hint")}</p>
+      ${rows.map((row) => {
+        const id = row[0];
+        const climate = id.startsWith("climate.");
+        const others = thermostats.filter((other) => other[0] !== id);
+        return html`<div class="arranged">
+          <label class="grow">
+            <span class="muted small">${row.map(nameOf).join(" + ")}</span>
+            <input name="name" maxlength="40" .value=${home.names[id] ?? ""} placeholder=${nameOf(id)}
+              ?disabled=${this.busy} aria-label=${t("home.name")}
+              @change=${(e: Event) => void this.nameHome(id, (e.target as HTMLInputElement).value)} />
+          </label>
+          ${!climate
+            ? html`<label class="check">
+                <input type="checkbox" .checked=${home.heating.includes(id)} ?disabled=${this.busy}
+                  @change=${(e: Event) => void this.heatingHome(id, (e.target as HTMLInputElement).checked)} />
+                ${t("home.with_heating")}
+              </label>`
+            : row.length > 1
+              ? html`<button class="text" ?disabled=${this.busy} @click=${() => void this.splitHome(id)}>
+                  ${t("home.separate")}</button>`
+              : others.length
+                ? html`<select aria-label=${t("home.together_with")} ?disabled=${this.busy}
+                    @change=${(e: Event) => void this.joinHome(id, (e.target as HTMLSelectElement).value)}>
+                    <option value="" selected>${t("home.together_with")}</option>
+                    ${others.map((other) => html`<option value=${other[0]}>
+                      ${home.names[other[0]] ?? other.map(nameOf).join(" + ")}</option>`)}
+                  </select>`
+                : nothing}
+        </div>`;
+      })}
+    </details>`;
   }
 
   private async pickHome(entityId: string, on: boolean) {
     if (!this.home) return;
     const now = this.home.entity_ids.filter((id) => id !== entityId);
     if (on) now.push(entityId);
+    await this.saveHome({ entity_ids: now });
+  }
+
+  private async nameHome(id: string, name: string) {
+    if (!this.home) return;
+    await this.saveHome({ names: { ...this.home.names, [id]: name.trim() } });
+  }
+
+  private async heatingHome(id: string, on: boolean) {
+    if (!this.home) return;
+    const heating = this.home.heating.filter((other) => other !== id);
+    if (on) heating.push(id);
+    await this.saveHome({ heating });
+  }
+
+  /** This thermostat (row) joins another row; −/+ then sets them all. */
+  private async joinHome(id: string, into: string) {
+    if (!this.home || !into) return;
+    await this.saveHome({ groups: joinGroups(homeRows(this.home), id, into) });
+  }
+
+  private async splitHome(id: string) {
+    if (!this.home) return;
+    await this.saveHome({ groups: this.home.groups.filter((group) => group[0] !== id) });
+  }
+
+  private async saveHome(change: Partial<Omit<HomeChoice, "candidates">>) {
+    if (!this.home) return;
     this.busy = true;
     this.error = undefined;
     try {
-      const { entity_ids } = await this.admin.homeSelect(now);
-      this.home = { ...this.home, entity_ids };
+      const saved = await this.admin.homeSelect(change.entity_ids ?? this.home.entity_ids, {
+        groups: change.groups,
+        heating: change.heating,
+        names: change.names,
+      });
+      this.home = { ...this.home, ...saved };
     } catch (err) {
       this.error = errorMessage(err);
     } finally {
@@ -592,6 +671,25 @@ export class HubbubDevicesView extends LitElement {
       }
       details.area label.check {
         margin: 4px 0 4px 8px;
+      }
+      details.arrangement summary {
+        font-weight: 500;
+      }
+      .arranged {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: flex-end;
+        gap: 8px 16px;
+        padding: 6px 0 6px 8px;
+      }
+      .arranged label.grow {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        min-width: 220px;
+      }
+      .arranged label.check {
+        margin: 0;
       }
       summary h2 {
         display: inline;

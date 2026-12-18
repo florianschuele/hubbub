@@ -125,7 +125,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: HubbubConfigEntry) -> bo
     notifier = Notifier(hass, entry, household, remote.state)
     wall = WallSessions()
     # one guard for both: wrong PINs at a display and at the wall count together
-    displays = Displays(hass, household, wall.guard)
+    displays = Displays(hass, household, wall.guard, home=home)
     entry.runtime_data = HubbubData(
         household, storage, remote, wall, mirror, weather, notifier, displays, home
     )

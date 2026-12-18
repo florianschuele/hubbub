@@ -1,7 +1,7 @@
 import { css, html, LitElement, nothing } from "lit";
 import { define } from "../components/define";
 
-import { byArea, type HomeApi, type HomeThing, stepTarget } from "../data/home";
+import { byArea, type HomeApi, type HomeThing, isHeating, stepTarget } from "../data/home";
 import type { Localize } from "../localize";
 import { sharedStyles } from "../components/styles";
 
@@ -76,8 +76,8 @@ export class HubbubHomeView extends LitElement {
 
   override render() {
     const t = this.localize;
-    const lights = this.things.filter((thing) => thing.kind !== "climate");
-    const heating = this.things.filter((thing) => thing.kind === "climate");
+    const lights = this.things.filter((thing) => !isHeating(thing));
+    const heating = this.things.filter(isHeating);
     const part: Part = this.only ?? (!heating.length ? "lights" : !lights.length ? "heating" : this.showing);
     return html`
       ${lights.length && heating.length && !this.only
@@ -97,9 +97,16 @@ export class HubbubHomeView extends LitElement {
       ${byArea(part === "lights" ? lights : heating).map(
         ([area, things]) => html`<section>
           <h3>${area ?? t("home.no_area")}</h3>
-          <div class=${part === "lights" ? "tiles" : "rows"}>
-            ${things.map((thing) => (part === "lights" ? this.renderTile(thing) : this.renderThermostat(thing)))}
-          </div>
+          ${part === "lights"
+            ? html`<div class="tiles">${things.map((thing) => this.renderTile(thing))}</div>`
+            : html`<div class="rows">
+                  ${things.filter((thing) => thing.kind === "climate").map((thing) => this.renderThermostat(thing))}
+                </div>
+                ${things.some((thing) => thing.kind !== "climate")
+                  ? html`<div class="tiles with-heating">
+                      ${things.filter((thing) => thing.kind !== "climate").map((thing) => this.renderTile(thing))}
+                    </div>`
+                  : nothing}`}
         </section>`,
       )}
     `;
@@ -307,6 +314,9 @@ export class HubbubHomeView extends LitElement {
         display: flex;
         flex-direction: column;
         gap: 10px;
+      }
+      .rows + .tiles {
+        margin-top: 10px;
       }
       .thermostat {
         display: flex;

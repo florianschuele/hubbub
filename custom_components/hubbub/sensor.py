@@ -1,4 +1,4 @@
-"""Sensors: paired phones, points and open tasks per member, today's overview and meal."""
+"""Sensors: paired phones, points and open tasks per member, today, the meal, lights and heating."""
 
 from __future__ import annotations
 
@@ -34,7 +34,7 @@ async def async_setup_entry(
     # a PIN typed at a display: the display reads how it went from this sensor
     entry.async_on_unload(entry.runtime_data.displays.listen(today.refresh))
     meal = MealSensor(entry, household)
-    async_add_entities([PairedDevicesSensor(entry), today, meal])
+    async_add_entities([PairedDevicesSensor(entry), today, meal, HomeSensor(entry)])
     entities: dict[str, list[MemberSensor]] = {}
 
     @callback
@@ -294,3 +294,51 @@ class MealSensor(SensorEntity):
             "notes": meal["notes"],
             "url": meal["url"],
         }
+
+
+class HomeSensor(SensorEntity):
+    """The lights and thermostats picked in the panel, with their states, for displays.
+
+    The state is how many rows there are; ``display`` holds them for ESP32
+    displays (``HomeControl.display_payload``). It follows the entities on its
+    own, apart from the household, so a light going on wakes no display's
+    overview.
+    """
+
+    _attr_has_entity_name = True
+    _attr_should_poll = False
+    _attr_translation_key = "home"
+    _attr_icon = "mdi:lightbulb-group"
+    # every light switched would end up in the history
+    _unrecorded_attributes = frozenset({"display"})
+
+    def __init__(self, entry: HubbubConfigEntry) -> None:
+        """Bind to the entry's picked entities."""
+        self._entry = entry
+        self._attr_unique_id = f"{entry.entry_id}_home"
+        self._attr_device_info = device_info(entry)
+        # a fixed ID, so a display finds it without being told (see TodaySensor)
+        self.entity_id = "sensor.hubbub_home"
+        self._payload: dict[str, Any] = {"v": 1, "h": []}
+
+    async def async_added_to_hass(self) -> None:
+        """Follow the picked entities."""
+        self._payload = self._entry.runtime_data.home.display_payload()
+        self.async_on_remove(self._entry.runtime_data.home.subscribe(self.refresh))
+
+    @callback
+    def refresh(self) -> None:
+        """Recompute and write the state if the entity is live."""
+        if self.hass is not None and self.entity_id:
+            self._payload = self._entry.runtime_data.home.display_payload()
+            self.async_write_ha_state()
+
+    @property
+    def native_value(self) -> int:
+        """How many lights, switches and thermostats are picked."""
+        return len(self._payload["h"])
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """The rows and states, for displays."""
+        return {"display": display_format.encode(self._payload)}
