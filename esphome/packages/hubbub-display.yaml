@@ -15,7 +15,7 @@
 substitutions:
   # Where the hubbub_display component comes from; use the same ref as above.
   hubbub_components: github://florianschuele/hubbub@main
-  hubbub_version: "1.1.0"
+  hubbub_version: "1.2.0"
   hubbub_entity: sensor.hubbub_today
   hubbub_dark: "false"
   hubbub_accent: "#3f88c5"
