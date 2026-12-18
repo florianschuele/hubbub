@@ -77,12 +77,15 @@ font:
     glyphsets: [GF_Latin_Core]
     bpp: 4
     # Symbols on buttons and on the keyboard (add, close, check, backspace,
-    # keyboard, shift, pictures) and on the tabs (home, calendar, done, cart).
+    # keyboard, shift, pictures), on the tabs (home, calendar, done, cart) and
+    # on the home tab.
     extras:
       - file: gfonts://Material Symbols Rounded
         glyphs:
           - "\U0000e145\U0000e5cd\U0000e5ca\U0000e14a\U0000e312\U0000e5d8\U0000e5c3"
           - "\U0000e88a\U0000ebcc\U0000e2e6\U0000e8cc"
+          # the home tab: bulb, plug, thermostat, minus
+          - "\U0000e0f0\U0000e63c\U0000e1ff\U0000e15b"
   # Pictures for things to buy, so children who cannot read yet can add them,
   # and for chores and rewards. The same emoji as QUICK_ITEMS, TASK_PICTURES and
   # REWARD_PICTURES in custom_components/hubbub/domain/display.py, each once.
@@ -184,6 +187,19 @@ hubbub_display:
           wish: !lambda return wish;
           answer: !lambda return answer;
           auth: !lambda return auth;
+  # The home tab: for these, Home Assistant must allow the device to perform
+  # actions (Settings > Devices > ESPHome > the display > Configure).
+  on_home_switch:
+    - homeassistant.action:
+        action: !lambda 'return on == "on" ? std::string("homeassistant.turn_on") : std::string("homeassistant.turn_off");'
+        data:
+          entity_id: !lambda return entity;
+  on_home_temperature:
+    - homeassistant.action:
+        action: climate.set_temperature
+        data:
+          entity_id: !lambda return entity;
+          temperature: !lambda return temperature;
   on_edit_item:
     - homeassistant.event:
         event: esphome.hubbub

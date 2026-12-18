@@ -37,6 +37,15 @@ static const int KIND_WISHES = 14;    // "Wishes" for an adult on the tasks tab
 static const int KIND_NOTE = 15;      // a note on the today tab (held to change it)
 static const int KIND_EVENT = 16;     // an event (index: day * EVENT_STRIDE + n), held to change it
 static const int KIND_DELETE = 17;    // the trash on a sheet that changes something
+static const int KIND_HOME = 18;      // on the home tab (index: thing * HOME_STRIDE + HOME_*)
+static const size_t HOME_STRIDE = 4;
+static const int HOME_SWITCH = 0;
+static const int HOME_DOWN = 1;
+static const int HOME_UP = 2;
+static const float HOME_STEP = 0.5f;          // degrees per tap on - or +
+static const uint32_t HOME_SEND_MS = 1200;    // after the last tap on - or +
+static const uint32_t YELLOW = 0xf6c945;      // a light that is on
+static const uint32_t WARM = 0xf28c38;        // a thermostat that heats
 static const int FORM_SHOP = 0;
 static const int FORM_NOTE = 1;
 static const int FORM_TASK = 2;
@@ -81,13 +90,15 @@ static const uint8_t DIRTY_TASKS = 4;
 static const uint8_t DIRTY_SHOPPING = 8;
 static const uint8_t DIRTY_ADD = 16;
 static const uint8_t DIRTY_WEEK = 32;
-static const uint8_t DIRTY_TABS = DIRTY_TODAY | DIRTY_WEEK | DIRTY_TASKS | DIRTY_SHOPPING;
-static const uint8_t DIRTY_ALL = 63;
+static const uint8_t DIRTY_HOME = 64;
+static const uint8_t DIRTY_TABS = DIRTY_TODAY | DIRTY_WEEK | DIRTY_TASKS | DIRTY_SHOPPING | DIRTY_HOME;
+static const uint8_t DIRTY_ALL = 127;
 static const int TAB_TODAY = 0;
 static const int TAB_WEEK = 1;
 static const int TAB_TASKS = 2;
 static const int TAB_SHOPPING = 3;
-static const int TABS = 4;
+static const int TAB_HOME = 4;  // only with things to show on it
+static const int TABS = 5;
 
 static int tab_of(int kind) {
   switch (kind) {
@@ -115,6 +126,10 @@ static const char *const SYMBOL_HOME = "\xEE\xA2\x8A";       // U+E88A
 static const char *const SYMBOL_WEEK = "\xEE\xAF\x8C";       // U+EBCC
 static const char *const SYMBOL_TASKS = "\xEE\x8B\xA6";      // U+E2E6
 static const char *const SYMBOL_CART = "\xEE\xA3\x8C";       // U+E8CC
+static const char *const SYMBOL_BULB = "\xEE\x83\xB0";       // U+E0F0
+static const char *const SYMBOL_PLUG = "\xEE\x98\xBC";       // U+E63C
+static const char *const SYMBOL_THERMOSTAT = "\xEE\x87\xBF"; // U+E1FF
+static const char *const SYMBOL_REMOVE = "\xEE\x85\x9B";     // U+E15B
 
 // The keyboard. \x01 is shift, \x02 backspace, \x03 "put it on the list".
 static const int KB_LOWER = 0;
@@ -218,6 +233,26 @@ void HubbubDisplay::setup() {
   this->source_->add_on_state_callback([this](const std::string &state) { this->pending_json_ = state; });
   if (!this->source_->state.empty())
     this->pending_json_ = this->source_->state;
+#if defined(USE_API) && defined(USE_API_HOMEASSISTANT_STATES)
+  // The home tab follows its entities like a homeassistant sensor does.
+  if (api::global_api_server != nullptr) {
+    for (size_t i = 0; i < this->home_.size(); i++) {
+      for (size_t j = 0; j < this->home_[i].entities.size(); j++) {
+        std::vector<std::string> attributes{""};
+        if (this->home_[i].climate)
+          attributes.insert(attributes.end(), {"current_temperature", "temperature", "min_temp", "max_temp"});
+        for (const auto &attribute : attributes) {
+          std::function<void(StringRef)> callback = [this, i, j, attribute](StringRef value) {
+            this->set_home_state(i, j, attribute, value.str());
+          };
+          api::global_api_server->subscribe_home_assistant_state(
+              this->home_[i].entities[j],
+              attribute.empty() ? optional<std::string>() : optional<std::string>(attribute), std::move(callback));
+        }
+      }
+    }
+  }
+#endif
 }
 
 void HubbubDisplay::dump_config() {
@@ -238,6 +273,7 @@ void HubbubDisplay::loop() {
     this->parse_(json);
   }
   this->expire_taps_();
+  this->home_loop_();
   this->pin_loop_();
   if (this->toast_shown_ && millis() - this->toast_at_ >= FEEDBACK_MS) {
     this->toast_shown_ = false;
@@ -638,6 +674,9 @@ void HubbubDisplay::tapped(Row *row) {
     case KIND_DELETE:
       this->delete_();
       return;
+    case KIND_HOME:
+      this->home_tapped_(row->index / HOME_STRIDE, static_cast<int>(row->index % HOME_STRIDE));
+      return;
     case KIND_MEAL: {
       size_t day = row->index / MEAL_STRIDE, n = row->index % MEAL_STRIDE;
       const std::vector<Meal> *meals = day == TODAY_MEALS          ? &this->meals_
@@ -970,6 +1009,15 @@ void HubbubDisplay::build_() {
   this->week_tab_ = lv_tabview_add_tab(this->tabview_, "Week");
   this->tasks_tab_ = lv_tabview_add_tab(this->tabview_, "Tasks");
   this->shopping_tab_ = lv_tabview_add_tab(this->tabview_, "Shopping");
+  if (!this->home_.empty()) {
+    this->home_tab_ = lv_tabview_add_tab(this->tabview_, "Home");
+    lv_obj_set_flex_flow(this->home_tab_, LV_FLEX_FLOW_ROW_WRAP);
+    lv_obj_set_scrollbar_mode(this->home_tab_, LV_SCROLLBAR_MODE_ACTIVE);
+    // five tabs: the words do not fit next to the symbols on a 7" screen
+    if (this->lvgl_ != nullptr && lv_display_get_horizontal_resolution(this->lvgl_->get_disp()) < 1000)
+      this->tab_symbols_only_ = true;
+    this->tab_symbols_ = this->tab_symbols_ && has_glyph(large, SYMBOL_BULB);
+  }
   uint32_t count = lv_obj_get_child_count(bar);
   for (uint32_t i = 0; i < count; i++) {
     lv_obj_t *button = lv_obj_get_child(bar, i);
@@ -984,7 +1032,9 @@ void HubbubDisplay::build_() {
     lv_obj_set_style_bg_color(button, lv_color_hex(this->accent_), LV_STATE_PRESSED);
     lv_obj_set_style_bg_opa(button, LV_OPA_10, LV_STATE_PRESSED);
   }
-  for (lv_obj_t *tab : {this->today_tab_, this->week_tab_, this->tasks_tab_, this->shopping_tab_}) {
+  for (lv_obj_t *tab : {this->today_tab_, this->week_tab_, this->tasks_tab_, this->shopping_tab_, this->home_tab_}) {
+    if (tab == nullptr)
+      continue;
     lv_obj_set_style_pad_all(tab, 12, 0);
     lv_obj_set_style_pad_row(tab, 10, 0);
     lv_obj_set_style_pad_column(tab, 12, 0);
@@ -1071,7 +1121,11 @@ void HubbubDisplay::render_next_() {
   if ((this->dirty_ & DIRTY_TABS) == 0)
     return;
   // The tab on screen first; the others in the next passes.
-  static const uint8_t BITS[TABS] = {DIRTY_TODAY, DIRTY_WEEK, DIRTY_TASKS, DIRTY_SHOPPING};
+  static const uint8_t BITS[TABS] = {DIRTY_TODAY, DIRTY_WEEK, DIRTY_TASKS, DIRTY_SHOPPING, DIRTY_HOME};
+  if (this->home_tab_ == nullptr)
+    this->dirty_ &= ~DIRTY_HOME;
+  if ((this->dirty_ & DIRTY_TABS) == 0)
+    return;
   int active = static_cast<int>(lv_tabview_get_tab_active(this->tabview_));
   int tab = (active < TABS && (this->dirty_ & BITS[active])) ? active : -1;
   for (int i = 0; tab < 0 && i < TABS; i++) {
@@ -1102,6 +1156,14 @@ void HubbubDisplay::render_next_() {
       lv_obj_scroll_to_y(this->task_list_, scroll, LV_ANIM_OFF);
       break;
     }
+    case TAB_HOME: {
+      int32_t scroll = lv_obj_get_scroll_y(this->home_tab_);
+      lv_obj_clean(this->home_tab_);
+      this->render_home_();
+      lv_obj_update_layout(this->home_tab_);
+      lv_obj_scroll_to_y(this->home_tab_, scroll, LV_ANIM_OFF);
+      break;
+    }
     default: {
       int32_t scroll = lv_obj_get_scroll_y(this->shopping_tab_);
       lv_obj_clean(this->shopping_tab_);
@@ -1119,6 +1181,12 @@ void HubbubDisplay::render_header_() {
   lv_tabview_set_tab_text(this->tabview_, TAB_WEEK, this->tab_text_(SYMBOL_WEEK, "week").c_str());
   lv_tabview_set_tab_text(this->tabview_, TAB_TASKS, this->tab_text_(SYMBOL_TASKS, "tasks").c_str());
   lv_tabview_set_tab_text(this->tabview_, TAB_SHOPPING, this->tab_text_(SYMBOL_CART, "shopping").c_str());
+  if (this->home_tab_ != nullptr) {
+    std::string home = this->tab_symbols_only_ ? SYMBOL_BULB
+                       : this->tab_symbols_    ? std::string(SYMBOL_BULB) + " " + this->label_or_("home", "Home")
+                                               : this->label_or_("home", "Home");
+    lv_tabview_set_tab_text(this->tabview_, TAB_HOME, home.c_str());
+  }
   // no week from an older Hubbub: no button for it
   lv_obj_set_hidden(lv_obj_get_child(lv_tabview_get_tab_bar(this->tabview_), TAB_WEEK), !this->has_week_);
   this->last_minute_ = -1;  // the clock format may have changed
@@ -1373,6 +1441,249 @@ void HubbubDisplay::decide_(size_t index, bool yes) {
   this->unlocked_at_ = millis();
   this->toast_(this->label_text_(yes ? "granted" : "declined"), yes ? GREEN : RED);
   this->dirty_ |= DIRTY_ADD | DIRTY_TASKS;
+}
+
+// ------------------------------------------------------------------ the home tab
+
+void HubbubDisplay::add_home(const std::string &entities, const std::string &name, const std::string &section) {
+  HomeThing thing;
+  thing.ids = entities;
+  size_t start = 0;
+  while (start <= entities.size()) {
+    size_t comma = entities.find(',', start);
+    std::string id = entities.substr(start, comma == std::string::npos ? std::string::npos : comma - start);
+    if (!id.empty())
+      thing.entities.push_back(id);
+    if (comma == std::string::npos)
+      break;
+    start = comma + 1;
+  }
+  thing.name = name;
+  thing.section = section;
+  thing.climate = !thing.entities.empty() && thing.entities[0].rfind("climate.", 0) == 0;
+  thing.states.resize(thing.entities.size());
+  this->home_.push_back(std::move(thing));
+}
+
+void HubbubDisplay::set_home_state(size_t index, size_t entity, const std::string &attribute,
+                                   const std::string &value) {
+  if (index >= this->home_.size() || entity >= this->home_[index].states.size())
+    return;
+  HomeThing &thing = this->home_[index];
+  HomeState &state = thing.states[entity];
+  if (attribute.empty()) {
+    state.state = value;
+    if (thing.switched >= 0 && value == (thing.switched ? "on" : "off"))
+      thing.switched = -1;  // Home Assistant agrees
+  } else {
+    char *end = nullptr;
+    float number = strtof(value.c_str(), &end);
+    if (end == value.c_str())
+      number = NAN;  // "None": not known
+    if (attribute == "current_temperature") {
+      state.current = number;
+    } else if (attribute == "temperature") {
+      state.target = number;
+      if (!std::isnan(thing.wanted) && thing.wanted_sent && !std::isnan(number) && std::fabs(number - thing.wanted) < 0.05f)
+        thing.wanted = NAN;
+    } else if (attribute == "min_temp") {
+      state.min = number;
+    } else if (attribute == "max_temp") {
+      state.max = number;
+    }
+  }
+  this->dirty_ |= DIRTY_HOME;
+}
+
+bool HubbubDisplay::home_on_(const HomeThing &thing) const {
+  if (thing.switched >= 0)
+    return thing.switched == 1;
+  return std::any_of(thing.states.begin(), thing.states.end(), [](const HomeState &s) { return s.state == "on"; });
+}
+
+float HubbubDisplay::home_target_(const HomeThing &thing) const {
+  if (!std::isnan(thing.wanted))
+    return thing.wanted;
+  for (const auto &state : thing.states) {
+    if (!std::isnan(state.target))
+      return state.target;
+  }
+  return NAN;
+}
+
+std::string HubbubDisplay::label_or_(const char *key, const char *fallback) const {
+  // an older Hubbub does not have the home tab's words
+  return this->labels_.count(key) ? this->label_text_(key) : std::string(fallback);
+}
+
+std::string HubbubDisplay::degrees_(float value) const {
+  if (std::isnan(value))
+    return "–";
+  char text[16];
+  snprintf(text, sizeof(text), "%.1f", value);
+  std::string shown = text;
+  std::string point = this->label_or_("decimal", ".");
+  size_t at = shown.find('.');
+  if (at != std::string::npos && point != ".")
+    shown.replace(at, 1, point);
+  return shown + "°";
+}
+
+void HubbubDisplay::home_tapped_(size_t index, int what) {
+  if (index >= this->home_.size())
+    return;
+  HomeThing &thing = this->home_[index];
+  if (what == HOME_SWITCH) {
+    bool on = !this->home_on_(thing);
+    ESP_LOGI(TAG, "Home: %s %s", thing.name.c_str(), on ? "on" : "off");
+    thing.switched = on ? 1 : 0;
+    thing.switched_at = millis();
+    for (auto *trigger : this->on_home_switch_)
+      trigger->trigger(thing.ids, on ? "on" : "off");
+  } else {
+    float target = this->home_target_(thing);
+    if (std::isnan(target))
+      return;
+    target = std::round(target / HOME_STEP) * HOME_STEP + (what == HOME_UP ? HOME_STEP : -HOME_STEP);
+    // within what every one of them takes
+    for (const auto &state : thing.states) {
+      if (!std::isnan(state.min))
+        target = std::max(target, state.min);
+      if (!std::isnan(state.max))
+        target = std::min(target, state.max);
+    }
+    thing.wanted = target;
+    thing.wanted_at = millis();
+    thing.wanted_sent = false;
+  }
+  this->dirty_ |= DIRTY_HOME;
+}
+
+void HubbubDisplay::home_loop_() {
+  uint32_t now = millis();
+  for (auto &thing : this->home_) {
+    if (thing.switched >= 0 && now - thing.switched_at >= PENDING_MS) {
+      thing.switched = -1;  // Home Assistant did not follow (no permission?): show what it says
+      this->dirty_ |= DIRTY_HOME;
+    }
+    if (std::isnan(thing.wanted))
+      continue;
+    if (!thing.wanted_sent && now - thing.wanted_at >= HOME_SEND_MS) {
+      char value[12];
+      snprintf(value, sizeof(value), "%.1f", thing.wanted);
+      ESP_LOGI(TAG, "Home: %s to %s", thing.name.c_str(), value);
+      for (auto *trigger : this->on_home_temperature_)
+        trigger->trigger(thing.ids, value);
+      thing.wanted_sent = true;
+      thing.wanted_at = now;
+    } else if (thing.wanted_sent && now - thing.wanted_at >= PENDING_MS) {
+      thing.wanted = NAN;
+      this->dirty_ |= DIRTY_HOME;
+    }
+  }
+}
+
+void HubbubDisplay::render_home_() {
+  uint32_t text = this->color_(0x1b1f23, 0xe8eaed);
+  uint32_t muted = this->color_(0x6b7280, 0x9aa0a6);
+  const lv_font_t *small = this->font_small_->get_lv_font();
+  const lv_font_t *body = this->font_body_->get_lv_font();
+  const lv_font_t *large = this->font_large_->get_lv_font();
+  auto &rows = this->rows_[TAB_HOME];
+  // as many tiles in a row as fit; a thermostat takes two
+  int32_t width = lv_obj_get_content_width(this->home_tab_);
+  int32_t columns = std::max<int32_t>(2, (width + 12) / 180);
+  int32_t tile = (width - (columns - 1) * 12) / columns;
+  auto clickable = [&](lv_obj_t *obj, size_t index, int what) {
+    lv_obj_set_clickable(obj, true);
+    lv_obj_set_style_bg_color(obj, lv_color_hex(this->color_(0xe3e7ec, 0x2a2f35)), LV_STATE_PRESSED);
+    rows.push_back(std::unique_ptr<Row>(new Row{this, KIND_HOME, index * HOME_STRIDE + what, obj}));
+    lv_obj_add_event_cb(obj, on_click, LV_EVENT_CLICKED, rows.back().get());
+  };
+  auto round = [&](lv_obj_t *parent, const char *symbol, const char *fallback, size_t index, int what) {
+    lv_obj_t *button = this->dot_(parent, 56, this->color_(0xe3e7ec, 0x2a2f35));
+    lv_obj_center(this->label_(button, this->symbol_(symbol, fallback), large, text));
+    clickable(button, index, what);
+  };
+
+  std::string section = "\x01";
+  for (size_t i = 0; i < this->home_.size(); i++) {
+    const HomeThing &thing = this->home_[i];
+    if (thing.section != section) {
+      section = thing.section;
+      if (!section.empty()) {
+        lv_obj_t *heading = this->label_(this->home_tab_, section, body, muted);
+        lv_obj_set_width(heading, LV_PCT(100));
+        if (i > 0)
+          lv_obj_set_style_pad_top(heading, 8, 0);
+      }
+    }
+    bool reachable = std::any_of(thing.states.begin(), thing.states.end(), [](const HomeState &s) {
+      return !s.state.empty() && s.state != "unavailable" && s.state != "unknown";
+    });
+    lv_obj_t *box = this->card_(this->home_tab_);
+    lv_obj_set_style_pad_all(box, 10, 0);
+    if (!thing.climate) {
+      // a light or a switch: the whole tile switches it
+      bool on = this->home_on_(thing);
+      bool light = thing.entities[0].rfind("light.", 0) == 0;
+      lv_obj_set_size(box, tile, LV_SIZE_CONTENT);
+      lv_obj_set_style_pad_row(box, 4, 0);
+      lv_obj_set_flex_align(box, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+      uint32_t glow = light ? YELLOW : GREEN;
+      if (on) {
+        lv_obj_set_style_border_color(box, lv_color_hex(glow), 0);
+        lv_obj_set_style_border_width(box, 2, 0);
+      }
+      this->label_(box, this->symbol_(light ? SYMBOL_BULB : SYMBOL_PLUG, light ? "*" : "o"), large,
+                   on ? glow : muted);
+      lv_obj_t *name = this->label_(box, thing.name, body, reachable ? text : muted);
+      lv_obj_set_size(name, LV_PCT(100), lv_font_get_line_height(body));  // one line, then "…"
+      lv_obj_set_style_text_align(name, LV_TEXT_ALIGN_CENTER, 0);
+      lv_label_set_long_mode(name, LV_LABEL_LONG_DOT);
+      this->label_(box,
+                   !reachable ? this->label_or_("unavailable", "Not reachable")
+                   : on       ? this->label_or_("on", "On")
+                              : this->label_or_("off", "Off"),
+                   small, on ? glow : muted);
+      if (reachable && !this->on_home_switch_.empty())
+        clickable(box, i, HOME_SWITCH);
+      continue;
+    }
+    // a thermostat: how warm it is, and the temperature it aims for between - and +
+    float current = NAN;
+    bool heating = false;
+    for (const auto &state : thing.states) {
+      if (std::isnan(current))
+        current = state.current;
+      heating |= state.state == "heat";
+    }
+    float target = this->home_target_(thing);
+    lv_obj_set_size(box, std::min(width, 2 * tile + 12), LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(box, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(box, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(box, 10, 0);
+    lv_obj_t *column = lv_obj_create(box);
+    plain(column);
+    lv_obj_set_scrollable(column, false);
+    lv_obj_set_flex_grow(column, 1);
+    lv_obj_set_height(column, LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(column, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_row(column, 2, 0);
+    lv_obj_t *name = this->label_(column, thing.name, body, reachable ? text : muted);
+    lv_obj_set_width(name, LV_PCT(100));
+    lv_label_set_long_mode(name, LV_LABEL_LONG_DOT);
+    std::string now = reachable ? this->symbol_(SYMBOL_THERMOSTAT, "") + std::string(" ") + this->degrees_(current)
+                                : this->label_or_("unavailable", "Not reachable");
+    this->label_(column, now, reachable ? large : small, reachable && heating ? WARM : muted);
+    if (!reachable || std::isnan(target) || this->on_home_temperature_.empty())
+      continue;
+    round(box, SYMBOL_REMOVE, "-", i, HOME_DOWN);
+    lv_obj_t *aim = this->label_(box, this->degrees_(target), large, std::isnan(thing.wanted) ? text : this->accent_);
+    lv_obj_set_width(aim, 76);
+    lv_obj_set_style_text_align(aim, LV_TEXT_ALIGN_CENTER, 0);
+    round(box, SYMBOL_ADD, "+", i, HOME_UP);
+  }
 }
 
 // ------------------------------------------------------------------ changing what is there

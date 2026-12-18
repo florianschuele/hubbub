@@ -39,6 +39,12 @@ All notable changes are listed here. The project follows semantic versioning.
   and notes can be renamed, recolored or deleted by anyone; tasks and
   events that do not repeat take an adult's PIN, like adding them. A moved
   event keeps its length. A short tap still ticks off as before.
+- A tab for lights and heating on the ESP32 display (optional). List lights,
+  switches and thermostats under `home:` in the device file; lights and
+  switches are tiles to tap, thermostats show the temperature and, with a
+  setpoint, **−** and **+**. Several thermostats of a room can share a row.
+  Switching needs Home Assistant's permission for the device to perform
+  actions (see the display guide).
 
 ### Changed
 

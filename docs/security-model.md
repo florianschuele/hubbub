@@ -285,6 +285,14 @@ Assistant, so a bug in it is a bug in Home Assistant.
   events, the meals and the birthdays of the six days after it. Like every entity it is visible to all Home
   Assistant users and devices; it is kept out of the recorder's history.
 
+- The optional home tab (lights, switches, thermostats) is not Hubbub's: the
+  display reads those entities and calls `homeassistant.turn_on`/`turn_off`
+  and `climate.set_temperature` as any ESPHome device can, which needs the
+  admin to allow the device to perform Home Assistant actions. That
+  permission is not limited to the listed entities, and the tab has no PIN.
+  A household that does not want a display to switch anything leaves the
+  permission off; the rest of the display does not need it.
+
 ## Calendar feeds
 
 A phone's own calendar app (iOS Calendar, ICSx⁵ on Android) cannot sign

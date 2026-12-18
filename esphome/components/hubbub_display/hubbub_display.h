@@ -1,9 +1,10 @@
 #pragma once
 
+#include <cmath>
 #include <initializer_list>
 #include <map>
-#include <set>
 #include <memory>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -54,6 +55,26 @@ struct Note {
   std::string text;
   uint32_t color{0};
   std::string id;
+};
+
+/// What Home Assistant says about one entity on the home tab.
+struct HomeState {
+  std::string state;
+  float current{NAN}, target{NAN}, min{NAN}, max{NAN};  // thermostats
+};
+
+/// A light, a switch or a thermostat on the home tab; several entities act as one.
+struct HomeThing {
+  std::vector<std::string> entities;
+  std::string ids;  // the entities, comma-separated, as Home Assistant takes them
+  std::string name, section;
+  bool climate{false};
+  std::vector<HomeState> states;
+  int switched{-1};  // tapped to off (0) or on (1): shown so until Home Assistant agrees
+  uint32_t switched_at{0};
+  float wanted{NAN};  // a temperature tapped in, sent a moment after the last tap
+  uint32_t wanted_at{0};
+  bool wanted_sent{true};
 };
 
 struct Reward {
@@ -181,6 +202,15 @@ class HubbubDisplay : public Component {
   /// Called from LVGL when a row is tapped.
   void tapped(Row *row);
   void held(Row *row);
+  /// A row on the home tab: entities (comma-separated, one domain), its name, and the
+  /// heading it goes under.
+  void add_home(const std::string &entities, const std::string &name, const std::string &section);
+  /// A state or attribute of a home tab entity, from Home Assistant.
+  void set_home_state(size_t thing, size_t entity, const std::string &attribute, const std::string &value);
+  void add_on_home_switch(Trigger<std::string, std::string> *trigger) { this->on_home_switch_.push_back(trigger); }
+  void add_on_home_temperature(Trigger<std::string, std::string> *trigger) {
+    this->on_home_temperature_.push_back(trigger);
+  }
   /// Called from LVGL when a key of the on-screen keyboard is pressed.
   void key(const char *text);
   /// Called from LVGL when a key of the PIN pad is pressed.
@@ -203,6 +233,13 @@ class HubbubDisplay : public Component {
   void open_meal_(const Meal &meal);
   void decide_(size_t wish, bool yes);
   bool can_edit_(const char *what) const;
+  void render_home_();
+  void home_tapped_(size_t thing, int what);
+  void home_loop_();
+  bool home_on_(const HomeThing &thing) const;
+  float home_target_(const HomeThing &thing) const;
+  std::string label_or_(const char *key, const char *fallback) const;
+  std::string degrees_(float value) const;
   void holdable_(lv_obj_t *obj, int tab, int kind, size_t index);
   void edit_text_(int form, const std::string &id, const std::string &text);
   void delete_();
@@ -273,6 +310,8 @@ class HubbubDisplay : public Component {
   std::vector<Trigger<std::string, std::string> *> on_wish_;
   std::vector<Trigger<std::string, std::string, std::string> *> on_decide_;
   std::vector<Trigger<std::string, std::string> *> on_edit_item_;
+  std::vector<Trigger<std::string, std::string> *> on_home_switch_;
+  std::vector<Trigger<std::string, std::string> *> on_home_temperature_;
   std::vector<Trigger<std::string, std::string, std::string> *> on_edit_note_;
   std::vector<Trigger<std::string, std::string, std::string, std::string, std::string> *> on_edit_task_;
   std::vector<Trigger<std::string, std::string, std::string, std::string, std::string, std::string> *>
@@ -303,6 +342,8 @@ class HubbubDisplay : public Component {
   std::string pin_nonce_;
   std::vector<PinAdult> pin_adults_;
   std::vector<Reward> rewards_;
+  std::vector<HomeThing> home_;
+  lv_obj_t *home_tab_{nullptr};
   std::vector<Wish> wishes_;
 
   // state on the display
@@ -319,7 +360,7 @@ class HubbubDisplay : public Component {
   lv_obj_t *today_tab_{nullptr}, *week_tab_{nullptr}, *tasks_tab_{nullptr}, *shopping_tab_{nullptr};
   bool tab_symbols_{false}, tab_symbols_only_{false};
   lv_obj_t *picker_{nullptr}, *task_list_{nullptr};
-  std::vector<std::unique_ptr<Row>> rows_[4];  // per tab
+  std::vector<std::unique_ptr<Row>> rows_[5];  // per tab
 
   // the sheet for adding to a shopping list
   bool add_open_{false}, typing_{false};
@@ -428,6 +469,16 @@ class WishTrigger : public Trigger<std::string, std::string> {
 class DecideTrigger : public Trigger<std::string, std::string, std::string> {
  public:
   explicit DecideTrigger(HubbubDisplay *parent) { parent->add_on_decide(this); }
+};
+
+class HomeSwitchTrigger : public Trigger<std::string, std::string> {
+ public:
+  explicit HomeSwitchTrigger(HubbubDisplay *parent) { parent->add_on_home_switch(this); }
+};
+
+class HomeTemperatureTrigger : public Trigger<std::string, std::string> {
+ public:
+  explicit HomeTemperatureTrigger(HubbubDisplay *parent) { parent->add_on_home_temperature(this); }
 };
 
 class EditItemTrigger : public Trigger<std::string, std::string> {

@@ -7,13 +7,17 @@ Taps are handed to ``on_complete``, ``on_check``, ``on_add_item``,
 ``on_lock``, ``on_add_ingredients``, ``on_wish``, ``on_decide``,
 ``on_edit_item``, ``on_edit_note``, ``on_edit_task`` and ``on_edit_event``;
 the package turns them into ``esphome.hubbub`` events for Home Assistant.
+
+``home`` adds a tab with lights, switches and thermostats from Home Assistant.
+Taps there go to ``on_home_switch`` and ``on_home_temperature``, which the
+package turns into Home Assistant actions.
 """
 
 import esphome.codegen as cg
 from esphome.components.lvgl import defines as lv_defines
 from esphome.components.lvgl.lvcode import LvglComponent
 import esphome.config_validation as cv
-from esphome.const import CONF_ID, CONF_SOURCE, CONF_TIME_ID, CONF_TRIGGER_ID
+from esphome.const import CONF_ID, CONF_NAME, CONF_SOURCE, CONF_TIME_ID, CONF_TRIGGER_ID
 from esphome.core import CORE
 import esphome.final_validate as fv
 
@@ -44,6 +48,13 @@ CONF_ON_LOCK = "on_lock"
 CONF_ON_ADD_INGREDIENTS = "on_add_ingredients"
 CONF_ON_WISH = "on_wish"
 CONF_ON_DECIDE = "on_decide"
+CONF_HOME = "home"
+CONF_ENTITY = "entity"
+CONF_SECTION = "section"
+CONF_ON_HOME_SWITCH = "on_home_switch"
+CONF_ON_HOME_TEMPERATURE = "on_home_temperature"
+# what the home tab can show: switched on and off, or a thermostat
+HOME_DOMAINS = ("light", "switch", "fan", "input_boolean", "climate")
 CONF_ON_EDIT_ITEM = "on_edit_item"
 CONF_ON_EDIT_NOTE = "on_edit_note"
 CONF_ON_EDIT_TASK = "on_edit_task"
@@ -81,6 +92,12 @@ WishTrigger = hubbub_ns.class_(
 )
 DecideTrigger = hubbub_ns.class_(
     "DecideTrigger", automation.Trigger.template(cg.std_string, cg.std_string, cg.std_string)
+)
+HomeSwitchTrigger = hubbub_ns.class_(
+    "HomeSwitchTrigger", automation.Trigger.template(cg.std_string, cg.std_string)
+)
+HomeTemperatureTrigger = hubbub_ns.class_(
+    "HomeTemperatureTrigger", automation.Trigger.template(cg.std_string, cg.std_string)
 )
 EditItemTrigger = hubbub_ns.class_(
     "EditItemTrigger", automation.Trigger.template(cg.std_string, cg.std_string)
@@ -136,6 +153,29 @@ def _color(value):
         raise cv.Invalid("Use a color like '#3f88c5'") from err
 
 
+def _home_entities(value):
+    """One entity, or several of one kind that act as one (comma-separated or a list)."""
+    if isinstance(value, str):
+        value = [part.strip() for part in value.split(",") if part.strip()]
+    entities = [cv.entity_id(v) for v in cv.ensure_list(cv.string)(value)]
+    if not entities:
+        raise cv.Invalid("at least one entity")
+    domains = {e.split(".", 1)[0] for e in entities}
+    if not domains <= set(HOME_DOMAINS):
+        raise cv.Invalid(f"only {', '.join(HOME_DOMAINS)} entities")
+    if ("climate" in domains) != (domains == {"climate"}):
+        raise cv.Invalid("thermostats and switches cannot share a row")
+    return entities
+
+
+HOME_SCHEMA = cv.Schema(
+    {
+        cv.Required(CONF_ENTITY): _home_entities,
+        cv.Required(CONF_NAME): cv.string_strict,
+        cv.Optional(CONF_SECTION, default=""): cv.string,
+    }
+)
+
 CONFIG_SCHEMA = cv.All(
     cv.Schema(
         {
@@ -151,6 +191,13 @@ CONFIG_SCHEMA = cv.All(
             cv.Optional(CONF_DARK, default=False): cv.boolean,
             cv.Optional(CONF_ACCENT_COLOR, default="#3f88c5"): _color,
             cv.Optional(CONF_RESET_AFTER, default="2min"): cv.positive_time_period_milliseconds,
+            cv.Optional(CONF_HOME, default=[]): cv.ensure_list(HOME_SCHEMA),
+            cv.Optional(CONF_ON_HOME_SWITCH): automation.validate_automation(
+                {cv.GenerateID(CONF_TRIGGER_ID): cv.declare_id(HomeSwitchTrigger)}
+            ),
+            cv.Optional(CONF_ON_HOME_TEMPERATURE): automation.validate_automation(
+                {cv.GenerateID(CONF_TRIGGER_ID): cv.declare_id(HomeTemperatureTrigger)}
+            ),
             cv.Optional(CONF_ON_COMPLETE): automation.validate_automation(
                 {cv.GenerateID(CONF_TRIGGER_ID): cv.declare_id(CompleteTrigger)}
             ),
@@ -250,6 +297,11 @@ async def to_code(config):
     cg.add(var.set_dark(config[CONF_DARK]))
     cg.add(var.set_accent(config[CONF_ACCENT_COLOR]))
     cg.add(var.set_reset_after(config[CONF_RESET_AFTER]))
+    for home in config[CONF_HOME]:
+        cg.add(var.add_home(",".join(home[CONF_ENTITY]), home[CONF_NAME], home[CONF_SECTION]))
+    if config[CONF_HOME]:
+        # follows the entities like a homeassistant sensor
+        cg.add_define("USE_API_HOMEASSISTANT_STATES")
     for conf in config.get(CONF_ON_COMPLETE, []):
         trigger = cg.new_Pvariable(conf[CONF_TRIGGER_ID], var)
         await automation.build_automation(
@@ -279,6 +331,8 @@ async def to_code(config):
         (CONF_ON_WISH, [(text, "reward"), (text, "member")]),
         (CONF_ON_DECIDE, [(text, "wish"), (text, "answer"), (text, "auth")]),
         (CONF_ON_EDIT_ITEM, [(text, "item"), (text, "name")]),
+        (CONF_ON_HOME_SWITCH, [(text, "entity"), (text, "on")]),
+        (CONF_ON_HOME_TEMPERATURE, [(text, "entity"), (text, "temperature")]),
         (CONF_ON_EDIT_NOTE, [(text, "note"), (text, "text"), (text, "color")]),
         (
             CONF_ON_EDIT_TASK,

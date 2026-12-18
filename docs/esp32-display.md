@@ -136,6 +136,41 @@ branch. To keep a display on a known version, replace `@main` with a release
 tag in the `packages:` line and add
 `hubbub_components: github://florianschuele/hubbub@<tag>` to the substitutions.
 
+## A tab for lights and heating
+
+The display can also switch lights and set thermostats, on a fifth tab. List
+them in your device file, under any heading you like:
+
+```yaml
+hubbub_display:
+  home:
+    - section: Living room
+      entity: light.living_room
+      name: Ceiling
+    - section: Living room
+      entity: switch.christmas_tree
+      name: Tree
+    # several thermostats of one room: one row, and - or + sets them all
+    - section: Living room
+      entity: climate.living_room, climate.living_room_window
+      name: Radiators
+```
+
+- Lights, switches, fans and `input_boolean`s are tiles: a tap switches them
+  on or off. A thermostat shows how warm it is and, if it has a setpoint, the
+  setpoint between **−** and **+** (half a degree a tap, sent a moment after
+  the last tap, within the thermostat's own limits). One that reports no
+  setpoint (some KNX room controllers) only shows the temperature.
+- With five tabs, the tab bar shows only the symbols on screens narrower than
+  1000 pixels.
+- Switching needs Home Assistant's permission: **Settings → Devices &
+  services → ESPHome**, the display's **Configure**, **Allow the device to
+  perform Home Assistant actions**. Hubbub itself does not need it. With it,
+  the device may call any action in Home Assistant, not only for the entities
+  listed, and anyone at the display may use the tab, without a PIN.
+- Hubbub's server takes no part: the display reads the states and calls the
+  actions like any ESPHome device.
+
 ## Trying it without hardware
 
 [desktop.yaml](../esphome/examples/desktop.yaml) runs the same interface in a
