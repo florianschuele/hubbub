@@ -384,8 +384,9 @@ The other attributes of `sensor.hubbub_today` are handy in templates:
 - **"The list of lights and heating moved" when installing:** see [Moving
   from the home list](#moving-from-the-home-list).
 - **No "Hubbub Display" hotspot:** it is there only while the display has no
-  Wi-Fi it can reach, and for 15 minutes after it is switched on. Unplug it
-  and plug it in again.
+  Wi-Fi it can reach, and, until it is set up, for 15 minutes after it is
+  switched on. Unplug it and plug it in again. A display that is set up and
+  cannot reach its network restarts every 15 minutes until it can.
 - **Home Assistant asks for an encryption key:** the display already has one
   from an earlier Home Assistant. Flash it again with erasing (step 1), or
   remove it from the old Home Assistant first, which clears the key.

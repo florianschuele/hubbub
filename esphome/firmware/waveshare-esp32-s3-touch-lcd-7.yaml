@@ -63,6 +63,16 @@ api:
 # unplugged and plugged in again.
 provisioning:
   timeout: 15min
+  # The window also counts the Wi-Fi of each start: a display that has its key
+  # and only missed its network (a router still starting) would otherwise stop
+  # answering until unplugged. It starts again and keeps trying instead.
+  on_timeout:
+    - if:
+        condition:
+          lambda: return api::global_api_server != nullptr && api::global_api_server->get_noise_ctx().has_psk();
+        then:
+          - logger.log: No network yet; restarting
+          - lambda: App.safe_reboot();
 
 wifi:
   # keeps the internal RAM free for drawing

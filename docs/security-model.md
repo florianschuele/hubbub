@@ -370,7 +370,10 @@ household in it, and installs updates only from there.
   that they get nothing from it (the API needs the key, updates come from
   GitHub over TLS) but can cut it off. The hotspot and Improv close 15
   minutes after it is switched on if it is not set up by then (ESPHome's
-  `provisioning:` window), and open again only after it is unplugged.
+  `provisioning:` window), and open again only after it is unplugged. A
+  display that has its key but did not reach its network in that time (a
+  router still starting) restarts and tries again, as ESPHome would without
+  the window; one without a key stays closed.
 - **The encryption key, trust on first use.** The firmware has no API key.
   While it has none, anyone on the network can connect to it and give it a
   key (ESPHome encrypts that exchange against eavesdroppers, but it
