@@ -4,6 +4,8 @@ All notable changes are listed here. The project follows semantic versioning.
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-18
+
 ### Added
 
 - Lights and heating in the phone app: an admin ticks lights, switches and
