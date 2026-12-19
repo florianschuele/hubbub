@@ -1,0 +1,160 @@
+{
+  "comment": "Where things are in a supermarket, in the order one walks through it. Read by domain/aisles.py and frontend/src/data/aisles.ts. Keys are lower case with ss for ß. A key matches a whole word, also with a plural ending (s, es, n, en, e, er); a key of four letters or more also matches the end of a word (Vollkornbrot, Hafermilch); *key does that for shorter keys; a key with a space matches those words in a row; !key decides wherever it is in the name, as a word or the start of one (TK Erbsen, Tiefkühlpizza, Dosenmais). Otherwise the last word of the name that has a key decides (orange juice, red wine vinegar), a phrase counting at its last word, and of several keys there the longest (peanut butter over butter)",
+  "aisles": [
+    {
+      "id": "produce",
+      "emoji": "🍎",
+      "en": "Fruit & vegetables",
+      "de": "Obst & Gemüse",
+      "keys": [
+        "obst", "gemüse", "apfel", "äpfel", "banane", "birne", "traube", "weintraube", "erdbeere", "himbeere",
+        "heidelbeere", "blaubeere", "johannisbeere", "beere", "kirsche", "pflaume", "zwetschge", "pfirsich", "nektarine",
+        "aprikose", "orange", "mandarine", "clementine", "zitrone", "limette", "grapefruit", "melone", "ananas", "mango",
+        "kiwi", "avocado", "karotte", "möhre", "rübe", "gurke", "salatgurke", "tomate", "paprika", "salat", "eisbergsalat",
+        "rucola", "feldsalat", "spinat", "kartoffel", "zwiebel", "knoblauch", "lauch", "porree", "zucchini", "aubergine",
+        "brokkoli", "blumenkohl", "kohl", "kohlrabi", "rosenkohl", "sellerie", "radieschen", "rettich", "kürbis", "pilz",
+        "champignon", "spargel", "bohne", "erbse", "ingwer", "petersilie", "basilikum", "schnittlauch", "kräuter",
+        "dill", "minze", "fenchel", "rote bete", "rhabarber", "frühlingszwiebel", "pastinake", "süsskartoffel",
+        "fruit", "vegetable", "veg", "veggies", "apple", "banana", "pear", "grape", "strawberry", "strawberries",
+        "raspberry", "raspberries", "blueberry", "blueberries", "berries", "cherry", "cherries", "plum", "peach",
+        "nectarine", "apricot", "mandarin", "clementine", "lemon", "lime", "melon", "watermelon", "pineapple",
+        "carrot", "cucumber", "tomato", "pepper", "lettuce", "salad", "rocket", "arugula", "spinach", "potato",
+        "onion", "garlic", "leek", "courgette", "eggplant", "broccoli", "cauliflower", "cabbage", "celery", "radish",
+        "pumpkin", "squash", "mushroom", "asparagus", "bean", "pea", "corn", "ginger", "parsley", "basil", "chives",
+        "herb", "mint", "avocados", "spring onion"
+      ]
+    },
+    {
+      "id": "bakery",
+      "emoji": "🍞",
+      "en": "Bread",
+      "de": "Brot & Backwaren",
+      "keys": [
+        "brot", "brötchen", "semmel", "weck", "weckle", "brezel", "breze", "laugengebäck", "toast", "baguette",
+        "croissant", "kuchen", "gebäck", "hefezopf", "zwieback", "brioche", "bagel", "muffin", "fladenbrot", "tortilla",
+        "wrap",
+        "bread", "tortillas", "bun", "bread roll", "dinner roll", "loaf", "pretzel", "cake", "pastry", "pastries", "toast bread"
+      ]
+    },
+    {
+      "id": "pantry",
+      "emoji": "🥫",
+      "en": "Dry food & cans",
+      "de": "Vorräte & Konserven",
+      "keys": [
+        "nudel", "pasta", "spaghetti", "penne", "fusilli", "makkaroni", "tortellini", "ravioli", "lasagne", "reis",
+        "mehl", "zucker", "salz", "pfeffer", "öl", "*öl", "essig", "gewürz", "müsli", "haferflocken", "cornflakes",
+        "linse", "kichererbse", "kidneybohne", "kaffeebohne", "konserve", "dosentomate", "tomatenmark", "passata", "passiert",
+        "ketchup", "senf", "mayonnaise", "mayo", "sosse", "sauce", "brühe", "suppe", "honig", "marmelade", "konfitüre",
+        "aufstrich", "nutella", "erdnussbutter", "kaffee", "tee", "*tee", "kakao", "backpulver", "hefe", "vanillezucker",
+        "puddingpulver", "couscous", "bulgur", "quinoa", "thunfisch", "olive", "gewürzgurke", "apfelmus", "sardine",
+        "essiggurke", "dillgurke", "cornichon", "kokosmilch", "mandelbutter", "nussmus", "teebeutel", "kaffeepad",
+        "kaffeekapsel", "kaffeefilter", "kakaopulver", "natron", "mais", "basmati", "balsamico", "espresso", "pesto", "zimt",
+        "paprikapulver", "curry", "teigwaren", "eiweiss",
+        "!dosen", "!konserve",
+        "noodle", "rice", "flour", "sugar", "salt", "oil", "vinegar", "spice", "cereal", "muesli", "granola", "oats",
+        "lentil", "chickpea", "chickpeas", "tin", "canned tomatoes", "tomato paste", "tomato sauce", "mustard",
+        "stock", "broth", "soup", "honey", "jam", "marmalade", "peanut butter", "coffee", "tea", "cocoa",
+        "baking powder", "baking soda", "yeast", "tuna", "black pepper", "red wine vinegar", "white wine vinegar",
+        "coffee beans", "baked beans", "coconut milk", "tea bags", "coffee filter", "oatmeal", "pesto", "cinnamon",
+        "!canned", "!tinned"
+      ]
+    },
+    {
+      "id": "drinks",
+      "emoji": "🧃",
+      "en": "Drinks",
+      "de": "Getränke",
+      "keys": [
+        "wasser", "mineralwasser", "sprudel", "saft", "limo", "limonade", "cola", "fanta", "sprite", "schorle",
+        "eistee", "mate", "getränk", "sirup", "bier", "radler", "weizen", "energydrink",
+        "water", "juice", "lemonade", "soda", "coke", "iced tea", "drink", "smoothie", "beer", "ale", "lager",
+        "sparkling water"
+      ]
+    },
+    {
+      "id": "frozen",
+      "emoji": "🧊",
+      "en": "Frozen",
+      "de": "Tiefkühl",
+      "keys": [
+        "eis", "*eis", "eiscreme", "speiseeis", "pizza", "pommes", "fischstäbchen", "kroketten", "rahmspinat",
+        "eiswürfel", "!tk", "!tiefkühl", "!tiefgekühlt",
+        "ice cream", "ice", "fries", "fish fingers", "fish sticks", "popsicle", "ice lolly", "!frozen"
+      ]
+    },
+    {
+      "id": "deli",
+      "emoji": "🥩",
+      "en": "Meat, cheese & sausage",
+      "de": "Fleisch, Käse & Wurst",
+      "keys": [
+        "fleisch", "hack", "hackfleisch", "hähnchen", "hühnchen", "huhn", "hähnchenbrust", "pute", "putenbrust",
+        "schnitzel", "steak", "braten", "gulasch", "speck", "schinken", "salami", "wurst", "würstchen", "würstel",
+        "wiener", "aufschnitt", "käse", "gouda", "emmentaler", "parmesan", "feta", "camembert", "brie", "mozzarella",
+        "fisch", "lachs", "forelle", "garnele", "kartoffelsalat", "nudelsalat", "fleischsalat", "leberkäse", "frikadelle",
+        "schwein", "rind", "filet", "schenkel", "keule", "bauch", "nacken", "kotelett", "rippchen", "lende", "mett",
+        "gehackte", "geschnetzelte", "roastbeef", "speckwürfel", "halloumi", "tofu", "hummus", "falafel",
+        "meat", "beef", "pork", "chicken", "turkey", "mince", "minced meat", "ground beef", "bacon", "ham",
+        "sausage", "hot dog", "cheese", "cheddar", "fish", "salmon", "shrimp", "prawn", "fillet", "ribs"
+      ]
+    },
+    {
+      "id": "dairy",
+      "emoji": "🥛",
+      "en": "Milk products",
+      "de": "Milchprodukte",
+      "keys": [
+        "milch", "butter", "joghurt", "jogurt", "quark", "sahne", "schmand", "creme fraiche", "crème fraîche", "kefir", "ei", "eier",
+        "margarine", "frischkäse", "hüttenkäse", "mascarpone", "ricotta", "teig", "skyr", "pudding", "milchreis", "schlagsahne",
+        "milk", "yogurt", "yoghurt", "cream", "sour cream", "egg", "cream cheese", "custard"
+      ]
+    },
+    {
+      "id": "household",
+      "emoji": "🧻",
+      "en": "Household",
+      "de": "Haushalt",
+      "keys": [
+        "klopapier", "toilettenpapier", "küchenrolle", "küchenpapier", "taschentuch", "taschentücher", "spülmittel",
+        "spültabs", "tabs", "waschmittel", "weichspüler", "müllbeutel", "müllsack", "müllsäcke", "alufolie",
+        "frischhaltefolie", "backpapier", "schwamm", "schwämme", "putzmittel", "reiniger", "seife", "shampoo",
+        "duschgel", "spülung", "zahnpasta", "zahncreme", "zahnbürste", "deo", "windel", "batterie", "glühbirne",
+        "kerze", "serviette", "pflaster", "kohle", "spülmaschinensalz", "regeneriersalz", "waschpulver", "sonnencreme",
+        "handcreme", "sonnenmilch", "bodylotion", "tuch", "tücher", "rasierer", "rasierklinge", "wattestäbchen", "wattepad",
+        "futter", "katzenstreu", "anzünder",
+        "toilet paper", "toilet roll", "tissue", "paper towel", "kitchen roll", "detergent", "dish soap",
+        "washing up liquid", "dishwasher tabs", "trash bag", "bin bag", "foil", "cling film", "sponge", "soap",
+        "shower gel", "conditioner", "toothpaste", "toothbrush", "deodorant", "diaper", "nappies", "battery",
+        "batteries", "light bulb", "candle", "napkin", "cleaner", "plaster", "charcoal", "hand cream", "face cream",
+        "sun cream", "sunscreen", "lotion", "wipes", "razor", "cotton buds", "cat food", "dog food", "pet food",
+        "cat litter"
+      ]
+    },
+    {
+      "id": "snacks",
+      "emoji": "🍫",
+      "en": "Snacks & sweets",
+      "de": "Snacks & Süßes",
+      "keys": [
+        "schokolade", "schoko", "keks", "kekse", "chips", "flips", "gummibärchen", "gummibär", "süssigkeit",
+        "bonbon", "lutscher", "lolli", "kaugummi", "popcorn", "salzstange", "salzbrezel", "nuss", "nüsse",
+        "erdnuss", "erdnüsse", "mandel", "rosine", "cashew", "pistazie", "cracker", "riegel", "praline", "waffel", "haribo", "studentenfutter",
+        "chocolate", "cookie", "biscuit", "crisps", "sweets", "candy", "gummy", "gummies", "gummy bears",
+        "nuts", "peanuts", "almonds", "raisins", "chocolate bar", "lollipop", "marshmallow", "snack", "jelly beans"
+      ]
+    },
+    {
+      "id": "alcohol",
+      "emoji": "🍷",
+      "en": "Wine & spirits",
+      "de": "Wein & Spirituosen",
+      "keys": [
+        "wein", "rotwein", "weisswein", "rosé", "sekt", "prosecco", "champagner", "schnaps", "likör", "wodka",
+        "whisky", "whiskey", "rum", "gin", "aperol", "spirituose",
+        "wine", "red wine", "white wine", "champagne", "spirits", "liquor", "vodka", "brandy", "cider"
+      ]
+    }
+  ],
+  "other": {"id": "other", "emoji": "🛒", "en": "Other", "de": "Sonstiges"}
+}

@@ -7,6 +7,7 @@ import { Hold } from "../components/hold";
 import { picture } from "../components/pictures";
 import { avatarStyles, pictureStyles, sharedStyles } from "../components/styles";
 import { addDays, covers, dayStart, localDay, type Occurrence } from "../data/agenda";
+import { byAisle } from "../data/aisles";
 import { balance, bucket, byDue, memberName, reserved, responsible } from "../data/chores";
 import type { HaError, HaHome, HaWall, WallSession } from "../data/ha-transport";
 import { isHeating, type HomeThing } from "../data/home";
@@ -463,10 +464,11 @@ export class HubbubWallView extends LitElement {
     const lists = this.replica.list("shopping_lists").sort((a, b) => a.created_at.localeCompare(b.created_at));
     if (!lists.length) return nothing;
     const list = lists.find((l) => l.id === this.settings.list) ?? lists[0];
-    const items = this.replica
-      .list("shopping_items")
-      .filter((i) => i.list_id === list.id && !i.checked)
-      .sort((a, b) => (a.position ?? 0) - (b.position ?? 0) || a.created_at.localeCompare(b.created_at));
+    // in the order of the shop
+    const items = byAisle(
+      this.replica.list("shopping_items").filter((i) => i.list_id === list.id && !i.checked),
+      (a, b) => (a.position ?? 0) - (b.position ?? 0) || a.created_at.localeCompare(b.created_at),
+    ).flatMap((group) => group.items);
     return html`<section class="card shopping" role="button" tabindex="0" @click=${() => this.choose("shopping")}>
       <h2>${t("wall.shopping")} · ${list.name}</h2>
       ${items.length === 0 ? html`<p class="empty">${t("wall.list_empty")}</p>` : nothing}

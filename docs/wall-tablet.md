@@ -78,6 +78,10 @@ Every item shows who put it on the list, here, in the app and on the
 display. Picking a face needs no PIN: it is a name on the list, not a
 permission.
 
+The list comes in the order of the shop, under headings (fruit and
+vegetables first, wine and spirits last; see [shopping](shopping.md)). If
+Hubbub put something in the wrong group, hold it and pick the right one.
+
 ![Adding to the shopping list: pictures to tap, or the keyboard](screenshots/wall-shopping.png)
 
 ## Lights and heating

@@ -16,6 +16,7 @@ import { concerns, dueTasks, occurrencesBetween } from "../data/today";
 import { hiddenCalendars } from "../data/hidden-calendars";
 import { type Key, type Localize, localizer } from "../localize";
 import { parseItem } from "../views/shopping-view";
+import { byAisle } from "../data/aisles";
 import { addedBy } from "../data/shopping";
 import "../views/today-view";
 import { occurrenceColor, occurrenceTitle, time } from "../views/today-view";
@@ -297,10 +298,11 @@ class ShoppingCard extends HubbubCard {
     const t = this.localize;
     const list = this.list(store);
     if (!list) return html`<p class="empty">${t("wall.list_empty")}</p>`;
-    const items = store.replica
-      .list("shopping_items")
-      .filter((i) => i.list_id === list.id && !i.checked)
-      .sort((a, b) => (a.position ?? 0) - (b.position ?? 0) || a.created_at.localeCompare(b.created_at));
+    // in the order of the shop
+    const items = byAisle(
+      store.replica.list("shopping_items").filter((i) => i.list_id === list.id && !i.checked),
+      (a, b) => (a.position ?? 0) - (b.position ?? 0) || a.created_at.localeCompare(b.created_at),
+    ).flatMap((group) => group.items);
     return html`
       ${this.config.title === undefined ? html`<div class="day">${list.name}</div>` : nothing}
       <ul>${items.map((i) => {

@@ -109,6 +109,7 @@ struct Item {
   bool ghost{false};
   std::string icon;  // an emoji, if Hubbub has a picture for this name
   std::string by;    // the ID of the member who put it on the list, if anyone said
+  int aisle{-1};     // where it is in the shop: an index into aisles_ (Hubbub 1.8 and later)
 };
 
 struct ShoppingList {
@@ -374,6 +375,7 @@ class HubbubDisplay : public Component {
   std::vector<Note> notes_;
   std::vector<Task> tasks_;
   std::vector<ShoppingList> lists_;
+  std::vector<std::string> aisles_;  // the groups of a shopping list, in the order of the shop
   std::vector<AddList> add_lists_;
   std::vector<Quick> quick_;
   std::string keyboard_{"en"};

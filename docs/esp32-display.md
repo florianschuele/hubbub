@@ -64,6 +64,9 @@ family.
   at the top to change it). Every item then shows the name and face of whoever
   put it on the list, here, in the app and on the wall: children like to
   press every button. No PIN: it is a name on the list, not a permission.
+- The list comes in the order of the shop, with a small heading where the
+  next group starts (see [shopping](shopping.md)). Headings need Hubbub 1.8 or
+  newer; with older firmware the order is the same, without headings.
   Showing the names needs Hubbub 1.8 or newer; items added on a display before
   that, by Home Assistant or with a meal's ingredients have no name.
 - **+** on Today pins a note, like the app's pinboard: type it, pick one of

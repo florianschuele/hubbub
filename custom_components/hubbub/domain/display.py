@@ -29,7 +29,7 @@ import json
 import re
 from typing import Any
 
-from . import agenda, meals, pin
+from . import agenda, aisles, meals, pin
 from .household import Household, RequestError
 from .notifications import external_today
 from .rules import responsible
@@ -453,7 +453,13 @@ def _quantity(item: Mapping[str, Any]) -> str:
 
 
 def _item(item: Mapping[str, Any], index: Mapping[str, int]) -> dict[str, Any]:
-    shown: dict[str, Any] = {"id": item["id"], "s": item["name"], "q": _quantity(item)}
+    shown: dict[str, Any] = {
+        "id": item["id"],
+        "s": item["name"],
+        "q": _quantity(item),
+        # where it is in the shop: an index into "ai"
+        "g": aisles.index(aisles.aisle_of(item)),
+    }
     if picture := icon(item["name"]):
         shown["e"] = picture
     # who put it on the list, left out when nobody said
@@ -662,7 +668,7 @@ def overview(
         tasks.append(entry)
     tasks.sort(key=lambda t: (t["d"] == "", t["d"], t["s"].casefold()))
 
-    # ---- shopping: unchecked items, list by list
+    # ---- shopping: unchecked items, list by list, in the order one walks through the shop
     lists = []
     items_left = MAX_ITEMS
     by_list: dict[str, list[dict[str, Any]]] = {}
@@ -673,7 +679,10 @@ def overview(
         household.records("shopping_lists"), key=lambda s: (s["position"] or 0, s["name"])
     )
     for shopping_list in shopping_lists:
-        items = sorted(by_list.get(shopping_list["id"], []), key=lambda i: i["position"] or 0)
+        items = sorted(
+            by_list.get(shopping_list["id"], []),
+            key=lambda i: (aisles.index(aisles.aisle_of(i)), i["position"] or 0, i["created_at"]),
+        )
         if not items or items_left <= 0:
             continue
         lists.append(
@@ -744,6 +753,8 @@ def overview(
         ],
         "t": tasks[:MAX_TASKS],
         "sl": lists,
+        # the groups of the shopping lists, in the order of the shop
+        "ai": [a.name(lang) for a in aisles.ORDER],
         "w": week,
     }
     # Rewards, cheapest first, and the wishes that wait for an adult.

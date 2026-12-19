@@ -586,10 +586,15 @@ void HubbubDisplay::parse_(const std::string &text) {
       int by = i["b"] | -1;
       if (by >= 0 && static_cast<size_t>(by) < this->members_.size())
         item.by = this->members_[by].id;
+      item.aisle = i["g"] | -1;
       list.items.push_back(std::move(item));
     }
     this->lists_.push_back(std::move(list));
   }
+  // the groups the items come in (Hubbub sends them in the order of the shop)
+  this->aisles_.clear();
+  for (JsonVariant name : doc["ai"].as<JsonArray>())
+    this->aisles_.push_back(name.as<std::string>());
   // Where this display may add items, and the pictures to tap (not sent by Hubbub before 1.2).
   this->add_lists_.clear();
   this->quick_.clear();
@@ -2762,8 +2767,23 @@ void HubbubDisplay::render_shopping_() {
       lv_obj_t *heading = this->label_(this->shopping_tab_, list.name, small, muted);
       lv_obj_set_style_pad_top(heading, l ? 8 : 0, 0);
     }
-    for (size_t i = 0; i < list.items.size() && i < ITEM_STRIDE; i++)
-      this->check_row_(this->shopping_tab_, KIND_ITEM, l * ITEM_STRIDE + i, this->done_.count(list.items[i].id) > 0);
+    // a small heading where the next group of the shop starts, when there is more than one
+    size_t shown = std::min(list.items.size(), ITEM_STRIDE);
+    auto known = [&](int aisle) { return aisle >= 0 && static_cast<size_t>(aisle) < this->aisles_.size(); };
+    bool grouped = std::any_of(list.items.begin(), list.items.begin() + shown, [&](const Item &item) {
+      return known(item.aisle) && item.aisle != list.items.front().aisle;
+    });
+    int aisle = -1;
+    for (size_t i = 0; i < shown; i++) {
+      const Item &item = list.items[i];
+      if (grouped && known(item.aisle) && item.aisle != aisle) {
+        lv_obj_t *heading = this->label_(this->shopping_tab_, this->aisles_[item.aisle], small, muted);
+        lv_obj_set_style_pad_top(heading, i ? 6 : 0, 0);
+        lv_obj_set_style_pad_left(heading, this->lists_.size() > 1 ? 12 : 0, 0);
+        aisle = item.aisle;
+      }
+      this->check_row_(this->shopping_tab_, KIND_ITEM, l * ITEM_STRIDE + i, this->done_.count(item.id) > 0);
+    }
   }
   if (!this->can_add_())
     return;

@@ -109,7 +109,7 @@ async def test_display_adds_to_the_shopping_list(hass: HomeAssistant, setup_hubb
     [item] = household.records("shopping_items")
     assert (item["name"], item["checked"], item["list_id"]) == (name, False, groceries)
     [shopping_list] = shown(hass)["sl"]
-    assert shopping_list["i"] == [{"id": item["id"], "s": name, "q": "", "e": emoji}]
+    assert shopping_list["i"] == [{"id": item["id"], "s": name, "q": "", "g": 0, "e": emoji}]
     assert hass.states.get(TODAY).attributes["shopping_items"] == 1
 
     await tap(hass, kitchen, action="add_item", list=groceries, name=name.upper())

@@ -2,6 +2,7 @@ import { css, html, LitElement, nothing } from "lit";
 import { define } from "../components/define";
 
 import { avatar } from "../components/avatar";
+import { aisleName, aisleOf, AISLES, byAisle, chosenAisle } from "../data/aisles";
 import type { Replica } from "../data/replica";
 import { addedBy } from "../data/shopping";
 import type { ShoppingItem, ShoppingList } from "../data/types";
@@ -13,7 +14,11 @@ const SELECTED_KEY = "hubbub.selectedList";
 const byPosition = (a: { position: number | null; created_at: string }, b: typeof a) =>
   (a.position ?? 0) - (b.position ?? 0) || a.created_at.localeCompare(b.created_at);
 
-/** Shopping lists: pick a list, add, check and remove items; each says who put it there. */
+/**
+ * Shopping lists: pick a list, add, check and remove items; each says who put
+ * it there. What is left to buy comes in the order of the shop, group by group
+ * (a group can be chosen per item); what is in the cart comes last.
+ */
 export class HubbubShoppingView extends LitElement {
   static override properties = {
     replica: { attribute: false },
@@ -82,6 +87,11 @@ export class HubbubShoppingView extends LitElement {
     const t = this.localize;
     const items = this.items(list.id);
     const hasChecked = items.some((i) => i.checked);
+    const groups = byAisle(
+      items.filter((i) => !i.checked),
+      byPosition,
+    );
+    const lang = t("wall.lang");
     return html`
       <section class="card">
         <header>
@@ -100,11 +110,22 @@ export class HubbubShoppingView extends LitElement {
             autocomplete="off" />
           <button type="submit" class="primary">+</button>
         </form>
-        ${items.length === 0
-          ? html`<p class="empty">${t("shopping.empty")}</p>`
-          : html`<ul>
-              ${items.map((item) => this.renderItem(item))}
-            </ul>`}
+        ${items.length === 0 ? html`<p class="empty">${t("shopping.empty")}</p>` : nothing}
+        ${groups.map(
+          (group) => html`${groups.length > 1
+              ? html`<h3 class="aisle-head"><span aria-hidden="true">${group.aisle.emoji}</span>
+                  ${aisleName(group.aisle, lang)}</h3>`
+              : nothing}
+            <ul>
+              ${group.items.map((item) => this.renderItem(item))}
+            </ul>`,
+        )}
+        ${hasChecked
+          ? html`<h3 class="aisle-head">${t("shopping.checked")}</h3>
+              <ul>
+                ${items.filter((i) => i.checked).map((item) => this.renderItem(item))}
+              </ul>`
+          : nothing}
         ${hasChecked
           ? html`<button class="text" @click=${() => this.clearChecked(items)}>
               ${t("shopping.clear_checked")}
@@ -118,6 +139,8 @@ export class HubbubShoppingView extends LitElement {
     const amount =
       item.quantity != null ? `${item.quantity}${item.unit ? " " + item.unit : ""}` : "";
     const by = addedBy(this.replica, item);
+    const aisle = aisleOf(item);
+    const lang = this.localize("wall.lang");
     return html`
       <li class=${item.checked ? "checked" : ""}>
         <label>
@@ -137,6 +160,20 @@ export class HubbubShoppingView extends LitElement {
               </span>`
             : nothing}
         </label>
+        ${item.checked
+          ? nothing
+          : html`<span class="aisle" title=${this.localize("shopping.aisle")}>
+              <span aria-hidden="true">${AISLES.find((a) => a.id === aisle)?.emoji}</span>
+              <select aria-label=${this.localize("shopping.aisle")}
+                @change=${(e: Event) =>
+                  this.replica.put("shopping_items", item.id, {
+                    category: chosenAisle(item.name, (e.target as HTMLSelectElement).value),
+                  })}>
+                ${AISLES.map(
+                  (a) => html`<option value=${a.id} ?selected=${a.id === aisle}>${a.emoji} ${aisleName(a, lang)}</option>`,
+                )}
+              </select>
+            </span>`}
         <button
           class="icon"
           aria-label=${this.localize("shopping.delete_item")}
@@ -269,6 +306,35 @@ export class HubbubShoppingView extends LitElement {
       }
       li.checked .by {
         opacity: 0.6;
+      }
+      .aisle-head {
+        margin: 14px 0 2px;
+        font-size: 0.85em;
+        font-weight: 500;
+        color: var(--secondary-text-color);
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+      }
+      /* the group's picture; tapped, the phone's own list of groups (an unseen select on top) */
+      .aisle {
+        position: relative;
+        flex: none;
+        width: 1.8em;
+        text-align: center;
+        font-size: 1.1em;
+        opacity: 0.75;
+      }
+      .aisle select {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        opacity: 0;
+        cursor: pointer;
+      }
+      .aisle:focus-within {
+        opacity: 1;
+        outline: 2px solid var(--primary-color);
+        border-radius: 4px;
       }
     `,
   ];

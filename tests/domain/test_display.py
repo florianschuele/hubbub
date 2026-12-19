@@ -114,14 +114,16 @@ def test_today_for_a_display() -> None:
         "id": dishes, "s": "Dishes", "d": "2026-12-15", "p": 5, "r": 1, "o": 0, "f": [mia],
         "e": "🍽", "k": "#e8eaed", "x": [mia], "dl": "Today",
     }  # fmt: skip
-    # lists with something to buy, in their order; items in theirs
-    # (things with a picture to tap carry it)
+    # lists with something to buy, in their order; items in the shop's (by their group,
+    # "g", an index into "ai"), then in theirs (things with a picture to tap carry it)
     assert data["sl"] == [
         {"id": groceries, "n": "Groceries",
-         "i": [{"id": eggs, "s": "Eggs", "q": "1.5", "e": "🥚"},
-               {"id": milk, "s": "Milk", "q": "2 l", "e": "🥛"}]},
-        {"id": drugstore, "n": "Drugstore", "i": [{"id": soap, "s": "Soap", "q": "", "e": "🧼"}]},
+         "i": [{"id": eggs, "s": "Eggs", "q": "1.5", "g": 6, "e": "🥚"},
+               {"id": milk, "s": "Milk", "q": "2 l", "g": 6, "e": "🥛"}]},
+        {"id": drugstore, "n": "Drugstore",
+         "i": [{"id": soap, "s": "Soap", "q": "", "g": 7, "e": "🧼"}]},
     ]  # fmt: skip
+    assert data["ai"][6] == "Milk products" and data["ai"][-1] == "Other"
     # a display can add to every list, also the empty one
     assert [entry["n"] for entry in data["add"]["l"]] == ["Hardware", "Groceries", "Drugstore"]
     assert data["add"]["l"][1]["id"] == groceries
@@ -333,10 +335,16 @@ def test_add_shopping_item() -> None:
     # trimmed, at the end of the list, and nobody's in particular
     assert (banana["name"], banana["position"], banana["checked"]) == ("Bananas", 5, False)
     assert banana["added_by"] is None
-    assert overview(hh)["sl"][0]["i"][-1] == {
+
+    def shown(item_id: str) -> dict:
+        return next(i for i in overview(hh)["sl"][0]["i"] if i["id"] == item_id)
+
+    # first in the list: fruit comes before bread in the shop
+    assert overview(hh)["sl"][0]["i"][0] == {
         "id": banana["id"],
         "s": "Bananas",
         "q": "",
+        "g": 0,
         "e": "🍌",
     }
 
@@ -368,20 +376,15 @@ def test_add_shopping_item() -> None:
     # something that was bought comes back instead of being added again, by whoever
     # put it back (the admin added it at first)
     hh.apply([put("shopping_items", bread, added_by=members[0]["id"])], Principal(Role.SYSTEM))
-    assert overview(hh)["sl"][0]["i"][0]["b"] == 0
+    assert shown(bread)["b"] == 0
     hh.apply([display.check_op(bread, new_ulid())], screen)
     again = display.add_item_op(hh, groceries, "bread", new_ulid(), new_ulid())
     hh.apply([again], Principal(Role.SCREEN, members[mia]["id"]))
     assert again["record_id"] == bread
     assert hh.get("shopping_items", bread)["checked"] is False
-    # needed again, so at the end like something new
-    assert overview(hh)["sl"][0]["i"][-1] == {
-        "id": bread,
-        "s": "Bread",
-        "q": "",
-        "e": "🍞",
-        "b": mia,
-    }
+    # needed again, so at the end like something new (of its group)
+    assert shown(bread) == {"id": bread, "s": "Bread", "q": "", "g": 1, "e": "🍞", "b": mia}
+    assert hh.get("shopping_items", bread)["position"] == 6
     assert len(hh.records("shopping_items")) == 2
 
     # bought once and on the list again (the app allows that): the open one counts,

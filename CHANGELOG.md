@@ -25,6 +25,13 @@ All notable changes are listed here. The project follows semantic versioning.
   you?" (faces, no PIN) before adding; a bought item put back names whoever
   put it back. New WebSocket command `hubbub/wall/add_item`; the display's
   `add_item` event takes a `member`.
+- Shopping lists come in the order of a supermarket, under headings: fruit
+  and vegetables, bread, dry food and cans, drinks, frozen, meat and cheese,
+  milk products, household, snacks and sweets, wine and spirits, then
+  everything else (#5). Hubbub knows the group by the name (English and
+  German); tap the picture next to an item in the app, or hold it on the
+  wall, to pick another. ESP32 displays show the headings too (the display
+  data has `g` per item and the group names in `ai`). See docs/shopping.md.
 
 ### Changed
 

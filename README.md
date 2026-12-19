@@ -71,6 +71,12 @@ made up.
 - Each shopping list is a **`todo` entity** (`todo.hubbub_<list>`), so it works
   with Assist ("add milk to groceries"), the stock to-do card and automations
 - Typing "2 kg Flour" or "Eggs 10" fills in quantity and unit
+- Lists come in the order of a supermarket, under headings: fruit and
+  vegetables, bread, dry food and cans, drinks, frozen, meat and cheese, milk
+  products, household, snacks and sweets, wine and spirits. Hubbub knows the
+  group by the name, in English and German ("Vollkornbrot", "TK Erbsen",
+  "orange juice"); tap the picture next to an item to move it to another
+  group. See [docs/shopping.md](docs/shopping.md).
 - **Tasks and chores**: one-off or repeating (daily, weekly on chosen days,
   monthly), for one person, everyone, taking turns or whoever is first; overdue
   chores move on to the next date when done instead of piling up. Each can

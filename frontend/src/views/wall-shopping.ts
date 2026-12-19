@@ -2,20 +2,22 @@ import { css, html, LitElement, nothing } from "lit";
 import { styleMap } from "lit/directives/style-map.js";
 
 import { avatar } from "../components/avatar";
+import { aisleName, aisleOf, AISLES, byAisle, chosenAisle } from "../data/aisles";
 import { define } from "../components/define";
 import { Hold } from "../components/hold";
 import { avatarStyles, sharedStyles } from "../components/styles";
 import type { HaWall } from "../data/ha-transport";
 import type { Replica } from "../data/replica";
 import { addedBy, openNames, QUICK_ITEMS, quickItemFor, quickName } from "../data/shopping";
-import type { Member, ShoppingItem, ShoppingList } from "../data/types";
+import type { Fields, Member, ShoppingItem, ShoppingList } from "../data/types";
 import type { Localize } from "../localize";
 
 /**
  * The wall's shopping tab, as on the ESP32 display: everything left to buy, a
  * tap ticks it off, and "+" shows pictures of things a family buys often (a
  * child who cannot read yet taps the banana) with a field for everything else.
- * Holding an item changes or deletes it. Anyone may, as on the display.
+ * The list comes in the order of the shop, group by group; holding an item
+ * changes, moves to another group or deletes it. Anyone may, as on the display.
  * Before adding, whoever it is taps their face (children press every
  * button, so each item says who put it there); no PIN, it is a name, not a
  * right. Fires `toast` (detail: text) after adding.
@@ -32,6 +34,7 @@ export class HubbubWallShopping extends LitElement {
     adder: { state: true },
     added: { state: true },
     editing: { state: true },
+    aisle: { state: true },
     sure: { state: true },
   };
 
@@ -49,6 +52,9 @@ export class HubbubWallShopping extends LitElement {
   /** names put on the list from this sheet, ticked before Home Assistant's change arrives */
   declare added: Set<string>;
   declare editing: ShoppingItem | undefined;
+  /** the group shown in the sheet that changes an item, and whether someone tapped one */
+  declare aisle: string;
+  private aisleChosen = false;
   declare sure: boolean;
 
   private hold = new Hold();
@@ -79,10 +85,12 @@ export class HubbubWallShopping extends LitElement {
     const lists = this.lists();
     const list = this.current(lists);
     if (!list) return html`<p class="empty">${t("meals.no_list")}</p>`;
-    const items = this.replica
-      .list("shopping_items")
-      .filter((i) => i.list_id === list.id && !i.checked)
-      .sort((a, b) => (a.position ?? 0) - (b.position ?? 0) || a.created_at.localeCompare(b.created_at));
+    const items = this.replica.list("shopping_items").filter((i) => i.list_id === list.id && !i.checked);
+    const groups = byAisle(
+      items,
+      (a, b) => (a.position ?? 0) - (b.position ?? 0) || a.created_at.localeCompare(b.created_at),
+    );
+    const lang = t("wall.lang");
     return html`
       ${lists.length > 1
         ? html`<div class="lists" role="tablist">
@@ -94,7 +102,13 @@ export class HubbubWallShopping extends LitElement {
         : html`<h2>${list.name}</h2>`}
       ${items.length === 0 ? html`<p class="empty">${t("wall.list_empty")}</p>` : nothing}
       <ul class="items">
-        ${items.map((item) => this.renderItem(item))}
+        ${groups.map(
+          (group) => html`${groups.length > 1
+              ? html`<li class="aisle-head"><span aria-hidden="true">${group.aisle.emoji}</span>
+                  ${aisleName(group.aisle, lang)}</li>`
+              : nothing}
+            ${group.items.map((item) => this.renderItem(item))}`,
+        )}
       </ul>
       ${items.length ? html`<p class="hint">${t("wall.hold_hint")}</p>` : nothing}
       <button class="fab" aria-label=${t("wall.add")} @click=${() => this.openPicker()}>+</button>
@@ -181,6 +195,16 @@ export class HubbubWallShopping extends LitElement {
       <form class="sheet small" role="dialog" aria-label=${t("wall.edit_item")} @submit=${(e: Event) => this.rename(e, item)}>
         <h2>${t("wall.edit_item")}</h2>
         <input name="name" required maxlength="120" autocomplete="off" .value=${item.name} />
+        <div class="aisles" role="radiogroup" aria-label=${t("shopping.aisle")}>
+          ${AISLES.map(
+            (a) => html`<button type="button" role="radio" class="aisle ${a.id === this.aisle ? "chosen" : ""}"
+              aria-checked=${a.id === this.aisle ? "true" : "false"} @click=${() => {
+                this.aisle = a.id;
+                this.aisleChosen = true;
+              }}>
+              <span aria-hidden="true">${a.emoji}</span> ${aisleName(a, t("wall.lang"))}</button>`,
+          )}
+        </div>
         <div class="row">
           <button type="button" class="danger ${this.sure ? "sure" : ""}" @click=${() => this.removeItem(item)}>
             ${this.sure ? t("wall.delete_sure") : t("wall.delete")}</button>
@@ -236,6 +260,8 @@ export class HubbubWallShopping extends LitElement {
 
   private edit(item: ShoppingItem) {
     this.sure = false;
+    this.aisle = aisleOf(item);
+    this.aisleChosen = false;
     this.editing = item;
   }
 
@@ -246,8 +272,14 @@ export class HubbubWallShopping extends LitElement {
 
   private rename(e: Event, item: ShoppingItem) {
     e.preventDefault();
-    const name = String(new FormData(e.target as HTMLFormElement).get("name") ?? "").trim();
-    if (name && name !== item.name) this.replica.put("shopping_items", item.id, { name });
+    const name = String(new FormData(e.target as HTMLFormElement).get("name") ?? "").trim() || item.name;
+    const fields: Fields = {};
+    if (name !== item.name) fields.name = name;
+    if (this.aisleChosen) {
+      const category = chosenAisle(name, this.aisle);
+      if (category !== (item.category ?? null)) fields.category = category;
+    }
+    if (Object.keys(fields).length) this.replica.put("shopping_items", item.id, fields);
     this.closeEditor();
   }
 
@@ -337,6 +369,32 @@ export class HubbubWallShopping extends LitElement {
       }
       .qty {
         color: var(--secondary-text-color, #727272);
+      }
+      .aisle-head {
+        grid-column: 1 / -1;
+        margin: 10px 0 -2px;
+        color: var(--secondary-text-color, #727272);
+        font-size: 16px;
+        font-weight: 500;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+      }
+      .aisles {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+      }
+      .aisles .aisle {
+        min-height: 44px;
+        padding: 0 14px;
+        border-radius: 22px;
+        border: 1px solid var(--divider-color, #e0e0e0);
+        font-size: 16px;
+      }
+      .aisles .aisle.chosen {
+        background: var(--primary-color, #03a9f4);
+        border-color: var(--primary-color, #03a9f4);
+        color: var(--text-primary-color, #fff);
       }
       .by {
         flex: none;
