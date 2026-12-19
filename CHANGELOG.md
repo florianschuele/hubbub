@@ -4,6 +4,8 @@ All notable changes are listed here. The project follows semantic versioning.
 
 ## [Unreleased]
 
+## [1.8.0] - 2026-12-19
+
 ### Added
 
 - A ready firmware for the ESP32 display on the Waveshare 7" board comes with
