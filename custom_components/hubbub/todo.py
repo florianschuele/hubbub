@@ -22,7 +22,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import HubbubConfigEntry
 from .callers import CallerAware
-from .domain import SYSTEM, Change, Household, Principal, Role, new_ulid
+from .domain import HA_ACTION, Change, Household, Principal, Role, new_ulid
 from .domain.rules import responsible
 from .entity import device_info
 
@@ -148,8 +148,8 @@ class ShoppingListTodo(CallerAware, TodoListEntity):
     async def _apply(self, *ops: dict[str, Any], caller: bool = True) -> None:
         # The user who called; without one (an automation, Assist, the panel's
         # "move", which only reorders) Home Assistant itself: shopping lists
-        # have nothing only adults may do.
-        principal = await self.caller(self._household, SYSTEM) if caller else SYSTEM
+        # have nothing only adults may do. The record limits apply all the same.
+        principal = await self.caller(self._household, HA_ACTION) if caller else HA_ACTION
         results = self._household.apply([{"id": new_ulid(), **op} for op in ops], principal)
         for result in results:
             if result.status == "rejected":

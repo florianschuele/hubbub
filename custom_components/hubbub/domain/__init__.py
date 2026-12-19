@@ -1,6 +1,7 @@
 """Hubbub domain layer: planner data and its rules, without Home Assistant imports."""
 
 from .household import (
+    HA_ACTION,
     MAX_OPS_PER_REQUEST,
     SYSTEM,
     Change,
@@ -15,6 +16,7 @@ from .schema import COLLECTIONS, Rejected, Role
 
 __all__ = [
     "COLLECTIONS",
+    "HA_ACTION",
     "MAX_OPS_PER_REQUEST",
     "SYSTEM",
     "Change",

@@ -13,7 +13,7 @@ from homeassistant.helpers import device_registry as dr
 import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry, async_capture_events
 
-from custom_components.hubbub.displays import EVENT_TYPE, MAX_TAPS
+from custom_components.hubbub.displays import EVENT_TYPE, MAX_TAPS, MAX_TAPS_ALL, MAX_WARNED
 from custom_components.hubbub.domain import new_ulid
 
 from .helpers import Admin, adult_id, put
@@ -868,3 +868,28 @@ async def test_today_keeps_its_id_in_any_language(hass: HomeAssistant) -> None:
     state = hass.states.get(TODAY)
     assert state is not None
     assert state.attributes["friendly_name"] == "Hubbub Heute"
+
+
+async def test_flooding_through_several_displays(
+    hass: HomeAssistant, setup_hubbub, ws, caplog: pytest.LogCaptureFixture
+) -> None:
+    """One ESPHome node can name any display's ID and any other sender (review 2, G8)."""
+    household = setup_hubbub.runtime_data.household
+    displays = setup_hubbub.runtime_data.displays
+    screens = [make_device(hass, "esphome", f"Display {n}") for n in range(4)]
+    groceries = new_ulid()
+    items = [new_ulid() for _ in range(4 * MAX_TAPS)]
+    await apply(
+        ws,
+        put("shopping_lists", groceries, name="Groceries"),
+        *[put("shopping_items", i, list_id=groceries, name="Thing") for i in items],
+    )
+    for n, item in enumerate(items):
+        await tap(hass, screens[n % 4], action="check", item=item)
+    checked = [i for i in items if household.get("shopping_items", i)["checked"]]
+    assert len(checked) == MAX_TAPS_ALL
+    assert displays.seen[screens[3]].last_error == "too_many_taps"
+
+    for n in range(3 * MAX_WARNED):
+        await tap(hass, f"made-up-{n}", action="check", item=items[0])
+    assert caplog.text.count("not an ESPHome device") == MAX_WARNED

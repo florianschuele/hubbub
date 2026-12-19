@@ -8,6 +8,7 @@ from typing import Any
 from freezegun.api import FrozenDateTimeFactory
 from homeassistant.components.calendar import DATA_COMPONENT, CalendarEntity, CalendarEvent
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
 import pytest
@@ -16,6 +17,7 @@ from pytest_homeassistant_custom_component.common import (
 )
 
 from custom_components.hubbub.domain import SYSTEM, new_ulid
+from custom_components.hubbub.domain import household as household_module
 
 from .test_gateway import Admin, put
 
@@ -339,3 +341,22 @@ async def test_open_tasks_roll_over_at_midnight(
     async_fire_time_changed(hass)
     await hass.async_block_till_done()
     assert hass.states.get("sensor.hubbub_anna_open_tasks").state == "1"
+
+
+async def test_calendar_actions_keep_the_record_limit(
+    hass: HomeAssistant, setup_hubbub, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Any Home Assistant user may call calendar actions (security review 2, G8)."""
+    household = setup_hubbub.runtime_data.household
+    monkeypatch.setattr(household_module, "MAX_RECORDS", 3)
+    event = {
+        "entity_id": FAMILY,
+        "summary": "Spam",
+        "start_date_time": "2026-12-15T16:00:00+01:00",
+        "end_date_time": "2026-12-15T17:00:00+01:00",
+    }
+    for _ in range(3):
+        await hass.services.async_call("calendar", "create_event", event, blocking=True)
+    with pytest.raises(HomeAssistantError):
+        await hass.services.async_call("calendar", "create_event", event, blocking=True)
+    assert len(household.records("events")) == 3

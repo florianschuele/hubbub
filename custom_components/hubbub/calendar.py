@@ -23,7 +23,7 @@ from homeassistant.util import dt as dt_util
 
 from . import HubbubConfigEntry
 from .const import DOMAIN
-from .domain import SYSTEM, Change, Household, new_ulid
+from .domain import HA_ACTION, Change, Household, new_ulid
 from .domain.agenda import (
     Occurrence,
     birthdays,
@@ -182,7 +182,8 @@ class HubbubCalendar(CalendarEntity):
     # ------------------------------------------------------------- writing
 
     def _apply(self, *ops: dict[str, Any]) -> None:
-        for result in self._household.apply(list(ops), SYSTEM):
+        # any Home Assistant user may call calendar actions: the record limits apply
+        for result in self._household.apply(list(ops), HA_ACTION):
             if result.status == "rejected":
                 raise HomeAssistantError(
                     translation_domain=DOMAIN,

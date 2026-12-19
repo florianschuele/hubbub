@@ -182,7 +182,9 @@ export class HubbubFeeds extends LitElement {
       <input readonly aria-label=${t("feeds.address")} .value=${created.url}
         @focus=${(e: Event) => (e.target as HTMLInputElement).select()} />
       <div class="row">
-        <a class="button primary" href=${webcalUrl(created.url)}>${t("feeds.open")}</a>
+        ${webcalUrl(created.url)
+          ? html`<a class="button primary" href=${webcalUrl(created.url)}>${t("feeds.open")}</a>`
+          : nothing}
         <button class="text" @click=${async () => {
           await navigator.clipboard?.writeText(created.url);
           this.copied = true;

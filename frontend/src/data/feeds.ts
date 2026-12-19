@@ -35,7 +35,9 @@ export interface FeedApi {
 }
 
 /** The same address for calendar apps: webcal:// opens the calendar on iPhones and Macs. */
-export const webcalUrl = (url: string): string => url.replace(/^https?:/, "webcal:");
+/** The address for calendar apps; null unless it is http(s) (never a javascript: link). */
+export const webcalUrl = (url: string): string | null =>
+  /^https?:\/\/[^/]/i.test(url) ? url.replace(/^https?:/i, "webcal:") : null;
 
 export function panelFeeds(admin: HaAdmin): FeedApi {
   return {

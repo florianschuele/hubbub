@@ -56,6 +56,10 @@ ESPHOME_DOMAIN = "esphome"
 # A person taps a few times a minute; anything faster is a stuck button or a bug.
 MAX_TAPS = 30
 PER_SECONDS = 60.0
+# All displays together: one ESPHome node can name any display's device ID.
+MAX_TAPS_ALL = 2 * MAX_TAPS
+# Senders that are not ESPHome devices are logged once each, up to this many.
+MAX_WARNED = 20
 MAX_ID = 64
 # An adult's PIN opens one display for this long after its last use (as on the wall).
 SESSION_IDLE_SECONDS = 120.0
@@ -115,6 +119,7 @@ class Displays:
         self._guard = guard or PinGuard()
         self.seen: dict[str, DisplayInfo] = {}
         self._warned: set[str] = set()
+        self._all_taps: deque[float] = deque()
         # PIN entry: the number the next proof must contain, how the last tries and
         # requests went, and the open sessions; all by the tag the display chose.
         self._nonce = secrets.token_hex(16)
@@ -271,10 +276,13 @@ class Displays:
         device_id = data.get("device_id")
         name = self._device_name(device_id)
         if name is None:
-            key = str(device_id)
-            if key not in self._warned:
+            key = str(device_id)[:MAX_ID]
+            if key not in self._warned and len(self._warned) < MAX_WARNED:
                 self._warned.add(key)
-                _LOGGER.warning("Ignoring %s from %s: not an ESPHome device", EVENT_TYPE, device_id)
+                more = " (not logged again for others)" if len(self._warned) == MAX_WARNED else ""
+                _LOGGER.warning(
+                    "Ignoring %s from %s: not an ESPHome device%s", EVENT_TYPE, key, more
+                )
             return
         assert isinstance(device_id, str)
         now = self._clock()
@@ -284,10 +292,13 @@ class Displays:
         info.name, info.last_seen = name, now
         while info.taps and info.taps[0] <= now - PER_SECONDS:
             info.taps.popleft()
-        if len(info.taps) >= MAX_TAPS:
+        while self._all_taps and self._all_taps[0] <= now - PER_SECONDS:
+            self._all_taps.popleft()
+        if len(info.taps) >= MAX_TAPS or len(self._all_taps) >= MAX_TAPS_ALL:
             info.last_error = "too_many_taps"
             return
         info.taps.append(now)
+        self._all_taps.append(now)
         self._handle(info, data)
 
     def _handle(self, info: DisplayInfo, data: Any) -> None:

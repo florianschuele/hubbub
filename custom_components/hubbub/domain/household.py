@@ -68,9 +68,12 @@ class Principal:
 
     role: Role
     member_id: str | None = None
+    # SYSTEM writing for whoever calls a Home Assistant action: the record limits still apply
+    limited: bool = False
 
 
 SYSTEM = Principal(Role.SYSTEM)
+HA_ACTION = Principal(Role.SYSTEM, limited=True)
 
 
 @dataclass(frozen=True)
@@ -547,7 +550,8 @@ class Household:
 
         if existing is None:
             limit = MAX_HISTORY_RECORDS if coll.name in _HISTORY else MAX_RECORDS
-            if principal.role is not Role.SYSTEM and len(records) >= limit:
+            exempt = principal.role is Role.SYSTEM and not principal.limited
+            if not exempt and len(records) >= limit:
                 raise _Rejected("limit")
             if (
                 coll.author_field is not None
