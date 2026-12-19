@@ -71,7 +71,10 @@ At Cloudflare (a free account is enough; two-factor authentication on):
 1. Create the project once, with `main` as its production branch:
    `npx wrangler@4 login`, then
    `npx wrangler@4 pages project create hubbub-app --production-branch main`
-   (any free name; it becomes `hubbub-app.pages.dev`).
+   (any free name; it becomes `hubbub-app.pages.dev`). It has to be a Pages
+   project: unlike a Worker, it can serve a subdomain whose DNS stays
+   elsewhere. Wrangler run by an AI agent creates a Worker instead, unless
+   `--force` is added.
 2. *My Profile → API Tokens → Create Token → Custom token*: permission
    *Account → Cloudflare Pages → Edit*, for this account only, nothing else.
    Note the account ID (*Workers & Pages*, right column).
