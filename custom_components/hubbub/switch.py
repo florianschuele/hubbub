@@ -4,10 +4,11 @@ from __future__ import annotations
 
 from typing import Any
 
+from homeassistant.auth.permissions.const import POLICY_CONTROL
 from homeassistant.components.switch import SwitchEntity
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.exceptions import HomeAssistantError
+from homeassistant.exceptions import HomeAssistantError, Unauthorized
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import HubbubConfigEntry
@@ -51,7 +52,20 @@ class RemoteAccessSwitch(SwitchEntity):
         return self._state.settings.enabled
 
     async def async_turn_on(self, **kwargs: Any) -> None:
-        """Enable the gateway (needs a public address)."""
+        """Enable the gateway (needs a public address); only an admin may.
+
+        Home Assistant lets every user call entity actions; switching phones
+        back on after an admin switched them off is the admin's decision, as
+        everything else about remote access (security review 2, G3).
+        Automations and scripts started by the system act without a user.
+        """
+        user_id = self._context.user_id if self._context else None
+        if user_id is not None:
+            user = await self.hass.auth.async_get_user(user_id)
+            if user is None or not user.is_admin:
+                raise Unauthorized(
+                    context=self._context, entity_id=self.entity_id, permission=POLICY_CONTROL
+                )
         try:
             self._state.update_settings(enabled=True)
         except ValueError as err:

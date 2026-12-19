@@ -6,7 +6,10 @@ import asyncio
 import json
 import time
 
+from homeassistant.core import Context
+from homeassistant.exceptions import Unauthorized
 from homeassistant.helpers import issue_registry as ir
+import pytest
 
 from custom_components.hubbub.domain import new_ulid
 from custom_components.hubbub.gateway import views
@@ -232,6 +235,32 @@ async def test_revoke_and_kill_switch(hass, enabled, client, setup_hubbub) -> No
     assert hass.states.get("sensor.hubbub_paired_devices").state == "0"
     await enabled.call("hubbub/device/update", device_id=device.device_id, action="remove")
     assert (await enabled.call("hubbub/gateway/get"))["devices"] == []
+
+
+async def test_only_admins_switch_remote_access_on(
+    hass, enabled, client, setup_hubbub, hass_admin_user
+) -> None:
+    """Every HA user may call entity actions; switching phones back on is an admin's (G3)."""
+    device = TestDevice(HOST)
+    await pair(enabled, client, setup_hubbub, device)
+    user = await hass.auth.async_create_user("Ben", group_ids=["system-users"])
+    switch = {"entity_id": "switch.hubbub_remote_access"}
+    await hass.services.async_call("switch", "turn_off", switch, blocking=True)
+
+    with pytest.raises(Unauthorized):
+        await hass.services.async_call(
+            "switch", "turn_on", switch, blocking=True, context=Context(user_id=user.id)
+        )
+    assert hass.states.get("switch.hubbub_remote_access").state == "off"
+    assert (await signed(client, device, "POST", f"{P}/sync", {"cursor": 0})).status == 404
+
+    await hass.services.async_call(
+        "switch", "turn_on", switch, blocking=True, context=Context(user_id=hass_admin_user.id)
+    )
+    assert (await signed(client, device, "POST", f"{P}/sync", {"cursor": 0})).status == 200
+    await hass.services.async_call("switch", "turn_off", switch, blocking=True)
+    await hass.services.async_call("switch", "turn_on", switch, blocking=True)  # automations
+    assert hass.states.get("switch.hubbub_remote_access").state == "on"
 
 
 async def test_device_signs_itself_out(hass, enabled, client, setup_hubbub) -> None:
