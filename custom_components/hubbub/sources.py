@@ -14,6 +14,7 @@ Assistant's requests to devices at home), and plain HTTP only to hosts at home.
 
 from __future__ import annotations
 
+import asyncio
 from datetime import date, timedelta
 import ipaddress
 import logging
@@ -274,30 +275,31 @@ async def fetch_ics(session: aiohttp.ClientSession, url: str) -> str:
     target = first
     others: aiohttp.ClientSession | None = None
     try:
-        for _hop in range(MAX_REDIRECTS + 1):
-            client = session
-            if target.host != first.host:
-                client = others = others or _public_session()
-            async with client.get(
-                target,
-                timeout=TIMEOUT,
-                headers={"Accept": "text/calendar, */*;q=0.5"},
-                allow_redirects=False,
-            ) as response:
-                if response.status in _REDIRECTS:
-                    target = _redirect(first, target, response.headers.get("Location"))
-                    continue
-                if response.status in (401, 403, 404, 410):
-                    raise SourceError("not_found")
-                if response.status != 200:
-                    raise SourceError("unreachable")
-                data = bytearray()
-                async for chunk in response.content.iter_chunked(65536):
-                    data += chunk
-                    if len(data) > MAX_ICS_BYTES:
-                        raise SourceError("too_large")
-                return data.decode("utf-8", errors="replace")
-        raise SourceError("redirect_refused")  # too many
+        async with asyncio.timeout(TIMEOUT.total):  # for all redirects together
+            for _hop in range(MAX_REDIRECTS + 1):
+                client = session
+                if target.host != first.host:
+                    client = others = others or _public_session()
+                async with client.get(
+                    target,
+                    timeout=TIMEOUT,
+                    headers={"Accept": "text/calendar, */*;q=0.5"},
+                    allow_redirects=False,
+                ) as response:
+                    if response.status in _REDIRECTS:
+                        target = _redirect(first, target, response.headers.get("Location"))
+                        continue
+                    if response.status in (401, 403, 404, 410):
+                        raise SourceError("not_found")
+                    if response.status != 200:
+                        raise SourceError("unreachable")
+                    data = bytearray()
+                    async for chunk in response.content.iter_chunked(65536):
+                        data += chunk
+                        if len(data) > MAX_ICS_BYTES:
+                            raise SourceError("too_large")
+                    return data.decode("utf-8", errors="replace")
+            raise SourceError("redirect_refused")  # too many
     except aiohttp.ClientConnectorDNSError as err:
         if isinstance(err.os_error, _NotPublic):
             raise SourceError("redirect_refused") from err

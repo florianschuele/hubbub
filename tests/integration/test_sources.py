@@ -522,3 +522,18 @@ async def test_other_hosts_resolve_to_public_addresses_only(
     answers[:] = ["192.168.1.10", "93.184.216.34"]
     assert [r["host"] for r in await resolver.resolve("both.example", 443)] == ["93.184.216.34"]
     await resolver.close()
+
+
+async def test_a_redirect_to_a_name_at_home_is_refused(
+    setup_hubbub, ws: Admin, aioclient_mock: AiohttpClientMocker, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The whole way: the second request goes through the public-only session, unmocked."""
+
+    async def resolve(self: Any, host: str, port: int = 0, family: int = 0) -> list[Any]:
+        return [{"hostname": host, "host": "192.168.1.10", "port": port,
+                 "family": socket.AF_INET, "proto": 0, "flags": 0}]  # fmt: skip
+
+    monkeypatch.setattr(sources.ThreadedResolver, "resolve", resolve)
+    rebind = "https://rebind.example.net/a.ics"
+    aioclient_mock.get(CALENDAR, status=302, headers={"Location": rebind})
+    assert await ws.error("hubbub/calendars/subscribe", url=CALENDAR) == "redirect_refused"
