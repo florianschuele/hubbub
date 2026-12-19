@@ -31,7 +31,7 @@ Assistant, so a bug in it is a bug in Home Assistant.
 | Storage | Public keys and hashes of feed secrets only; a leaked backup can neither impersonate a device nor read a feed |
 | Visibility | Audit log (pairing, confirmation, revocation, failed authentication, replay, lockout, on/off) in the Devices tab, 500 entries; failed attempts and lockouts are dropped first, so a flood of them cannot push out who paired or revoked a phone; `hubbub_device_paired`, `hubbub_auth_lockout` and, for every light switched or temperature set from a phone, `hubbub_home_action` events (member and device) |
 | Hygiene | Devices unused for 180 days are revoked automatically; one-click revoke; deleting a member revokes their devices and ends their calendar feeds, and a device whose member is gone is refused |
-| Kill switch | `switch.hubbub_remote_access`; any Home Assistant user may switch it off, only an admin (or an automation) on again |
+| Kill switch | `switch.hubbub_remote_access`; admins, automations and Home Assistant logins linked to an adult member may switch it off, only admins and automations on again |
 
 ## Calendars
 

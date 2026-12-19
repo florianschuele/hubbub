@@ -230,8 +230,17 @@ def test_completion_rules(family: Family) -> None:
 
 
 def test_open_task_anyone(family: Family) -> None:
-    task = family.task(title="Water plants", assignees=[family.ann], assignment="open")
+    task = family.task(title="Water plants", assignment="open")
     family.complete(task, family.ben, family.wall_ben)
+    assert family.hh.get("tasks", task)["done"] is True  # type: ignore[index]
+
+
+def test_open_task_with_names_only_them(family: Family) -> None:
+    """ "Whoever is first" among the names: nobody else collects the points (review 2, G8)."""
+    task = family.task(title="Water plants", assignees=[family.ann], assignment="open")
+    op = put("completions", new_ulid(), task_id=task, member_id=family.ben)
+    assert family.refused(op, family.wall_ben) == "not_assignee"
+    family.complete(task, family.ann, family.wall_ann)
     assert family.hh.get("tasks", task)["done"] is True  # type: ignore[index]
 
 

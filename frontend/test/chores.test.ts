@@ -70,6 +70,11 @@ describe("who does a task", () => {
     expect(mayCheckOff(task({ assignees: ["K"] }), "P", false)).toBe(false); // a sibling's
     expect(mayCheckOff(task({ assignees: ["K"] }), "K", false)).toBe(true);
     expect(mayCheckOff(task({ assignment: "open" }), "P", false)).toBe(true);
+    // "whoever is first" among the names, not anyone
+    const firstOf = task({ assignees: ["A", "B"], assignment: "open" });
+    expect(mayCheckOff(firstOf, "B", false)).toBe(true);
+    expect(mayCheckOff(firstOf, "C", false)).toBe(false);
+    expect(candidates(firstOf, [member("A"), member("B"), member("C")]).map((m) => m.id)).toEqual(["A", "B"]);
     expect(mayCheckOff(task({ assignees: ["K"] }), null, false)).toBe(false);
     // adults tick off for anyone
     expect(mayCheckOff(rotating, "A", true)).toBe(true);

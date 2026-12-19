@@ -11,7 +11,7 @@ from homeassistant.exceptions import Unauthorized
 from homeassistant.helpers import issue_registry as ir
 import pytest
 
-from custom_components.hubbub.domain import new_ulid
+from custom_components.hubbub.domain import SYSTEM, new_ulid
 from custom_components.hubbub.gateway import views
 from custom_components.hubbub.gateway.signature import check_digits
 from custom_components.hubbub.gateway.state import CENTRAL_APP_ORIGIN
@@ -261,6 +261,37 @@ async def test_only_admins_switch_remote_access_on(
     await hass.services.async_call("switch", "turn_off", switch, blocking=True)
     await hass.services.async_call("switch", "turn_on", switch, blocking=True)  # automations
     assert hass.states.get("switch.hubbub_remote_access").state == "on"
+
+
+async def test_adults_switch_remote_access_off(hass, enabled, setup_hubbub) -> None:
+    """An emergency stop for every adult, not for a child or the wall tablet (G3)."""
+    household = setup_hubbub.runtime_data.household
+    anna, ben = new_ulid(), new_ulid()
+    users = {
+        name: await hass.auth.async_create_user(name, group_ids=["system-users"])
+        for name in ("Anna", "Ben", "Wall")
+    }
+    household.apply(
+        [
+            put("members", anna, name="Anna", kind="adult", ha_user_id=users["Anna"].id),
+            put("members", ben, name="Ben", kind="child", ha_user_id=users["Ben"].id),
+        ],
+        SYSTEM,
+    )
+    switch = {"entity_id": "switch.hubbub_remote_access"}
+
+    async def call(action: str, user: str) -> None:
+        context = Context(user_id=users[user].id)
+        await hass.services.async_call("switch", action, switch, blocking=True, context=context)
+
+    for user in ("Ben", "Wall"):
+        with pytest.raises(Unauthorized):
+            await call("turn_off", user)
+    assert hass.states.get("switch.hubbub_remote_access").state == "on"
+    await call("turn_off", "Anna")
+    assert hass.states.get("switch.hubbub_remote_access").state == "off"
+    with pytest.raises(Unauthorized):
+        await call("turn_on", "Anna")  # switching on stays the admin's
 
 
 async def test_device_signs_itself_out(hass, enabled, client, setup_hubbub) -> None:

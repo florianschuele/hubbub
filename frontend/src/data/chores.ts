@@ -17,7 +17,7 @@ export function responsible(task: Task, memberId: string): boolean {
 export function defaultDoer(task: Task, me: string | null): string | null {
   const assignees = task.assignees ?? [];
   if (task.assignment === "rotating" && task.current_assignee) return task.current_assignee;
-  if (me && (task.assignment === "open" || !assignees.length || assignees.includes(me))) return me;
+  if (me && (!assignees.length || assignees.includes(me))) return me;
   if (assignees.length === 1) return assignees[0];
   return null;
 }
@@ -31,10 +31,10 @@ export function mayCheckOff(task: Task, me: string | null, isAdult: boolean): bo
   return isAdult || (me !== null && defaultDoer(task, me) === me);
 }
 
-/** Members who may be credited for a task. */
+/** Members who may be credited for a task: its names, or anyone if it has none (as the server checks). */
 export function candidates(task: Task, members: Member[]): Member[] {
   const assignees = task.assignees ?? [];
-  if (task.assignment === "open" || !assignees.length) return members;
+  if (!assignees.length) return members;
   return members.filter((m) => assignees.includes(m.id));
 }
 

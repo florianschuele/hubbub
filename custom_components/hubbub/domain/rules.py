@@ -340,7 +340,8 @@ class CompletionRules(Rules):
         if not _may_act_for(household, principal, member_id):
             raise Rejected("forbidden")
         assignees = task["assignees"] or []
-        if task["assignment"] != "open" and assignees and member_id not in assignees:
+        # with names, only they ("whoever is first" among them); without, anyone
+        if assignees and member_id not in assignees:
             raise Rejected("not_assignee")
         adult = is_adult(household, principal)
         if task["repeat"]:

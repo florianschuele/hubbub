@@ -12,6 +12,8 @@ from homeassistant.exceptions import HomeAssistantError, Unauthorized
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import HubbubConfigEntry
+from .callers import principal_for_context
+from .domain import Principal, Role, is_adult
 from .entity import device_info
 
 
@@ -35,6 +37,7 @@ class RemoteAccessSwitch(SwitchEntity):
     def __init__(self, entry: HubbubConfigEntry) -> None:
         """Bind to the entry's gateway state."""
         self._state = entry.runtime_data.remote.state
+        self._household = entry.runtime_data.household
         self._attr_unique_id = f"{entry.entry_id}_remote_access"
         self._attr_device_info = device_info(entry)
 
@@ -51,26 +54,36 @@ class RemoteAccessSwitch(SwitchEntity):
         """Is the gateway answering?"""
         return self._state.settings.enabled
 
+    async def _caller(self) -> Principal:
+        return await principal_for_context(self.hass, self._household, self._context)
+
+    def _refuse(self) -> None:
+        raise Unauthorized(
+            context=self._context, entity_id=self.entity_id, permission=POLICY_CONTROL
+        )
+
     async def async_turn_on(self, **kwargs: Any) -> None:
         """Enable the gateway (needs a public address); only an admin may.
 
         Home Assistant lets every user call entity actions; switching phones
         back on after an admin switched them off is the admin's decision, as
-        everything else about remote access (security review 2, G3).
-        Automations and scripts started by the system act without a user.
+        everything else about remote access. Automations and scripts started
+        by the system act without a user and may.
         """
-        user_id = self._context.user_id if self._context else None
-        if user_id is not None:
-            user = await self.hass.auth.async_get_user(user_id)
-            if user is None or not user.is_admin:
-                raise Unauthorized(
-                    context=self._context, entity_id=self.entity_id, permission=POLICY_CONTROL
-                )
+        if (await self._caller()).role not in (Role.ADMIN, Role.SYSTEM):
+            self._refuse()
         try:
             self._state.update_settings(enabled=True)
         except ValueError as err:
             raise HomeAssistantError("Set the public address in the Hubbub panel first") from err
 
     async def async_turn_off(self, **kwargs: Any) -> None:
-        """Disable the gateway; open streams close right away."""
+        """Disable the gateway; open streams close right away.
+
+        An emergency stop for every adult: admins, automations, and Home
+        Assistant logins linked to an adult member. Not for a child's login
+        or one linked to nobody (the wall tablet).
+        """
+        if not is_adult(self._household, await self._caller()):
+            self._refuse()
         self._state.update_settings(enabled=False)

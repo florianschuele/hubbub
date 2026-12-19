@@ -32,8 +32,11 @@ Fixes for what a second security review found (G1 to G9):
   public addresses, at most five. Plain http:// addresses only for a host
   at home; a subscription saved with another one shows "Only https://
   addresses".
-- Every Home Assistant user could switch remote access back on after an
-  admin switched it off; now only admins (and automations) can.
+- Every Home Assistant user could switch remote access on and off. Now only
+  admins and automations switch it on; off also every login linked to an
+  adult member, an emergency stop (not a child's login or the wall tablet's).
+- A chore for "whoever is first" with names could be ticked off by anyone,
+  who then got its points. Now only the named ones; without names, anyone.
 - Displays: one ESPHome device could tap for every display it named;
   all displays together now get at most 60 taps a minute. Unknown senders
   are logged once each, the first 20.
