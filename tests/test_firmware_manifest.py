@@ -58,3 +58,15 @@ def test_each_board_has_a_firmware_and_the_package_a_version() -> None:
     [version] = re.findall(r'^  hubbub_version: "([0-9.]+)"$', package, re.M)
     pyproject = (ROOT / "pyproject.toml").read_text()
     assert f'version = "{version}"' in pyproject  # one of the places a release sets
+
+
+def test_each_firmware_can_follow_githubs_download_address() -> None:
+    """GitHub sends release files on to a signed address of about 1000 characters.
+
+    With ESPHome's default request buffer of 512 bytes the display never found
+    an update (1.8.0); the request for that address has to fit.
+    """
+    for board in manifest.BOARDS:
+        config = (ROOT / f"esphome/firmware/{board}.yaml").read_text()
+        [size] = re.findall(r"^  buffer_size_tx: (\d+)$", config, re.M)
+        assert int(size) >= 2048, board

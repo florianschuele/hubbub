@@ -91,6 +91,10 @@ http_request:
   verify_ssl: true
   # GitHub's large downloads take longer than the default 4.5 seconds to start
   timeout: 20s
+  # GitHub sends release files on to a signed address of about 1000
+  # characters; the request for it does not fit the default 512 bytes
+  # ("HTTP_CLIENT: Out of buffer", so no update was ever found)
+  buffer_size_tx: 2048
 
 # Updates only from GitHub over HTTPS, started from Home Assistant; nothing
 # can be pushed to the display on the network. Development goes over USB.

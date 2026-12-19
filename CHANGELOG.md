@@ -4,6 +4,17 @@ All notable changes are listed here. The project follows semantic versioning.
 
 ## [Unreleased]
 
+### Fixed
+
+- The display firmware of 1.8.0 could not find or fetch updates ("HTTP_CLIENT:
+  Out of buffer"): GitHub sends release files on to an address of about 1000
+  characters, too long for the request buffer. A display that runs the 1.8.0
+  firmware needs this version once by USB (see *Setting it up* in
+  docs/esp32-display.md; to keep its Wi-Fi and key, write only
+  `waveshare-esp32-s3-touch-lcd-7.ota.bin` at `0x10000`); later versions it
+  installs from Home Assistant.
+- Shopping: "Tempos" are household things, "Maggi" goes with the dry food.
+
 ## [1.8.0] - 2026-12-19
 
 ### Added
