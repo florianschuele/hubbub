@@ -452,10 +452,13 @@ def _quantity(item: Mapping[str, Any]) -> str:
     return f"{number} {unit}".strip()
 
 
-def _item(item: Mapping[str, Any]) -> dict[str, Any]:
-    shown = {"id": item["id"], "s": item["name"], "q": _quantity(item)}
+def _item(item: Mapping[str, Any], index: Mapping[str, int]) -> dict[str, Any]:
+    shown: dict[str, Any] = {"id": item["id"], "s": item["name"], "q": _quantity(item)}
     if picture := icon(item["name"]):
         shown["e"] = picture
+    # who put it on the list, left out when nobody said
+    if (by := index.get(item.get("added_by") or "")) is not None:
+        shown["b"] = by
     return shown
 
 
@@ -677,7 +680,7 @@ def overview(
             {
                 "id": shopping_list["id"],
                 "n": shopping_list["name"],
-                "i": [_item(i) for i in items[:items_left]],
+                "i": [_item(i, index) for i in items[:items_left]],
             }
         )
         items_left -= len(lists[-1]["i"])
@@ -823,31 +826,38 @@ def check_op(item_id: str, op_id: str) -> dict[str, Any]:
 
 
 def add_item_op(
-    household: Household, list_id: str, name: str, op_id: str, record_id: str
+    household: Household,
+    list_id: str,
+    name: str,
+    op_id: str,
+    record_id: str,
+    max_len: int = MAX_ITEM_NAME,
 ) -> dict[str, Any]:
-    """A display putting something on a shopping list.
+    """A display (or the wall) putting something on a shopping list.
 
     Tapping the banana twice must not put bananas on the list twice: an item
     of that name that is still to buy is left alone (``already_there``), one
-    that was bought is put back instead of added again.
+    that was bought is put back instead of added again (and then names who
+    put it back, see ``rules.ShoppingItemRules``).
     """
     name = " ".join(name.split())
-    if not name or len(name) > MAX_ITEM_NAME:
+    if not name or len(name) > max_len:
         raise RequestError("invalid:name")
     items = [i for i in household.records("shopping_items") if i["list_id"] == list_id]
     # the same name, however it was typed elsewhere ("Milk ", "milk")
     same = [i for i in items if " ".join(i["name"].split()).casefold() == name.casefold()]
     if any(not item["checked"] for item in same):
         raise RequestError("already_there")
+    # at the end of the list, also what comes back
+    position = max((i["position"] or 0 for i in items), default=0) + 1
     if same:
         return {
             "id": op_id,
             "type": "put",
             "collection": "shopping_items",
             "record_id": same[0]["id"],
-            "fields": {"checked": False},
+            "fields": {"checked": False, "position": position},
         }
-    position = max((i["position"] or 0 for i in items), default=0) + 1
     return {
         "id": op_id,
         "type": "put",

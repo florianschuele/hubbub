@@ -8,7 +8,7 @@ included; planning happens in the app.
 
 | Today | Week | Tasks | Shopping |
 |---|---|---|---|
-| Today's events, birthdays, meals and pinned notes, and every member with points and open tasks; **+** to pin a note | Today and the six days after it, each with its events and birthdays, as a list or on a time grid; **+** to add an event | "Who are you?", then that member's tasks; tap to check one off; **+** to add a task | Everything left to buy, list by list; tap to tick it off, **+** to add |
+| Today's events, birthdays, meals and pinned notes, and every member with points and open tasks; **+** to pin a note | Today and the six days after it, each with its events and birthdays, as a list or on a time grid; **+** to add an event | "Who are you?", then that member's tasks; tap to check one off; **+** to add a task | Everything left to buy, list by list, with who put it there; tap to tick it off, **+** to add |
 
 <p>
   <img src="screenshots/display-today.png" alt="Today: events, dinner, notes, and everyone with points and tasks" width="400">
@@ -59,6 +59,13 @@ family.
   them is for everything else. Something that is already on the list is
   marked and not added twice; something that was bought comes back. With
   several lists, the list is chosen at the top. Needs Hubbub 1.2 or newer.
+- Before adding, the sheet asks "Who are you?" with the same faces as the
+  Tasks tab (whoever just picked theirs there is chosen already; tap the face
+  at the top to change it). Every item then shows the name and face of whoever
+  put it on the list, here, in the app and on the wall: children like to
+  press every button. No PIN: it is a name on the list, not a permission.
+  Showing the names needs Hubbub 1.8 or newer; items added on a display before
+  that, by Home Assistant or with a meal's ingredients have no name.
 - **+** on Today pins a note, like the app's pinboard: type it, pick one of
   the paper colors. Anyone may, as with the shopping list.
 - **+** on Week adds an event and **+** on Tasks adds a task, but only after
@@ -296,7 +303,7 @@ The mouse is the finger.
   (up to five events a day). ESPHome devices can read any entity without extra permission.
 - A tap is sent as an `esphome.hubbub` event (`action: complete` with `task`,
   `member` and `due`, `action: check` with `item`, `action: add_item` with
-  `list` and `name`, `action: add_note` with `text` and `color`,
+  `list`, `name` and `member` (who tapped their face), `action: add_note` with `text` and `color`,
   `action: add_ingredients` with `meal` and `list`, `action: wish` with
   `reward` and `member`, `action: edit_item` with `item` and `name`,
   `action: edit_note` with `note`, `text` and `color` (no name or text

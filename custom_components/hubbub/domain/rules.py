@@ -131,6 +131,32 @@ def _cancel_requests(household: Household, key: str, value: str, changes: list[C
             household.update("redemptions", request["id"], {"status": "cancelled"}, changes)
 
 
+class ShoppingItemRules(Rules):
+    """Who put an item on the list, also when a bought one goes back on it.
+
+    A new item gets ``added_by`` from the household (the acting member).
+    Ticking a bought item off again is putting it on the list once more, so it
+    then names whoever did that, or nobody (Home Assistant, a display nobody
+    said who was at).
+    """
+
+    def check_put(
+        self,
+        household: Household,
+        existing: Mapping[str, Any] | None,
+        values: dict[str, Any],
+        principal: Principal,
+    ) -> dict[str, Any]:
+        if (
+            existing is not None
+            and existing.get("checked")
+            and values.get("checked") is False
+            and "added_by" not in values
+        ):
+            values["added_by"] = principal.member_id
+        return values
+
+
 class EventRules(Rules):
     """Start and end fit together; changed occurrences point at a series."""
 
@@ -522,6 +548,7 @@ RULES: dict[str, Rules] = {
     "external_calendars": ExternalCalendarRules(),
     "members": MemberRules(),
     "rewards": RewardRules(),
+    "shopping_items": ShoppingItemRules(),
     "events": EventRules(),
     "tasks": TaskRules(),
     "completions": CompletionRules(),

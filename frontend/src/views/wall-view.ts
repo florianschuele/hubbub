@@ -72,9 +72,9 @@ interface WakeLockSentinel {
  * approve), the calendar as a list or on a time grid, the shopping list with
  * pictures, and the lights and heating an admin picked. Shopping and notes
  * are free for all; adding or changing events and tasks takes an adult's PIN.
- * Changes go to Home Assistant as the member selected (events and tasks) or as
- * the tablet's own login (shopping, notes); the replica picks them up through
- * the live nudge.
+ * Changes go to Home Assistant as the member selected (events and tasks), as
+ * whoever tapped their face (new shopping items) or as the tablet's own login
+ * (ticking off, notes); the replica picks them up through the live nudge.
  */
 export class HubbubWallView extends LitElement {
   static override properties = {
@@ -293,7 +293,8 @@ export class HubbubWallView extends LitElement {
         ${tab === "calendar" ? this.renderCalendar() : nothing}
         ${tab === "shopping"
           ? html`<hubbub-wall-shopping .replica=${this.replica} .localize=${this.localize}
-              .revision=${this.revision} .listId=${this.settings.list}
+              .revision=${this.revision} .listId=${this.settings.list} .wall=${this.wall}
+              .memberId=${this.session?.member_id}
               @toast=${(e: CustomEvent<string>) => this.showToast(e.detail)}></hubbub-wall-shopping>`
           : nothing}
         ${tab === "lights" || tab === "heating"

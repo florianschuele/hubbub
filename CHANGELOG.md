@@ -20,6 +20,11 @@ All notable changes are listed here. The project follows semantic versioning.
   and the displays show the same.
 - `sensor.hubbub_home` holds the picked lights and thermostats with their
   states for displays.
+- Shopping lists show who put each item on them, in the app, the panel, on
+  the wall and on ESP32 displays (#4). The display and the wall ask "Who are
+  you?" (faces, no PIN) before adding; a bought item put back names whoever
+  put it back. New WebSocket command `hubbub/wall/add_item`; the display's
+  `add_item` event takes a `member`.
 
 ### Changed
 
@@ -33,6 +38,8 @@ All notable changes are listed here. The project follows semantic versioning.
   the display.
 - The panel's list is called "Lights and heating" now, as it is for the
   displays too.
+- Something bought that is put on a list again from a display goes to the end
+  of the list, as from the app.
 
 ## [1.7.0] - 2026-12-18
 

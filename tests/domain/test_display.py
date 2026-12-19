@@ -340,17 +340,48 @@ def test_add_shopping_item() -> None:
         "e": "🍌",
     }
 
+    # who tapped their face first is who added it, and the display shows them
+    members = overview(hh)["m"]
+    mia = next(i for i, m in enumerate(members) if m["n"] == "Mia")
+    op = display.add_item_op(hh, groceries, "Chocolate", new_ulid(), new_ulid())
+    hh.apply([op], Principal(Role.SCREEN, members[mia]["id"]))
+    assert hh.get("shopping_items", op["record_id"])["added_by"] == members[mia]["id"]
+    assert overview(hh)["sl"][0]["i"][-1]["b"] == mia
+    hh.apply(
+        [
+            {
+                "id": new_ulid(),
+                "type": "delete",
+                "collection": "shopping_items",
+                "record_id": op["record_id"],
+            }
+        ],
+        ADMIN,
+    )
+
     # the same thing again is not added twice, whatever the capitals
     for name in ("Bananas", "bananas", "Bread"):
         with pytest.raises(RequestError, match="already_there"):
             add_item(name)
     assert len(hh.records("shopping_items")) == 2
 
-    # something that was bought comes back instead of being added again
+    # something that was bought comes back instead of being added again, by whoever
+    # put it back (the admin added it at first)
+    hh.apply([put("shopping_items", bread, added_by=members[0]["id"])], Principal(Role.SYSTEM))
+    assert overview(hh)["sl"][0]["i"][0]["b"] == 0
     hh.apply([display.check_op(bread, new_ulid())], screen)
-    again = add_item("bread")
-    assert again["op"]["record_id"] == bread
+    again = display.add_item_op(hh, groceries, "bread", new_ulid(), new_ulid())
+    hh.apply([again], Principal(Role.SCREEN, members[mia]["id"]))
+    assert again["record_id"] == bread
     assert hh.get("shopping_items", bread)["checked"] is False
+    # needed again, so at the end like something new
+    assert overview(hh)["sl"][0]["i"][-1] == {
+        "id": bread,
+        "s": "Bread",
+        "q": "",
+        "e": "🍞",
+        "b": mia,
+    }
     assert len(hh.records("shopping_items")) == 2
 
     # bought once and on the list again (the app allows that): the open one counts,

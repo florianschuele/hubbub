@@ -1,26 +1,29 @@
 import { describe, expect, it } from "vitest";
 
 import { Replica } from "../src/data/replica";
-import { addToShopping, openNames, QUICK_ITEMS, quickItemFor, quickName } from "../src/data/shopping";
+import { addedBy, openNames, QUICK_ITEMS, quickItemFor, quickName } from "../src/data/shopping";
 
-describe("adding to a shopping list", () => {
-  it("adds once, brings back what was bought, and leaves other lists alone", () => {
+describe("what is on a shopping list", () => {
+  it("names what is still to buy, list by list", () => {
     const r = new Replica();
     const groceries = r.create("shopping_lists", { name: "Groceries" });
     const pharmacy = r.create("shopping_lists", { name: "Pharmacy" });
-    r.create("shopping_items", { list_id: groceries, name: "Milk", position: 3 });
-    const bread = r.create("shopping_items", { list_id: groceries, name: "Bread", checked: true, position: 1 });
-    r.create("shopping_items", { list_id: pharmacy, name: "Bananas" });
+    r.create("shopping_items", { list_id: groceries, name: "Milk ", position: 3 });
+    r.create("shopping_items", { list_id: groceries, name: "Bread", checked: true, position: 1 });
+    r.create("shopping_items", { list_id: pharmacy, name: "Plasters" });
+    expect(openNames(r, groceries)).toEqual(new Set(["milk"]));
+  });
 
-    expect(addToShopping(r, groceries, "milk ")).toBe("present");
-    expect(addToShopping(r, groceries, "BREAD")).toBe("back");
-    expect(r.get("shopping_items", bread)).toMatchObject({ checked: false, position: 4 });
-    expect(addToShopping(r, groceries, " Bananas")).toBe("added");
-    expect(addToShopping(r, groceries, "Bananas")).toBe("present");
-
-    const open = r.list("shopping_items").filter((i) => i.list_id === groceries && !i.checked);
-    expect(open.map((i) => [i.name, i.position]).sort()).toEqual([["Bananas", 5], ["Bread", 4], ["Milk", 3]]);
-    expect(openNames(r, groceries)).toEqual(new Set(["milk", "bread", "bananas"]));
+  it("knows who put something on it", () => {
+    const r = new Replica();
+    const mia = r.create("members", { name: "Mia", kind: "child" });
+    const list = r.create("shopping_lists", { name: "Groceries" });
+    const bears = r.create("shopping_items", { list_id: list, name: "Gummy bears", added_by: mia });
+    const milk = r.create("shopping_items", { list_id: list, name: "Milk", added_by: null });
+    const gone = r.create("shopping_items", { list_id: list, name: "Cake", added_by: "01REMOVED0000000000000000" });
+    expect(addedBy(r, r.get("shopping_items", bears)!)?.name).toBe("Mia");
+    expect(addedBy(r, r.get("shopping_items", milk)!)).toBeUndefined();
+    expect(addedBy(r, r.get("shopping_items", gone)!)).toBeUndefined();
   });
 });
 

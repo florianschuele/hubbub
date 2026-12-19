@@ -154,6 +154,7 @@ hubbub_display:
           action: add_item
           list: !lambda return list;
           name: !lambda return name;
+          member: !lambda return member;
   on_add_note:
     - homeassistant.event:
         event: esphome.hubbub

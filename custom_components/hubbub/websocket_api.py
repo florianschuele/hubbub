@@ -28,7 +28,9 @@ from .domain import (
     RequestError,
     Role,
     is_adult,
+    new_ulid,
 )
+from .domain import display as display_format
 from .domain.pin import hash_pin, valid_pin, verify_pin
 from .domain.schema import FEATURES
 from .events import EVENT_HOME_ACTION, EVENT_PIN_LOCKED
@@ -44,6 +46,7 @@ if TYPE_CHECKING:
     from . import HubbubConfigEntry
 
 API_VERSION = 1
+MAX_WALL_ITEM_NAME = 120  # as the app's field (the schema's limit)
 CAPABILITIES = list(FEATURES)
 
 
@@ -58,6 +61,7 @@ def async_setup(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_gateway_subscribe)
     websocket_api.async_register_command(hass, ws_wall_unlock)
     websocket_api.async_register_command(hass, ws_wall_act)
+    websocket_api.async_register_command(hass, ws_wall_add_item)
     websocket_api.async_register_command(hass, ws_wall_lock)
     websocket_api.async_register_command(hass, ws_home_subscribe)
     websocket_api.async_register_command(hass, ws_home_act)
@@ -511,6 +515,65 @@ def ws_wall_act(
         connection.send_error(msg["id"], "invalid_request", str(err))
         return
     connection.send_result(msg["id"], {"results": [r.as_dict() for r in results]})
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "hubbub/wall/add_item",
+        vol.Optional("member_id"): vol.Any(None, str),
+        vol.Required("list_id"): str,
+        vol.Required("name"): vol.All(str, vol.Length(max=MAX_WALL_ITEM_NAME)),
+    }
+)
+@callback
+def ws_wall_add_item(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Put something on a shopping list for whoever tapped their face on the wall.
+
+    As at the ESP32 display: no PIN, because it is a name on the list and not
+    a permission; an item still to buy is not added twice, and one that was
+    bought comes back. Answers ``added``, ``back`` or ``present``. Without a
+    member (a household nobody is in yet) it is added as the tablet's login.
+    """
+    entry = _entry(hass)
+    if entry is None:
+        _not_loaded(connection, msg)
+        return
+    household = entry.runtime_data.household
+    caller = principal_for_user(household, connection.user)
+    member_id = msg.get("member_id")
+    if member_id is not None and household.get("members", member_id) is None:
+        connection.send_error(msg["id"], "invalid", "unknown_member")
+        return
+    if (
+        member_id is not None
+        and caller.role is Role.MEMBER
+        and caller.member_id not in (None, member_id)
+        and not is_adult(household, caller)
+    ):
+        # as for hubbub/wall/unlock: a child's own login is not a wall tablet
+        connection.send_error(msg["id"], "unauthorized", "not_your_member")
+        return
+    record_id = new_ulid()
+    try:
+        op = display_format.add_item_op(
+            household, msg["list_id"], msg["name"], new_ulid(), record_id, MAX_WALL_ITEM_NAME
+        )
+    except RequestError as err:
+        if str(err) == "already_there":
+            connection.send_result(msg["id"], {"status": "present"})
+        else:
+            connection.send_error(msg["id"], "invalid_request", str(err))
+        return
+    principal = caller if member_id is None else Principal(Role.DISPLAY, member_id)
+    [result] = household.apply([op], principal)
+    if result.status != "applied":
+        connection.send_error(msg["id"], "rejected", result.error or result.status)
+        return
+    connection.send_result(
+        msg["id"], {"status": "added" if op["record_id"] == record_id else "back"}
+    )
 
 
 @websocket_api.websocket_command(

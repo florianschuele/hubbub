@@ -129,6 +129,22 @@ async def test_display_adds_to_the_shopping_list(hass: HomeAssistant, setup_hubb
         assert displays.seen[kitchen].last_error is not None, data
     assert len(household.records("shopping_items")) == 2
 
+    # Since 1.8 the display asks "Who are you?" first, and the list shows who it was.
+    mia = new_ulid()
+    await apply(ws, put("members", mia, name="Mia", kind="child"))
+    await tap(hass, kitchen, action="add_item", list=groceries, name="Gummy bears", member=mia)
+    assert displays.seen[kitchen].last_error is None
+    [bears] = [i for i in household.records("shopping_items") if i["name"] == "Gummy bears"]
+    assert bears["added_by"] == mia
+    data = shown(hass)
+    [shown_bears] = [i for i in data["sl"][0]["i"] if i["id"] == bears["id"]]
+    assert data["m"][shown_bears["b"]]["id"] == mia
+    # someone removed meanwhile: the item still goes on the list, without a name
+    await tap(hass, kitchen, action="add_item", list=groceries, name="Cake", member=new_ulid())
+    assert displays.seen[kitchen].last_error is None
+    [cake] = [i for i in household.records("shopping_items") if i["name"] == "Cake"]
+    assert cake["added_by"] is None
+
 
 async def test_only_esphome_devices(
     hass: HomeAssistant, setup_hubbub, ws, caplog: pytest.LogCaptureFixture

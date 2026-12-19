@@ -216,6 +216,47 @@ def test_author_is_set_from_principal(hh: Household) -> None:
     assert hh.get("shopping_items", item_id)["added_by"] == member_id  # type: ignore[index]
 
 
+def test_putting_a_bought_item_back_names_who_did(hh: Household) -> None:
+    anna, mia = new_ulid(), new_ulid()
+    hh.apply(
+        [
+            put("members", anna, name="Anna", kind="adult"),
+            put("members", mia, name="Mia", kind="child"),
+        ],
+        ADMIN,
+    )
+    list_id = make_list(hh)
+    item_id = new_ulid()
+    hh.apply(
+        [put("shopping_items", item_id, list_id=list_id, name="Tea")], Principal(Role.MEMBER, anna)
+    )
+
+    def added_by() -> str | None:
+        return hh.get("shopping_items", item_id)["added_by"]  # type: ignore[index]
+
+    # changing it or ticking it off leaves the name
+    hh.apply([put("shopping_items", item_id, name="Green tea")], Principal(Role.MEMBER, mia))
+    hh.apply([put("shopping_items", item_id, checked=True)], Principal(Role.MEMBER, mia))
+    assert added_by() == anna
+    # unticked: on the list again, by Mia
+    hh.apply([put("shopping_items", item_id, checked=False)], Principal(Role.MEMBER, mia))
+    assert added_by() == mia
+    # unticking what is still to buy changes nothing
+    hh.apply([put("shopping_items", item_id, checked=False)], Principal(Role.MEMBER, anna))
+    assert added_by() == mia
+    # put back by Home Assistant itself or a display nobody said who was at: nobody
+    for nobody in (Principal(Role.SYSTEM), Principal(Role.SCREEN)):
+        hh.apply([put("shopping_items", item_id, checked=True)], ADMIN)
+        hh.apply([put("shopping_items", item_id, checked=False)], nobody)
+        assert added_by() is None
+    # and nobody may name someone else
+    hh.apply([put("shopping_items", item_id, checked=True)], ADMIN)
+    [result] = hh.apply(
+        [put("shopping_items", item_id, checked=False, added_by=anna)], Principal(Role.MEMBER, mia)
+    )
+    assert (result.status, result.error) == ("rejected", "read_only:added_by")
+
+
 def test_sync_round_trip_and_cursor(hh: Household) -> None:
     list_id = new_ulid()
     response = hh.sync(None, [put("shopping_lists", list_id, name="Groceries")], PHONE)

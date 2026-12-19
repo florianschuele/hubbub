@@ -11,7 +11,9 @@ Only devices that belong to the ESPHome integration are listened to (an HA
 admin adopted them), and they act as ``Role.SCREEN``: they can check off a
 task for the member it is open for, tick off shopping items, put new items
 on a shopping list and pin a note, nothing else. A child's chore that needs
-approval stays pending until a parent approves it.
+approval stays pending until a parent approves it. Who puts something on a
+shopping list taps their face first, so the list shows who it was (anyone
+may tap any face: it is a name on the list, not a permission).
 
 A task, a calendar event or a meal can be added, changed or deleted at a
 display once an adult has typed their PIN there. The display proves that with
@@ -309,10 +311,15 @@ class Displays:
                     name = data.get("name")
                     if not isinstance(name, str):
                         raise RequestError("invalid:name")
+                    # who tapped their face first; displays before 1.8 do not say, and a
+                    # member removed meanwhile is no reason to lose the item
+                    adder = _text(data, "member", required=False) or None
+                    if adder is not None and self._household.get("members", adder) is None:
+                        adder = None
                     op = display_format.add_item_op(
                         self._household, _text(data, "list"), name, new_ulid(), new_ulid()
                     )
-                    principal = Principal(Role.SCREEN)
+                    principal = Principal(Role.SCREEN, adder)
                 case "wish":
                     member_id = _text(data, "member")
                     op = display_format.wish_op(

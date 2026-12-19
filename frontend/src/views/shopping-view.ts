@@ -1,17 +1,19 @@
 import { css, html, LitElement, nothing } from "lit";
 import { define } from "../components/define";
 
+import { avatar } from "../components/avatar";
 import type { Replica } from "../data/replica";
+import { addedBy } from "../data/shopping";
 import type { ShoppingItem, ShoppingList } from "../data/types";
 import type { Localize } from "../localize";
-import { sharedStyles } from "../components/styles";
+import { avatarStyles, sharedStyles } from "../components/styles";
 
 const SELECTED_KEY = "hubbub.selectedList";
 
 const byPosition = (a: { position: number | null; created_at: string }, b: typeof a) =>
   (a.position ?? 0) - (b.position ?? 0) || a.created_at.localeCompare(b.created_at);
 
-/** Shopping lists: pick a list, add, check and remove items. */
+/** Shopping lists: pick a list, add, check and remove items; each says who put it there. */
 export class HubbubShoppingView extends LitElement {
   static override properties = {
     replica: { attribute: false },
@@ -115,6 +117,7 @@ export class HubbubShoppingView extends LitElement {
   private renderItem(item: ShoppingItem) {
     const amount =
       item.quantity != null ? `${item.quantity}${item.unit ? " " + item.unit : ""}` : "";
+    const by = addedBy(this.replica, item);
     return html`
       <li class=${item.checked ? "checked" : ""}>
         <label>
@@ -128,6 +131,11 @@ export class HubbubShoppingView extends LitElement {
           />
           <span class="name">${item.name}</span>
           ${amount ? html`<span class="amount">${amount}</span>` : nothing}
+          ${by
+            ? html`<span class="by" title=${this.localize("shopping.added_by", { name: by.name })}>
+                ${avatar(by)}<span class="by-name">${by.name}</span>
+              </span>`
+            : nothing}
         </label>
         <button
           class="icon"
@@ -178,6 +186,7 @@ export class HubbubShoppingView extends LitElement {
 
   static override styles = [
     sharedStyles,
+    avatarStyles,
     css`
       .chips {
         display: flex;
@@ -237,6 +246,29 @@ export class HubbubShoppingView extends LitElement {
       .amount {
         color: var(--secondary-text-color);
         font-size: 0.9em;
+      }
+      .by {
+        margin-left: auto;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        min-width: 0;
+        color: var(--secondary-text-color);
+        font-size: 0.85em;
+      }
+      .by .avatar {
+        width: 22px;
+        height: 22px;
+        font-size: 10px;
+      }
+      .by-name {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        max-width: 7em;
+      }
+      li.checked .by {
+        opacity: 0.6;
       }
     `,
   ];

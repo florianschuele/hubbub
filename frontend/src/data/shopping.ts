@@ -6,6 +6,7 @@
  */
 
 import type { Replica } from "./replica";
+import type { Member, ShoppingItem } from "./types";
 
 export type QuickItem = readonly [emoji: string, en: string, de: string, color: string];
 
@@ -61,27 +62,12 @@ const byName = new Map(QUICK_ITEMS.flatMap((item) => [[item[1].toLocaleLowerCase
 /** The picture for an item on a list, by its name in either language ("milch" finds the milk). */
 export const quickItemFor = (name: string): QuickItem | undefined => byName.get(name.trim().toLocaleLowerCase());
 
-export type Added = "added" | "back" | "present";
-
 /**
- * Puts something on a list, as the display does: not twice (an unchecked item
- * with the same name, ignoring case, is already there), and something bought
- * comes back rather than being added again.
+ * What putting something on a list did: added, put back (it was bought) or
+ * nothing (still to buy). The wall asks Home Assistant (hubbub/wall/add_item),
+ * which decides as for the ESP32 display.
  */
-export function addToShopping(replica: Replica, listId: string, name: string): Added {
-  const key = name.trim().toLocaleLowerCase();
-  const items = replica.list("shopping_items").filter((i) => i.list_id === listId);
-  const same = items.filter((i) => i.name.trim().toLocaleLowerCase() === key);
-  if (same.some((i) => !i.checked)) return "present";
-  const position = Math.max(0, ...items.map((i) => i.position ?? 0)) + 1;
-  const bought = same[0];
-  if (bought) {
-    replica.put("shopping_items", bought.id, { checked: false, position });
-    return "back";
-  }
-  replica.create("shopping_items", { list_id: listId, name: name.trim(), checked: false, position });
-  return "added";
-}
+export type Added = "added" | "back" | "present";
 
 /** Names of what is on a list and not yet bought, for marking pictures; lower case. */
 export function openNames(replica: Replica, listId: string): Set<string> {
@@ -92,3 +78,7 @@ export function openNames(replica: Replica, listId: string): Set<string> {
       .map((i) => i.name.trim().toLocaleLowerCase()),
   );
 }
+
+/** Who put an item on its list, if anyone said and they are still in the household. */
+export const addedBy = (replica: Replica, item: ShoppingItem): Member | undefined =>
+  item.added_by ? replica.get("members", item.added_by) : undefined;

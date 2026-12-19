@@ -69,10 +69,14 @@ it; a change keeps what the wall does not show, such as the recipe link. The
 
 ## Shopping
 
-Tap an item to tick it off; hold it to rename or delete it. **+** opens a
-grid of pictures for children (the same as on the ESP32 display) and a field
-for the keyboard. Things already on the list have a green tick and are not
-added twice; something ticked off before comes back.
+Tap an item to tick it off; hold it to rename or delete it. **+** asks "Who
+are you?" first (whoever tapped their name on the overview is chosen
+already), then opens a grid of pictures for children (the same as on the
+ESP32 display) and a field for the keyboard. Things already on the list have
+a green tick and are not added twice; something ticked off before comes back.
+Every item shows who put it on the list, here, in the app and on the
+display. Picking a face needs no PIN: it is a name on the list, not a
+permission.
 
 ![Adding to the shopping list: pictures to tap, or the keyboard](screenshots/wall-shopping.png)
 

@@ -3,6 +3,7 @@
 import type { CreatedFeed, Feed, FeedScope } from "./feeds";
 import type { HomeApi, HomeThing } from "./home";
 import type { IcsDrafts } from "./ics-import";
+import type { Added } from "./shopping";
 import type { Op, OpResult, PointsEntry, SyncResponse, Transport } from "./types";
 
 /** The part of home-assistant-js-websocket's Connection we use. */
@@ -56,6 +57,14 @@ export class HaWall {
     });
   lock = (token: string) =>
     this.connection.sendMessagePromise<null>({ type: "hubbub/wall/lock", token });
+  /** Puts something on a list for whoever tapped their face (no PIN: it is a name, not a right). */
+  addItem = (memberId: string | undefined, listId: string, name: string) =>
+    this.connection.sendMessagePromise<{ status: Added }>({
+      type: "hubbub/wall/add_item",
+      member_id: memberId ?? null,
+      list_id: listId,
+      name,
+    });
 }
 
 /**

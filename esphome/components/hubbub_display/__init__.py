@@ -120,7 +120,7 @@ EditMealTrigger = hubbub_ns.class_(
     "EditMealTrigger", automation.Trigger.template(*[cg.std_string] * 6)
 )
 AddItemTrigger = hubbub_ns.class_(
-    "AddItemTrigger", automation.Trigger.template(cg.std_string, cg.std_string)
+    "AddItemTrigger", automation.Trigger.template(cg.std_string, cg.std_string, cg.std_string)
 )
 
 
@@ -316,8 +316,11 @@ async def to_code(config):
         await automation.build_automation(trigger, [(cg.std_string, "item")], conf)
     for conf in config.get(CONF_ON_ADD_ITEM, []):
         trigger = cg.new_Pvariable(conf[CONF_TRIGGER_ID], var)
+        # member: who tapped their face first (empty without members)
         await automation.build_automation(
-            trigger, [(cg.std_string, "list"), (cg.std_string, "name")], conf
+            trigger,
+            [(cg.std_string, "list"), (cg.std_string, "name"), (cg.std_string, "member")],
+            conf,
         )
     text = cg.std_string
     for key, arguments in (

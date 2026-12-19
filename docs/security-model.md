@@ -150,8 +150,13 @@ Assistant, so a bug in it is a bug in Home Assistant.
   commands, open to all users rather than admins only, grant nothing new;
   they only spare the tablet the entity list. Each action fires
   `hubbub_home_action` with the user and runs in a context with that user,
-  so the logbook shows who it was. Shopping and notes on the wall are written
-  as the tablet's HA user, as before; neither needs a PIN.
+  so the logbook shows who it was. Ticking off shopping and notes on the
+  wall are written as the tablet's HA user, as before; neither needs a PIN.
+  New shopping items go through `hubbub/wall/add_item` with the member whose
+  face was tapped, also without a PIN: the name on the item says who claims
+  to have added it, it grants nothing. The item is built as at the display
+  (existing list, nothing twice, a bought item comes back). An HA login
+  linked to a child may name only that child, as for `hubbub/wall/unlock`.
 - Member PINs are 4–8 digits, stored as PBKDF2-SHA256 hashes and never sent
   to clients (`has_pin` is). Five wrong PINs lock the member for a minute,
   doubling with every further failure up to an hour. An attempt counts before
@@ -282,11 +287,16 @@ Assistant, so a bug in it is a bug in Home Assistant.
   admins and integrations get that far; the PIN keeps out the children at
   the display, not an admin.
 - Adding to a shopping list is open to whoever stands at the display, without
-  a PIN and without saying who they are: that is the point (a child adds
-  bananas). What it can do is narrow: a name of at most 60 characters on an
-  existing list, nothing with that name twice, no quantity, note or category.
-  Renaming and deleting an item is open the same way (a child who misspelled
-  "Banane" fixes it). An item added this way has no author. The worst a
+  a PIN: that is the point (a child adds bananas). What it can do is narrow:
+  a name of at most 60 characters on an existing list, nothing with that name
+  twice, no quantity, note or category. Renaming and deleting an item is open
+  the same way (a child who misspelled "Banane" fixes it). Since 1.8 the
+  display asks "Who are you?" first and sends that member with the item,
+  which becomes its `added_by` if that member exists (otherwise the item has
+  no name). Hubbub cannot know who tapped: anyone can tap any face, so the
+  name is a claim, not proof.
+  Displays without that send none, and the item has no author. A bought item
+  put back names whoever put it back, also from the app. The worst a
   display can do is fill a list with up to 30 unwanted items a minute, which
   anyone can tick off again, or delete up to 30 items a minute, which the app
   cannot bring back.

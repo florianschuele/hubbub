@@ -16,6 +16,7 @@ import { concerns, dueTasks, occurrencesBetween } from "../data/today";
 import { hiddenCalendars } from "../data/hidden-calendars";
 import { type Key, type Localize, localizer } from "../localize";
 import { parseItem } from "../views/shopping-view";
+import { addedBy } from "../data/shopping";
 import "../views/today-view";
 import { occurrenceColor, occurrenceTitle, time } from "../views/today-view";
 import { storeFor, type Store } from "./store";
@@ -302,12 +303,16 @@ class ShoppingCard extends HubbubCard {
       .sort((a, b) => (a.position ?? 0) - (b.position ?? 0) || a.created_at.localeCompare(b.created_at));
     return html`
       ${this.config.title === undefined ? html`<div class="day">${list.name}</div>` : nothing}
-      <ul>${items.map((i) => html`<li>
-        <button class="check" aria-label=${t("tasks.check")}
-          @click=${() => store.replica.put("shopping_items", i.id, { checked: true })}>✓</button>
-        <span class="title">${i.name}</span>
-        ${i.quantity ? html`<span class="meta">${i.quantity}${i.unit ? ` ${i.unit}` : ""}</span>` : nothing}
-      </li>`)}</ul>
+      <ul>${items.map((i) => {
+        const by = addedBy(store.replica, i);
+        return html`<li>
+          <button class="check" aria-label=${t("tasks.check")}
+            @click=${() => store.replica.put("shopping_items", i.id, { checked: true })}>✓</button>
+          <span class="title">${i.name}</span>
+          ${i.quantity ? html`<span class="meta">${i.quantity}${i.unit ? ` ${i.unit}` : ""}</span>` : nothing}
+          ${by ? html`<span class="meta" title=${t("shopping.added_by", { name: by.name })}>${by.name}</span>` : nothing}
+        </li>`;
+      })}</ul>
       ${items.length ? nothing : html`<p class="empty">${t("wall.list_empty")}</p>`}
       <form @submit=${(e: Event) => {
         e.preventDefault();

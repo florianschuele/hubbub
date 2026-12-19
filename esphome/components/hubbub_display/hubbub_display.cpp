@@ -41,6 +41,8 @@ static const int KIND_HOME = 18;      // on the home tab (index: thing * HOME_ST
 static const int KIND_VIEW = 19;      // List, Day or Week on the calendar tab (index: VIEW_*)
 static const int KIND_DAY_STEP = 20;  // the arrows over the day view (index: 0 back, 1 on)
 static const int KIND_OPEN_DAY = 21;  // a day's name or event in the week view (index: day)
+static const int KIND_ADD_WHO = 22;   // a face on the add sheet (index: member, or ASK_AGAIN)
+static const size_t ASK_AGAIN = SIZE_MAX;  // the chosen face at the top: back to "Who are you?"
 static const int VIEW_LIST = 0;
 static const int VIEW_DAY = 1;
 static const int VIEW_WEEK = 2;
@@ -580,6 +582,10 @@ void HubbubDisplay::parse_(const std::string &text) {
     for (JsonObject i : items) {
       Item item{i["id"] | "", i["s"] | "", i["q"] | ""};
       item.icon = i["e"] | "";
+      // who put it on the list (Hubbub 1.8 and later), as an index into the members
+      int by = i["b"] | -1;
+      if (by >= 0 && static_cast<size_t>(by) < this->members_.size())
+        item.by = this->members_[by].id;
       list.items.push_back(std::move(item));
     }
     this->lists_.push_back(std::move(list));
@@ -834,6 +840,11 @@ void HubbubDisplay::tapped(Row *row) {
       this->typing_ = !this->typing_;
       this->dirty_ |= DIRTY_ADD;
       return;
+    case KIND_ADD_WHO:
+      // a face on the add sheet; the chosen one, tapped, asks again
+      this->select_member(row->index < this->members_.size() ? static_cast<int>(row->index) : -1);
+      this->dirty_ |= DIRTY_ADD;
+      return;
     case KIND_ADD_LIST:
       if (row->index < this->add_lists_.size())
         this->add_list_id_ = this->add_lists_[row->index].id;
@@ -843,12 +854,10 @@ void HubbubDisplay::tapped(Row *row) {
       if (row->index >= this->quick_.size())
         return;
       const Quick &quick = this->quick_[row->index];
-      if (this->on_list_(quick))
+      if (this->on_list_(quick) || this->asks_who_())
         return;
-      ESP_LOGI(TAG, "Add: %s", quick.name.c_str());
       this->added_[this->add_list_id_ + '\n' + quick.name] = millis();
-      for (auto *trigger : this->on_add_item_)
-        trigger->trigger(this->add_list_id_, quick.name);
+      this->add_item_(quick.name);
       // Mark it right here: the picture stays where it is, nothing jumps.
       lv_obj_add_state(row->obj, LV_STATE_CHECKED);
       lv_obj_set_hidden(lv_obj_get_child(row->obj, -1), false);
@@ -991,6 +1000,7 @@ lv_obj_t *HubbubDisplay::check_row_(lv_obj_t *parent, int kind, size_t index, bo
   lv_obj_set_style_pad_row(column, 2, 0);
 
   std::string title, meta, right;
+  const Member *by = nullptr;  // who put a shopping item on the list
   uint32_t meta_color = this->color_(0x6b7280, 0x9aa0a6);
   if (kind == KIND_TASK) {
     const Task &task = this->tasks_[index];
@@ -1015,9 +1025,15 @@ lv_obj_t *HubbubDisplay::check_row_(lv_obj_t *parent, int kind, size_t index, bo
     const Item &item = this->lists_[index / ITEM_STRIDE].items[index % ITEM_STRIDE];
     title = item.name;
     right = item.quantity;
+    for (const Member &member : this->members_) {
+      if (!item.by.empty() && member.id == item.by)
+        by = &member;
+    }
     if (done) {
       meta = this->label_text_("done");
       meta_color = GREEN;
+    } else if (by != nullptr) {
+      meta = by->name;
     }
   }
   lv_obj_t *title_label = this->label_(column, title, this->font_body_->get_lv_font(), text);
@@ -1029,6 +1045,9 @@ lv_obj_t *HubbubDisplay::check_row_(lv_obj_t *parent, int kind, size_t index, bo
     this->label_(column, meta, this->font_small_->get_lv_font(), meta_color);
   if (!right.empty())
     this->label_(row, right, this->font_body_->get_lv_font(), this->color_(0x6b7280, 0x9aa0a6));
+  // their face at the end, for whoever cannot read the name
+  if (by != nullptr)
+    this->avatar_(row, *by, 36, this->font_body_->get_lv_font());
 
   if (done) {
     lv_obj_set_style_opa(row, LV_OPA_70, 0);
@@ -2676,24 +2695,9 @@ void HubbubDisplay::render_tasks_() {
     lv_obj_set_style_text_align(prompt, LV_TEXT_ALIGN_CENTER, 0);
     for (size_t i = 0; i < this->members_.size(); i++) {
       const Member &member = this->members_[i];
-      lv_obj_t *face = this->card_(this->task_list_);
-      lv_obj_set_clickable(face, true);
-      lv_obj_set_size(face, 176, LV_SIZE_CONTENT);
-      lv_obj_set_style_pad_ver(face, 16, 0);
-      lv_obj_set_style_pad_row(face, 8, 0);
-      lv_obj_set_style_bg_color(face, lv_color_hex(this->color_(0xe3e7ec, 0x2a2f35)), LV_STATE_PRESSED);
-      lv_obj_set_flex_flow(face, LV_FLEX_FLOW_COLUMN);
-      lv_obj_set_flex_align(face, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-      lv_obj_remove_flag(this->avatar_(face, member, 88, large), LV_OBJ_FLAG_CLICKABLE);
-      lv_obj_t *name = this->label_(face, member.name, body, text);
-      lv_obj_set_width(name, LV_PCT(100));
-      lv_obj_set_style_text_align(name, LV_TEXT_ALIGN_CENTER, 0);
-      lv_label_set_long_mode(name, LV_LABEL_LONG_DOT);
+      lv_obj_t *face = this->face_(this->task_list_, i, KIND_PICK, this->rows_[TAB_TASKS]);
       this->label_(face, member.open > 0 ? this->label_text_("todo", member.open) : " ",
                    this->font_small_->get_lv_font(), muted);
-      auto &rows = this->rows_[TAB_TASKS];
-      rows.push_back(std::unique_ptr<Row>(new Row{this, KIND_PICK, i, face}));
-      lv_obj_add_event_cb(face, on_click, LV_EVENT_CLICKED, rows.back().get());
     }
     if (plus)
       this->room_for_plus_(this->task_list_);
@@ -2719,6 +2723,27 @@ void HubbubDisplay::render_tasks_() {
   this->render_rewards_();
   if (plus)
     this->room_for_plus_(this->task_list_);
+}
+
+lv_obj_t *HubbubDisplay::face_(lv_obj_t *parent, size_t index, int kind, std::vector<std::unique_ptr<Row>> &rows) {
+  // a big face for "Who are you?": a child finds its own color and letter without reading
+  const Member &member = this->members_[index];
+  lv_obj_t *face = this->card_(parent);
+  lv_obj_set_clickable(face, true);
+  lv_obj_set_size(face, 176, LV_SIZE_CONTENT);
+  lv_obj_set_style_pad_ver(face, 16, 0);
+  lv_obj_set_style_pad_row(face, 8, 0);
+  lv_obj_set_style_bg_color(face, lv_color_hex(this->color_(0xe3e7ec, 0x2a2f35)), LV_STATE_PRESSED);
+  lv_obj_set_flex_flow(face, LV_FLEX_FLOW_COLUMN);
+  lv_obj_set_flex_align(face, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  lv_obj_remove_flag(this->avatar_(face, member, 88, this->font_large_->get_lv_font()), LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_t *name = this->label_(face, member.name, this->font_body_->get_lv_font(), this->color_(0x1b1f23, 0xe8eaed));
+  lv_obj_set_width(name, LV_PCT(100));
+  lv_obj_set_style_text_align(name, LV_TEXT_ALIGN_CENTER, 0);
+  lv_label_set_long_mode(name, LV_LABEL_LONG_DOT);
+  rows.push_back(std::unique_ptr<Row>(new Row{this, kind, index, face}));
+  lv_obj_add_event_cb(face, on_click, LV_EVENT_CLICKED, rows.back().get());
+  return face;
 }
 
 void HubbubDisplay::render_shopping_() {
@@ -3076,6 +3101,19 @@ void HubbubDisplay::key(const char *text) {
   }
 }
 
+const Member *HubbubDisplay::adder_() const {
+  if (this->selected_ < 0 || static_cast<size_t>(this->selected_) >= this->members_.size())
+    return nullptr;
+  return &this->members_[this->selected_];
+}
+
+void HubbubDisplay::add_item_(const std::string &name) {
+  const Member *adder = this->adder_();
+  ESP_LOGI(TAG, "Add: %s (%s)", name.c_str(), adder != nullptr ? adder->name.c_str() : "-");
+  for (auto *trigger : this->on_add_item_)
+    trigger->trigger(this->add_list_id_, name, adder != nullptr ? adder->id : std::string());
+}
+
 void HubbubDisplay::submit_() {
   if (this->close_after_toast_)
     return;  // sent already
@@ -3112,9 +3150,9 @@ void HubbubDisplay::submit_() {
       trigger->trigger(name, color);
     this->toast_(this->label_text_("pinned"));
   } else {
-    ESP_LOGI(TAG, "Add: %s", name.c_str());
-    for (auto *trigger : this->on_add_item_)
-      trigger->trigger(this->add_list_id_, name);
+    if (this->asks_who_())
+      return;
+    this->add_item_(name);
     this->toast_(name + " · " + this->label_text_("on_list"));
   }
   lv_textarea_set_text(this->input_, "");
@@ -3166,6 +3204,43 @@ void HubbubDisplay::render_add_() {
   this->add_rows_.clear();
   lv_obj_clean(this->add_chips_);
   lv_obj_clean(this->add_grid_);
+
+  // Who are you? first: children press every button, so the list says who put what there.
+  bool asking = this->asks_who_();
+  lv_obj_set_flex_align(this->add_grid_, asking ? LV_FLEX_ALIGN_CENTER : LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START,
+                        LV_FLEX_ALIGN_START);
+  if (asking) {
+    lv_obj_set_hidden(this->add_mode_, true);
+    lv_obj_set_hidden(this->add_typing_, true);
+    lv_obj_set_hidden(this->add_grid_, false);
+    this->label_(this->add_chips_, this->label_text_("who"), large, text);
+    for (size_t i = 0; i < this->members_.size(); i++)
+      this->face_(this->add_grid_, i, KIND_ADD_WHO, this->add_rows_);
+    lv_obj_scroll_to_y(this->add_grid_, 0, LV_ANIM_OFF);
+    return;
+  }
+  if (const Member *adder = this->adder_()) {
+    // who is adding; tapped, the faces come back
+    lv_obj_t *chip = lv_obj_create(this->add_chips_);
+    plain(chip);
+    lv_obj_set_clickable(chip, true);
+    lv_obj_set_scrollable(chip, false);
+    lv_obj_set_size(chip, LV_SIZE_CONTENT, 52);
+    lv_obj_set_style_pad_left(chip, 6, 0);
+    lv_obj_set_style_pad_right(chip, 16, 0);
+    lv_obj_set_style_pad_column(chip, 8, 0);
+    lv_obj_set_style_radius(chip, 26, 0);
+    lv_obj_set_style_border_width(chip, 3, 0);
+    lv_obj_set_style_border_color(chip, lv_color_hex(adder->color), 0);
+    lv_obj_set_style_bg_opa(chip, LV_OPA_COVER, 0);
+    lv_obj_set_style_bg_color(chip, lv_color_hex(card), 0);
+    lv_obj_set_flex_flow(chip, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(chip, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    this->avatar_(chip, *adder, 40, body);
+    this->label_(chip, adder->name, body, text);
+    this->add_rows_.push_back(std::unique_ptr<Row>(new Row{this, KIND_ADD_WHO, ASK_AGAIN, chip}));
+    lv_obj_add_event_cb(chip, on_click, LV_EVENT_CLICKED, this->add_rows_.back().get());
+  }
 
   // which list: a choice only if there is more than one
   for (size_t i = 0; i < this->add_lists_.size(); i++) {

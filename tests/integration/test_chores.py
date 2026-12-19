@@ -504,3 +504,61 @@ async def test_a_childs_login_is_not_a_wall_tablet(
     assert (await child.call("hubbub/wall/unlock", member_id=mia, pin="2468"))["member_id"] == mia
     # a wall tablet's own login (not linked to anyone) still picks anyone
     assert (await ws.call("hubbub/wall/unlock", member_id=ben))["member_id"] == ben
+    # and so it is with who put something on the shopping list
+    groceries = new_ulid()
+    await apply(ws, put("shopping_lists", groceries, name="Groceries"))
+    add = {"list_id": groceries, "name": "Cake"}
+    assert await child.error("hubbub/wall/add_item", member_id=mia, **add) == "not_your_member"
+    assert (await child.call("hubbub/wall/add_item", member_id=ben, **add))["status"] == "added"
+
+
+async def test_the_wall_names_who_put_something_on_the_list(
+    hass: HomeAssistant, setup_hubbub, ws
+) -> None:
+    """Issue #4: children press every button, so the list says whose it was."""
+    household = setup_hubbub.runtime_data.household
+    mia = await add_member(ws, "Mia", "child")
+    groceries = new_ulid()
+    await apply(ws, put("shopping_lists", groceries, name="Groceries"))
+
+    async def add(member: str, name: str) -> str:
+        result = await ws.call(
+            "hubbub/wall/add_item", member_id=member, list_id=groceries, name=name
+        )
+        return str(result["status"])
+
+    def item(name: str) -> dict[str, Any]:
+        [found] = [i for i in household.records("shopping_items") if i["name"] == name]
+        return found
+
+    assert await add(mia, " Gummy  bears ") == "added"
+    assert (item("Gummy bears")["added_by"], item("Gummy bears")["checked"]) == (mia, False)
+    # not twice, and it stays Mia's
+    assert await add(anna(setup_hubbub), "gummy bears") == "present"
+    assert item("Gummy bears")["added_by"] == mia
+    # bought, then put back by Anna (who has a PIN; a name on a list needs none)
+    await apply(ws, put("shopping_items", item("Gummy bears")["id"], checked=True))
+    assert await add(anna(setup_hubbub), "Gummy bears") == "back"
+    assert (item("Gummy bears")["added_by"], item("Gummy bears")["checked"]) == (
+        anna(setup_hubbub),
+        False,
+    )
+    assert len(household.records("shopping_items")) == 1
+
+    assert (
+        await ws.error("hubbub/wall/add_item", member_id=new_ulid(), list_id=groceries, name="Cake")
+        == "unknown_member"
+    )
+    assert (
+        await ws.error("hubbub/wall/add_item", member_id=mia, list_id=groceries, name="   ")
+        == "invalid:name"
+    )
+    assert (
+        await ws.error("hubbub/wall/add_item", member_id=mia, list_id=new_ulid(), name="Cake")
+        == "invalid_ref:list_id"
+    )
+    assert len(household.records("shopping_items")) == 1
+    # nobody to name (a household without members yet): as the tablet's own login
+    result = await ws.call("hubbub/wall/add_item", member_id=None, list_id=groceries, name="Tea")
+    assert result["status"] == "added"
+    assert item("Tea")["added_by"] is None

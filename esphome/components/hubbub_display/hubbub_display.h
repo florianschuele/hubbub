@@ -108,6 +108,7 @@ struct Item {
   std::string id, name, quantity;
   bool ghost{false};
   std::string icon;  // an emoji, if Hubbub has a picture for this name
+  std::string by;    // the ID of the member who put it on the list, if anyone said
 };
 
 struct ShoppingList {
@@ -163,7 +164,9 @@ class HubbubDisplay : public Component {
 
   void add_on_complete(Trigger<std::string, std::string, std::string> *trigger) { this->on_complete_.push_back(trigger); }
   void add_on_check(Trigger<std::string> *trigger) { this->on_check_.push_back(trigger); }
-  void add_on_add_item(Trigger<std::string, std::string> *trigger) { this->on_add_item_.push_back(trigger); }
+  void add_on_add_item(Trigger<std::string, std::string, std::string> *trigger) {
+    this->on_add_item_.push_back(trigger);
+  }
   void add_on_add_note(Trigger<std::string, std::string> *trigger) { this->on_add_note_.push_back(trigger); }
   void add_on_add_task(Trigger<std::string, std::string, std::string, std::string> *trigger) {
     this->on_add_task_.push_back(trigger);
@@ -278,6 +281,11 @@ class HubbubDisplay : public Component {
   void submit_();
   void toast_(const std::string &text, uint32_t color = 0x44af69);
   bool can_add_() const { return !this->add_lists_.empty() && !this->on_add_item_.empty(); }
+  // who is adding to a shopping list: the member chosen at the display, or nobody yet
+  const Member *adder_() const;
+  // a face is still to be tapped before something goes on a list
+  bool asks_who_() const { return this->adder_() == nullptr && !this->members_.empty(); }
+  void add_item_(const std::string &name);
   // notes, tasks and events: the same sheet, with a PIN first for tasks and events
   bool can_(const char *what) const;
   void open_form_(int form);
@@ -308,6 +316,7 @@ class HubbubDisplay : public Component {
   lv_obj_t *label_(lv_obj_t *parent, const std::string &text, const lv_font_t *font, uint32_t color);
   lv_obj_t *dot_(lv_obj_t *parent, int size, uint32_t color);
   lv_obj_t *check_row_(lv_obj_t *parent, int kind, size_t index, bool done);
+  lv_obj_t *face_(lv_obj_t *parent, size_t index, int kind, std::vector<std::unique_ptr<Row>> &rows);
   std::string label_text_(const char *key, int n = -1) const;
   uint32_t color_(uint32_t light, uint32_t dark) const { return this->dark_ ? dark : light; }
   /// Outlines of cards and rows, and the line above the tab bar.
@@ -327,7 +336,7 @@ class HubbubDisplay : public Component {
 
   std::vector<Trigger<std::string, std::string, std::string> *> on_complete_;
   std::vector<Trigger<std::string> *> on_check_;
-  std::vector<Trigger<std::string, std::string> *> on_add_item_;
+  std::vector<Trigger<std::string, std::string, std::string> *> on_add_item_;  // list, name, member
   std::vector<Trigger<std::string, std::string> *> on_add_note_;
   std::vector<Trigger<std::string, std::string, std::string, std::string> *> on_add_task_;
   std::vector<Trigger<std::string, std::string, std::string, std::string, std::string> *> on_add_event_;
@@ -471,7 +480,7 @@ class CheckTrigger : public Trigger<std::string> {
   explicit CheckTrigger(HubbubDisplay *parent) { parent->add_on_check(this); }
 };
 
-class AddItemTrigger : public Trigger<std::string, std::string> {
+class AddItemTrigger : public Trigger<std::string, std::string, std::string> {
  public:
   explicit AddItemTrigger(HubbubDisplay *parent) { parent->add_on_add_item(this); }
 };

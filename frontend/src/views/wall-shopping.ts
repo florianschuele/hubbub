@@ -1,12 +1,14 @@
 import { css, html, LitElement, nothing } from "lit";
 import { styleMap } from "lit/directives/style-map.js";
 
+import { avatar } from "../components/avatar";
 import { define } from "../components/define";
 import { Hold } from "../components/hold";
-import { sharedStyles } from "../components/styles";
+import { avatarStyles, sharedStyles } from "../components/styles";
+import type { HaWall } from "../data/ha-transport";
 import type { Replica } from "../data/replica";
-import { addToShopping, openNames, QUICK_ITEMS, quickItemFor, quickName } from "../data/shopping";
-import type { ShoppingItem, ShoppingList } from "../data/types";
+import { addedBy, openNames, QUICK_ITEMS, quickItemFor, quickName } from "../data/shopping";
+import type { Member, ShoppingItem, ShoppingList } from "../data/types";
 import type { Localize } from "../localize";
 
 /**
@@ -14,7 +16,9 @@ import type { Localize } from "../localize";
  * tap ticks it off, and "+" shows pictures of things a family buys often (a
  * child who cannot read yet taps the banana) with a field for everything else.
  * Holding an item changes or deletes it. Anyone may, as on the display.
- * Fires `toast` (detail: text) after adding.
+ * Before adding, whoever it is taps their face (children press every
+ * button, so each item says who put it there); no PIN, it is a name, not a
+ * right. Fires `toast` (detail: text) after adding.
  */
 export class HubbubWallShopping extends LitElement {
   static override properties = {
@@ -22,7 +26,11 @@ export class HubbubWallShopping extends LitElement {
     localize: { attribute: false },
     revision: { type: Number },
     listId: { attribute: false },
+    wall: { attribute: false },
+    memberId: { attribute: false },
     picking: { state: true },
+    adder: { state: true },
+    added: { state: true },
     editing: { state: true },
     sure: { state: true },
   };
@@ -32,7 +40,14 @@ export class HubbubWallShopping extends LitElement {
   declare revision: number;
   /** the list chosen (the wall settings' list at first) */
   declare listId: string | undefined;
+  declare wall: HaWall;
+  /** who tapped their name on the overview, if anyone: asked first when adding */
+  declare memberId: string | undefined;
   declare picking: boolean;
+  /** who is adding, once they tapped their face on the sheet */
+  declare adder: string | undefined;
+  /** names put on the list from this sheet, ticked before Home Assistant's change arrives */
+  declare added: Set<string>;
   declare editing: ShoppingItem | undefined;
   declare sure: boolean;
 
@@ -42,6 +57,11 @@ export class HubbubWallShopping extends LitElement {
     super();
     this.picking = false;
     this.sure = false;
+    this.added = new Set();
+  }
+
+  private members(): Member[] {
+    return this.replica.list("members").sort((a, b) => a.created_at.localeCompare(b.created_at));
   }
 
   private lists(): ShoppingList[] {
@@ -77,7 +97,7 @@ export class HubbubWallShopping extends LitElement {
         ${items.map((item) => this.renderItem(item))}
       </ul>
       ${items.length ? html`<p class="hint">${t("wall.hold_hint")}</p>` : nothing}
-      <button class="fab" aria-label=${t("wall.add")} @click=${() => (this.picking = true)}>+</button>
+      <button class="fab" aria-label=${t("wall.add")} @click=${() => this.openPicker()}>+</button>
       ${this.picking ? this.renderPicker(list) : nothing}
       ${this.editing ? this.renderEditor(this.editing) : nothing}
     `;
@@ -86,34 +106,58 @@ export class HubbubWallShopping extends LitElement {
   private renderItem(item: ShoppingItem) {
     const t = this.localize;
     const picture = quickItemFor(item.name);
+    const by = addedBy(this.replica, item);
     return html`<li>
       <button class="item"
         @pointerdown=${(e: PointerEvent) => this.hold.down(e, () => this.edit(item))}
         @pointermove=${this.hold.move} @pointerup=${this.hold.cancel} @pointercancel=${this.hold.cancel}
         @pointerleave=${this.hold.cancel} @contextmenu=${this.hold.noMenu}
         @click=${() => this.hold.consumed() || this.tick(item)}
-        aria-label=${`${t("tasks.check")}: ${item.name}`}>
+        aria-label=${`${t("tasks.check")}: ${item.name}${by ? ` (${t("shopping.added_by", { name: by.name })})` : ""}`}>
         <span class="tick" aria-hidden="true"></span>
         <span class="picture" aria-hidden="true">${picture?.[0] ?? ""}</span>
         <span class="name">${item.name}</span>
         ${item.quantity !== null && item.quantity !== undefined
           ? html`<span class="qty">${item.quantity}${item.unit ? ` ${item.unit}` : ""}</span>`
           : nothing}
+        ${by ? html`<span class="by" title=${t("shopping.added_by", { name: by.name })}>${avatar(by)}${by.name}</span>` : nothing}
       </button>
     </li>`;
   }
 
   private renderPicker(list: ShoppingList) {
     const t = this.localize;
-    const lang = t("wall.lang");
     const open = openNames(this.replica, list.id);
-    return html`<div class="overlay" @click=${(e: Event) => e.target === e.currentTarget && (this.picking = false)}>
+    for (const name of this.added) open.add(name);
+    const adder = this.adder ? this.replica.get("members", this.adder) : undefined;
+    // nobody in the household yet: nobody to ask
+    const asking = !adder && this.members().length > 0;
+    return html`<div class="overlay" @click=${(e: Event) => e.target === e.currentTarget && this.closePicker()}>
       <div class="sheet" role="dialog" aria-label=${t("wall.add")}>
         <header>
           <h2>${list.name}</h2>
-          <button class="close" aria-label=${t("calendar.close")} @click=${() => (this.picking = false)}>×</button>
+          <button class="close" aria-label=${t("calendar.close")} @click=${() => this.closePicker()}>×</button>
         </header>
-        <form class="type" @submit=${(e: Event) => this.typed(e, list)}>
+        ${asking ? html`<p class="who-prompt">${t("wall.who_are_you")}</p>` : nothing}
+        <div class="who ${adder ? "" : "big"}" role="radiogroup" aria-label=${t("wall.who_are_you")}>
+          ${this.members().map(
+            (m) => html`<button role="radio" class="face ${m.id === adder?.id ? "chosen" : ""}"
+              aria-checked=${m.id === adder?.id ? "true" : "false"}
+              style=${styleMap({ "--avatar-color": m.color ?? "#9e9e9e" })}
+              @click=${() => (this.adder = m.id)}>
+              ${avatar(m, adder ? "" : "large")}<span>${m.name}</span>
+            </button>`,
+          )}
+        </div>
+        ${asking ? nothing : this.renderAdding(list, open)}
+      </div>
+    </div>`;
+  }
+
+  private renderAdding(list: ShoppingList, open: Set<string>) {
+    const t = this.localize;
+    const lang = t("wall.lang");
+    return html`<form class="type" @submit=${(e: Event) => this.typed(e, list)}>
           <input name="name" maxlength="120" autocomplete="off" placeholder=${t("wall.type_it")} />
           <button type="submit" class="primary">${t("wall.add")}</button>
         </form>
@@ -128,9 +172,7 @@ export class HubbubWallShopping extends LitElement {
               ${there ? html`<span class="check" aria-hidden="true">✓</span>` : nothing}
             </button>`;
           })}
-        </div>
-      </div>
-    </div>`;
+        </div>`;
   }
 
   private renderEditor(item: ShoppingItem) {
@@ -156,10 +198,31 @@ export class HubbubWallShopping extends LitElement {
     this.replica.put("shopping_items", item.id, { checked: true });
   }
 
-  private add(list: ShoppingList, name: string) {
-    const result = addToShopping(this.replica, list.id, name);
-    const key = result === "added" ? "wall.added" : result === "back" ? "wall.back" : "wall.present";
-    this.dispatchEvent(new CustomEvent("toast", { detail: this.localize(key, { name }) }));
+  private openPicker() {
+    // whoever tapped their name on the overview is the likely one; their face can be changed
+    this.adder = this.memberId && this.replica.get("members", this.memberId) ? this.memberId : undefined;
+    this.added = new Set();
+    this.picking = true;
+  }
+
+  private closePicker() {
+    this.picking = false;
+    this.adder = undefined;
+  }
+
+  private async add(list: ShoppingList, name: string) {
+    const adder = this.adder;
+    if (!adder && this.members().length > 0) return;
+    let detail: string;
+    try {
+      const { status } = await this.wall.addItem(adder, list.id, name);
+      if (status !== "present") this.added = new Set(this.added).add(name.trim().toLocaleLowerCase());
+      const key = status === "added" ? "wall.added" : status === "back" ? "wall.back" : "wall.present";
+      detail = this.localize(key, { name: name.trim() });
+    } catch (err) {
+      detail = this.localize("error.rejected", { error: (err as { message?: string }).message ?? "" });
+    }
+    this.dispatchEvent(new CustomEvent("toast", { detail }));
   }
 
   private typed(e: Event, list: ShoppingList) {
@@ -167,7 +230,7 @@ export class HubbubWallShopping extends LitElement {
     const input = (e.target as HTMLFormElement).elements.namedItem("name") as HTMLInputElement;
     const name = input.value.trim();
     if (!name) return;
-    this.add(list, name);
+    void this.add(list, name);
     input.value = "";
   }
 
@@ -199,6 +262,7 @@ export class HubbubWallShopping extends LitElement {
 
   static override styles = [
     sharedStyles,
+    avatarStyles,
     css`
       :host {
         display: block;
@@ -273,6 +337,56 @@ export class HubbubWallShopping extends LitElement {
       }
       .qty {
         color: var(--secondary-text-color, #727272);
+      }
+      .by {
+        flex: none;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        max-width: 30%;
+        color: var(--secondary-text-color, #727272);
+        font-size: 15px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .who-prompt {
+        margin: 0;
+        font-size: 24px;
+        text-align: center;
+      }
+      .who {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px;
+      }
+      .who.big {
+        justify-content: center;
+        gap: 16px;
+      }
+      .face {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        min-height: 52px;
+        padding: 0 16px 0 8px;
+        border-radius: 26px;
+        border: 2px solid var(--divider-color, #e0e0e0);
+        font-size: 18px;
+      }
+      .face.chosen {
+        border-color: var(--avatar-color);
+        background: color-mix(in srgb, var(--avatar-color) 22%, transparent);
+        font-weight: 600;
+      }
+      .who.big .face {
+        flex-direction: column;
+        justify-content: center;
+        gap: 8px;
+        width: 150px;
+        padding: 16px 8px;
+        border-radius: 18px;
+        font-size: 20px;
       }
       .hint {
         color: var(--secondary-text-color, #727272);
