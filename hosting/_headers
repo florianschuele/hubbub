@@ -1,5 +1,8 @@
-# Response headers for static hosts that read a _headers file (e.g. Netlify,
-# Cloudflare Pages). Keep in sync with hosting/.htaccess.
+# Response headers on Cloudflare Pages (docs/central-app.md). The first rule
+# replaces Pages' own defaults; a header in two matching rules gets both
+# values joined with a comma, so a rule that changes one removes it first
+# ("! Name"). Mistakes are ignored without a warning: hosting/check-deploy.sh
+# checks what is served.
 /*
   Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src https: http://localhost:* http://127.0.0.1:*; manifest-src 'self'; worker-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; object-src 'none'
   Strict-Transport-Security: max-age=63072000; includeSubDomains; preload
@@ -8,6 +11,12 @@
   Permissions-Policy: camera=(self), microphone=(), geolocation=(), payment=(), usb=()
   Cross-Origin-Opener-Policy: same-origin
   Cache-Control: no-cache
+  ! Access-Control-Allow-Origin
 
 /assets/*
+  ! Cache-Control
   Cache-Control: public, max-age=31536000, immutable
+
+# only the app's own address is to be found
+https://:project.pages.dev/*
+  X-Robots-Tag: noindex

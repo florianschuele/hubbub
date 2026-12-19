@@ -2,8 +2,7 @@ name: Release
 
 # A tag v<version> builds once, publishes the GitHub release (the HACS zip
 # and the ESP32 display firmware) and uploads the same build of the phone
-# app to the central host over FTPS
-# or SFTP (hosting/deploy.sh), after approval in the central-app environment
+# app to Cloudflare Pages, after approval in the central-app environment
 # (docs/central-app.md). Started by hand, it only uploads the app from the
 # chosen branch; the environment decides which branches and tags may be
 # uploaded at all.
@@ -88,7 +87,7 @@ jobs:
           mkdir -p dist
           (cd custom_components/hubbub && zip -qr ../../dist/hubbub.zip . -x '__pycache__/*')
           cp -R custom_components/hubbub/frontend/app dist/central-app
-          cp hosting/.htaccess dist/central-app/
+          cp hosting/_headers hosting/404.html dist/central-app/
           cd dist
           {
             sha256sum hubbub.zip
@@ -103,12 +102,12 @@ jobs:
         with:
           name: release
           path: dist/
-          include-hidden-files: true # .htaccess
           if-no-files-found: error
           retention-days: 30
 
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
+    # a tag pushed, not a run started by hand on a tag
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     needs: build
     runs-on: ubuntu-latest
     permissions:
@@ -148,39 +147,31 @@ jobs:
         with:
           name: release
           path: dist
-      - name: Install lftp
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq --no-install-recommends lftp
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Install wrangler
+        # the version and every package's checksum come from the lockfile
+        working-directory: hosting
+        run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Upload
+        working-directory: hosting # no functions/ folder or wrangler.toml here
         env:
-          DEPLOY_PROTOCOL: ${{ vars.DEPLOY_PROTOCOL }}
-          DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
-          DEPLOY_PORT: ${{ vars.DEPLOY_PORT }}
-          DEPLOY_USER: ${{ vars.DEPLOY_USER }}
-          DEPLOY_DIR: ${{ vars.DEPLOY_DIR }}
-          DEPLOY_PASSWORD: ${{ secrets.DEPLOY_PASSWORD }} # FTPS
-          DEPLOY_KNOWN_HOSTS: ${{ vars.DEPLOY_KNOWN_HOSTS }} # SFTP
-          DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }} # SFTP
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          PAGES_PROJECT: ${{ vars.PAGES_PROJECT }}
+          WRANGLER_SEND_METRICS: "false"
         run: |
-          required="DEPLOY_HOST DEPLOY_USER DEPLOY_DIR"
-          case "${DEPLOY_PROTOCOL:-ftps}" in
-            ftps) required+=" DEPLOY_PASSWORD" ;;
-            sftp) required+=" DEPLOY_KNOWN_HOSTS DEPLOY_KEY" ;;
-          esac
-          for name in $required; do
+          for name in CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID PAGES_PROJECT; do
             test -n "${!name}" || { echo "::error::$name is not set in the central-app environment"; exit 1; }
           done
-          if [ "$DEPLOY_PROTOCOL" = sftp ]; then
-            umask 077
-            export DEPLOY_KEY_FILE="$RUNNER_TEMP/deploy_key" DEPLOY_KNOWN_HOSTS_FILE="$RUNNER_TEMP/known_hosts"
-            printf '%s\n' "$DEPLOY_KEY" > "$DEPLOY_KEY_FILE"
-            printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > "$DEPLOY_KNOWN_HOSTS_FILE"
-          fi
-          unset DEPLOY_KEY
-          hosting/deploy.sh dist/central-app
-      - name: Check what is served
+          # --branch main: the production deployment, also from a detached tag checkout
+          npx --no-install wrangler pages deploy ../dist/central-app \
+            --project-name "$PAGES_PROJECT" --branch main --commit-hash "$GITHUB_SHA"
+      - name: Check what Pages serves
+        env:
+          PAGES_PROJECT: ${{ vars.PAGES_PROJECT }}
+        run: hosting/check-deploy.sh "https://$PAGES_PROJECT.pages.dev" dist/SHA256SUMS
+      - name: Check what the app's address serves
+        # fails until the address points to Pages (docs/central-app.md)
         run: hosting/check-deploy.sh "$APP_ORIGIN" dist/SHA256SUMS
-      - name: Remove the key
-        if: always()
-        run: rm -f "$RUNNER_TEMP/deploy_key"

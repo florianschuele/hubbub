@@ -1,0 +1,9 @@
+{
+  "name": "hubbub-central-app-upload",
+  "private": true,
+  "description": "Uploads the central app to Cloudflare Pages; used by the release workflow only.",
+  "license": "Apache-2.0",
+  "devDependencies": {
+    "wrangler": "4.176.0"
+  }
+}

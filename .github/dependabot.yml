@@ -8,6 +8,10 @@ updates:
     directory: /frontend
     schedule:
       interval: weekly
+  - package-ecosystem: npm
+    directory: /hosting # wrangler, which uploads the central app
+    schedule:
+      interval: weekly
   - package-ecosystem: pip
     directory: /
     schedule:
