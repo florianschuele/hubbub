@@ -4,6 +4,8 @@ All notable changes are listed here. The project follows semantic versioning.
 
 ## [Unreleased]
 
+## [1.8.1] - 2026-12-19
+
 ### Security (second review)
 
 Fixes for what a second security review found (G1 to G9):

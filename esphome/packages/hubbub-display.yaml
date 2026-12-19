@@ -16,7 +16,7 @@
 substitutions:
   # Where the hubbub_display component comes from; use the same ref as above.
   hubbub_components: github://florianschuele/hubbub@main
-  hubbub_version: "1.8.0"
+  hubbub_version: "1.8.1"
   hubbub_entity: sensor.hubbub_today
   # lights and heating picked in Hubbub's panel
   hubbub_home_entity: sensor.hubbub_home
