@@ -4,6 +4,43 @@ All notable changes are listed here. The project follows semantic versioning.
 
 ## [Unreleased]
 
+### Security (second review)
+
+Fixes for what a second security review found (G1 to G9):
+
+- The central app moved from shared web hosting to Cloudflare Pages. The
+  shared host also served other sites under `/~user/` on the app's address,
+  without its headers, so a script there could have acted as the app.
+  The address now serves the app alone; other paths answer 404 with the
+  app's headers, and the check after each release tests that, compares
+  every header exactly, and follows redirects only within the address.
+  Uploads use a token that can only change Pages projects; the FTP account
+  is gone. See docs/central-app.md.
+- Repeat rules on a day only some months or years have (the 29th to 31st,
+  a fifth weekday, 29 February, a 53rd weekday) with an interval could miss
+  it in every period, and Home Assistant then searched until the year 9999,
+  after every change. Such rules are now refused (one interval or, for the
+  29th to 31st monthly, one that is not whole years), checked with the
+  start; saved, mirrored and imported series show their first date only.
+- An event from the year 1 or a mirrored one ending 9999-12-31 stopped the
+  calendar, the display data and the digest. Every event and date now lies
+  between 1900 and 2200; what was stored outside is left out, and one
+  calendar's odd content marks only that calendar as failed.
+- Subscribed calendars: Home Assistant followed redirects anywhere, so the
+  calendar's server could make it send requests to devices at home. A
+  redirect to another host is now followed only over https and only to
+  public addresses, at most five. Plain http:// addresses only for a host
+  at home; a subscription saved with another one shows "Only https://
+  addresses".
+- Every Home Assistant user could switch remote access back on after an
+  admin switched it off; now only admins (and automations) can.
+- Displays: one ESPHome device could tap for every display it named;
+  all displays together now get at most 60 taps a minute. Unknown senders
+  are logged once each, the first 20.
+- Home Assistant's calendar and to-do actions now count against the
+  10,000 records per collection, as everything else does.
+- The app links a feed's address only when it is an http(s) address.
+
 ### Fixed
 
 - The display firmware of 1.8.0 could not find or fetch updates ("HTTP_CLIENT:

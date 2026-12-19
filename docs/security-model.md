@@ -25,13 +25,13 @@ Assistant, so a bug in it is a bug in Home Assistant.
 | Pairing | `/pair` exists only while an admin has a window open (10 min, one device); 128-bit secret in the QR link fragment; 8-character code for manual entry with 5 attempts per window, after which only the QR code works; the phone never sends either, only an HMAC of its public key with them (the code stretched with PBKDF2 first), and Home Assistant answers with a proof of its own, so whoever terminates TLS (a tunnel provider) cannot pair a key of their own; one registration per window even for requests that arrive at the same moment; four check digits derived from credential and public key, compared on phone and in HA before an admin confirms (against someone who photographed the QR code and was quicker); a phone not confirmed within 30 minutes is revoked |
 | Authorization | A device acts as exactly one member, adult or child, with the `member` role: no member administration, no access to devices, settings or audit log. Whether it counts as an adult is looked up with every request. Outside the planner it may only switch the lights and switches and set the thermostats an admin picked for the phones; no other entity, no other action, nothing to read but their states |
 | Isolation | The gateway package imports nothing from Home Assistant and never sees `hass`; it gets a narrow facade over the household and over the picked lights and thermostats (`home.py` checks every entity and action against the pick). `tests/test_architecture.py` enforces this; `tests/integration/test_gateway.py` checks that device credentials open no HA API |
-| Input | Body limit 256 KB, at most 500 operations, schema validation of every field, unknown fields rejected; at most 10,000 records per collection from clients (100,000 for history: completions, redemptions, meals), tombstones included; operation IDs are remembered for 90 days against applying one twice, at most 50,000, and malformed operations not at all |
+| Input | Body limit 256 KB, at most 500 operations, schema validation of every field, unknown fields rejected; at most 10,000 records per collection from clients and Home Assistant's calendar and to-do actions (100,000 for history: completions, redemptions, meals), tombstones included; operation IDs are remembered for 90 days against applying one twice, at most 50,000, and malformed operations not at all |
 | Rate limits | A request naming a known device (IDs are unguessable) counts only against that device's budget, so strangers cannot use up a phone's share: not from the same address (carrier NAT, café Wi-Fi), not by flooding. Everything else (pairing, unknown IDs) counts per address (IPv6 by /64) and then globally; CORS preflights have a per-address budget of their own. The request body is read only after these checks; pairing 5/min per address; 20 failed authentications in 10 min lock a public address out for 15 min, for everything but known devices. Switching lights and thermostats: 30 actions a minute per device. Loopback and private addresses are never locked out: there they stand for a proxy that does not pass on client addresses, or for everyone at home. A *revoked* phone that still signs correctly does not count either, so a forgotten phone cannot lock out a household behind one NAT address |
 | CORS | Only the central app origin, if enabled; never a wildcard; no credentials. Hygiene, not authentication |
 | Storage | Public keys and hashes of feed secrets only; a leaked backup can neither impersonate a device nor read a feed |
 | Visibility | Audit log (pairing, confirmation, revocation, failed authentication, replay, lockout, on/off) in the Devices tab, 500 entries; failed attempts and lockouts are dropped first, so a flood of them cannot push out who paired or revoked a phone; `hubbub_device_paired`, `hubbub_auth_lockout` and, for every light switched or temperature set from a phone, `hubbub_home_action` events (member and device) |
 | Hygiene | Devices unused for 180 days are revoked automatically; one-click revoke; deleting a member revokes their devices and ends their calendar feeds, and a device whose member is gone is refused |
-| Kill switch | `switch.hubbub_remote_access` |
+| Kill switch | `switch.hubbub_remote_access`; any Home Assistant user may switch it off, only an admin (or an automation) on again |
 
 ## Calendars
 
@@ -46,11 +46,17 @@ Assistant, so a bug in it is a bug in Home Assistant.
   Assistant's storage only. It is a server-only, private field: no client
   can read or write it, it is never synced or logged (fetch errors log only
   the error type), and the panel can only replace it. Only admins add
-  addresses; Home Assistant fetches them (http or https, no user name or
-  password in the address, at most 5 MB, 30 seconds) every half hour, and
-  their events go through the same parser limits (5000 events) and the same
-  expansion limits as the household's own. An admin can point Home Assistant
-  at any address its network reaches, which an admin can do anyway.
+  addresses; Home Assistant fetches them (https, plain http only for a host at
+  home: a private address, a name without a dot or under .local, .lan,
+  .home.arpa; no user name or password in the address, at most 5 MB, 30
+  seconds) every half hour, and their events go through the same parser
+  limits (5000 events) and the same expansion limits as the household's own.
+  An admin can point Home Assistant at any address its network reaches,
+  which an admin can do anyway; the calendar's server cannot: redirects are
+  followed at most five times, on the same host never from https to http,
+  to another host only over https and only to public addresses (checked on
+  the addresses the connection uses, so DNS rebinding does not get past).
+  Events outside 1900 to 2200 are left out.
 - Importing an .ics file: Home Assistant only reads it and answers with
   drafts; the client writes them as ordinary events, so the same permissions
   and checks apply as to every other change. Phones send at most 256 KB a
@@ -63,10 +69,18 @@ Assistant, so a bug in it is a bug in Home Assistant.
   calendar create: daily to yearly, by weekday, day of the month, nth weekday
   or month; no hours, minutes, seconds, week numbers or days of the year, no
   combinations that may never occur (30 February, Friday the 13th), at most
-  1000 repetitions, and repeating events start between 1900 and 2200.
-  Expansion libraries walk a series from its start and only stop at a
-  matching date, so these limits are what keeps a hostile client from
-  stalling Home Assistant or other phones. Each expansion also has a budget
+  1000 repetitions. A day only some months or years have (the 29th to 31st,
+  a fifth weekday, 29 February, a 53rd weekday) only with interval 1: every
+  second year from an odd year has no 29 February. The one exception, the
+  29th to 31st monthly, keeps meeting long months unless the interval is
+  whole years. A yearly rule in given months without a day takes the start's
+  day, so the start is checked with the rule. Expansion libraries walk a
+  series from its start and only stop at a matching date (up to the year
+  9999), so these limits are what keeps a hostile client from stalling Home
+  Assistant or other phones. Every event, exception date and other date
+  lies between 1900 and 2200; times near the years 1 and 9999 overflow when
+  moved into a time zone, and stopped the calendar, the display data and the
+  digest before 1.8.1. Each expansion also has a budget
   (10,000 dates over all events, 2000 per event in a window); daily and
   weekly series skip ahead to the window. Rules saved before these limits
   show only their first date. The server and the app check the same lists
@@ -320,7 +334,8 @@ Assistant, so a bug in it is a bug in Home Assistant.
   the same list as for the phones and the wall. The display asks Hubbub
   (`home_switch`, `home_temperature`); Hubbub switches only a picked row (a
   group of thermostats all at once, within the limits every one of them
-  takes), counts it with the display's other taps (30 a minute), and reports
+  takes), counts it with the display's other taps (30 a minute, 60 for all
+  displays together, since a device can name any display's ID), and reports
   it as `hubbub_home_action` with the display's device ID. Turning a light on
   or off does not touch the household, so it wakes no display's overview.
   The display no longer needs Home Assistant's "Allow the device to perform
@@ -453,6 +468,16 @@ See [central-app.md](central-app.md).
   is answered while remote access is on, Home Assistant's own request filter
   answers 400 to some suspicious query strings before Hubbub sees them, and
   Home Assistant's 404 may look different from the proxy's.
+- Answers from the gateway are protected by TLS only; requests are signed,
+  answers are not. Whoever ends TLS for the public address (a tunnel or
+  proxy provider) can read the planner data and change what a phone shows;
+  they cannot forge a phone's requests or pair a device of their own. With
+  Tailscale Funnel TLS ends on the household's own machine.
+- The central app's origin must belong to the app alone: whatever else the
+  host serves on it (in 1.8.0, other sites under `/~user/` on shared hosting)
+  could run scripts as the app, without its headers. It is now on Cloudflare
+  Pages, and `hosting/check-deploy.sh` checks after each release that other
+  paths answer 404 with the app's headers.
 - Users of the central app trust its maintainers and hosting. A
   compromised central app could act as every phone that uses it: read and
   change the planner as that phone's member, and approve, and switch the
