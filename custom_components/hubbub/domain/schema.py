@@ -142,7 +142,7 @@ class Field:
                     date.fromisoformat(value)
                 except ValueError:
                     raise ValidationError("invalid", name) from None
-                if len(value) != 10:
+                if len(value) != 10 or not agenda.in_years(value):
                     raise ValidationError("invalid", name)
                 return value
             case Kind.COLOR:
@@ -157,14 +157,14 @@ class Field:
                 if not isinstance(value, str):
                     raise ValidationError("invalid", name)
                 try:
-                    return agenda.normalize_when(value)
+                    return agenda.check_when(value)
                 except ValueError:
                     raise ValidationError("invalid", name) from None
             case Kind.WHENS:
                 if not isinstance(value, list) or len(value) > self.max_items:
                     raise ValidationError("invalid", name)
                 try:
-                    return sorted({agenda.normalize_when(v) for v in value if isinstance(v, str)})
+                    return sorted({agenda.check_when(v) for v in value if isinstance(v, str)})
                 except ValueError:
                     raise ValidationError("invalid", name) from None
             case Kind.INTS:

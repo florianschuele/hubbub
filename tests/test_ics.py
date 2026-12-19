@@ -224,3 +224,23 @@ DTEND:20261210T130000Z"""
         football["id"],
         moved["id"],
     ]
+
+
+def test_events_at_the_edges_of_time_are_left_out() -> None:
+    """A subscribed calendar with year 9999 or an endless rule (security review 2, G2/G4)."""
+    last_day = """UID:last
+DTSTART;VALUE=DATE:99991231
+SUMMARY:Last day"""
+    forever = """UID:forever
+DTSTART:20261215T080000Z
+DTEND:99991231T235959Z
+SUMMARY:Forever"""
+    odd_years = """UID:odd
+DTSTART;VALUE=DATE:20250101
+RRULE:FREQ=YEARLY;INTERVAL=2;BYMONTH=2;BYMONTHDAY=29
+SUMMARY:Never on a leap day"""
+    events = ics.parse(calendar(FOOTBALL, last_day, forever, odd_years))
+    assert sorted(e["summary"] for e in events) == ["Football", "Never on a leap day"]
+    start = datetime(2026, 12, 14, tzinfo=BERLIN)
+    items = ics.occurrences(events, start, start + timedelta(days=7), BERLIN)
+    assert [i["summary"] for i in items] == ["Football"]

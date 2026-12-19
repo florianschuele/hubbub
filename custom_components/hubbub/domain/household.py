@@ -22,7 +22,7 @@ from datetime import UTC, date, datetime, timedelta, tzinfo
 import logging
 from typing import Any
 
-from .agenda import stable_ulid
+from .agenda import in_years, stable_ulid
 from .ids import is_ulid, new_ulid
 from .migrations import DATA_VERSION, migrate
 from .rules import RULES
@@ -289,6 +289,8 @@ class Household:
                 str(item["start"])[:40],
                 str(item["end"])[:40],
             )
+            if not (in_years(start) and in_years(end)):
+                continue  # year 9999 breaks every reader that moves it into a zone
             values = {
                 "calendar_id": calendar_id,
                 "summary": summary,

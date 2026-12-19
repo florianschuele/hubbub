@@ -192,9 +192,10 @@ def drafts(text: str) -> dict[str, Any]:
 def _rule_kept(draft: dict[str, Any]) -> bool:
     try:
         EVENTS.fields["rrule"].validate("rrule", draft["rrule"])
+        agenda.check_series(draft["rrule"], draft["start"])
     except ValueError:
         return False
-    return agenda.FIRST_YEAR <= int(draft["start"][:4]) <= agenda.LAST_YEAR
+    return True
 
 
 def occurrences(
@@ -220,11 +221,19 @@ def occurrences(
 
 
 def _record(event: IcsEvent) -> dict[str, Any] | None:
-    """One VEVENT as a Hubbub event record (without ``id``), or None if it has no start."""
-    times = _times(event)
+    """One VEVENT as a Hubbub event record (without ``id``), or None if it has no start.
+
+    None too for an event outside Hubbub's years (agenda.in_years).
+    """
+    try:
+        times = _times(event)
+    except ArithmeticError, ValueError:
+        return None  # 9999-12-31 plus a day
     if times is None:
         return None
     start, end, tz = times
+    if not (agenda.in_years(start) and agenda.in_years(end)):
+        return None
     record: dict[str, Any] = {
         "summary": (event.summary or "").strip(),
         "description": event.description or None,

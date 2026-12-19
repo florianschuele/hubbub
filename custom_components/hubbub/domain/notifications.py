@@ -171,16 +171,16 @@ def external_today(household: Household, start: datetime, end: datetime) -> list
                 continue
             begin = datetime.fromisoformat(event["start"])
             finish = datetime.fromisoformat(event["end"])
-        except ValueError, TypeError:
-            continue
-        if begin.tzinfo is not None and begin < end and (finish > start or begin >= start):
-            found.append(
-                {
-                    "s": summary,
-                    "start": begin.astimezone(start.tzinfo).isoformat(),
-                    "end": finish.astimezone(start.tzinfo).isoformat(),
-                }
-            )
+            if begin.tzinfo is not None and begin < end and (finish > start or begin >= start):
+                found.append(
+                    {
+                        "s": summary,
+                        "start": begin.astimezone(start.tzinfo).isoformat(),
+                        "end": finish.astimezone(start.tzinfo).isoformat(),
+                    }
+                )
+        except ValueError, TypeError, ArithmeticError:
+            continue  # year 9999 in another zone, a day after 9999-12-31
     return found
 
 

@@ -173,12 +173,15 @@ class EventRules(Rules):
                 raise Rejected("invalid:end")
             if end < start or (agenda.is_all_day(start) and end == start):
                 raise Rejected("invalid:end")
-        if (
-            start is not None
-            and _merged(existing, values, "rrule")
-            and not agenda.FIRST_YEAR <= int(start[:4]) <= agenda.LAST_YEAR
-        ):
-            raise Rejected("invalid:start")  # a series from year 1 is all expansion
+        rule = _merged(existing, values, "rrule")
+        if start is not None and rule:
+            if not agenda.FIRST_YEAR <= int(start[:4]) <= agenda.LAST_YEAR:
+                raise Rejected("invalid:start")  # a series from year 1 is all expansion
+            try:
+                agenda.check_series(rule, start)
+            except ValueError:
+                # a day the rule takes from the start that its months lack
+                raise Rejected("invalid:rrule") from None
         parent_id = _merged(existing, values, "recurrence_of")
         recurrence_id = _merged(existing, values, "recurrence_id")
         if (parent_id is None) != (recurrence_id is None):

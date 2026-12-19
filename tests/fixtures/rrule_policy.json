@@ -1,5 +1,5 @@
 {
-  "_comment": "Repeat rules the server (domain/agenda.py) and the app (frontend/src/data/agenda.ts) accept, refuse, and expand; series start long before the window and are expanded in UTC with one-hour events. Expected dates come from plain dateutil.",
+  "_comment": "Repeat rules the server (domain/agenda.py) and the app (frontend/src/data/agenda.ts) accept, refuse, and expand; series start long before the window and are expanded in UTC with one-hour events. Expected dates come from plain dateutil. with_start: rules checked together with the series start (a day the rule takes from it must exist in the months it names; years 1900..2200); repeats=false: the first date only.",
   "accept": [
     "FREQ=DAILY",
     "FREQ=DAILY;INTERVAL=2",
@@ -22,7 +22,17 @@
     "FREQ=YEARLY;UNTIL=20300101",
     "FREQ=YEARLY;BYMONTH=1,2;BYMONTHDAY=30",
     "FREQ=YEARLY;BYDAY=20MO",
-    "FREQ=DAILY;COUNT=1000"
+    "FREQ=DAILY;COUNT=1000",
+    "FREQ=MONTHLY;BYMONTHDAY=31",
+    "FREQ=MONTHLY;INTERVAL=2;BYMONTHDAY=31",
+    "FREQ=MONTHLY;INTERVAL=13;BYMONTHDAY=30",
+    "FREQ=MONTHLY;INTERVAL=12;BYMONTHDAY=28,31",
+    "FREQ=MONTHLY;BYDAY=5FR",
+    "FREQ=MONTHLY;INTERVAL=3;BYDAY=-1FR",
+    "FREQ=YEARLY;BYMONTH=2;BYDAY=5MO",
+    "FREQ=YEARLY;BYDAY=53MO",
+    "FREQ=YEARLY;INTERVAL=2;BYMONTH=2;BYMONTHDAY=28,29",
+    "FREQ=YEARLY;INTERVAL=2;BYMONTH=2"
   ],
   "reject": [
     "",
@@ -55,7 +65,17 @@
     "FREQ=DAILY;UNTIL=2027",
     "FREQ=DAILY;WKST=XX",
     "FREQ=WEEKLY;BYDAY=MO;X-NAME=1",
-    "FREQ=DAILY;BYDAY=MO,,TU"
+    "FREQ=DAILY;BYDAY=MO,,TU",
+    "FREQ=YEARLY;INTERVAL=2;BYMONTH=2;BYMONTHDAY=29",
+    "FREQ=YEARLY;INTERVAL=4;BYMONTH=2;BYMONTHDAY=-29",
+    "FREQ=YEARLY;INTERVAL=2;BYMONTH=2;BYDAY=5MO",
+    "FREQ=YEARLY;INTERVAL=28;BYMONTH=5;BYDAY=-5SU",
+    "FREQ=YEARLY;INTERVAL=2;BYDAY=53MO",
+    "FREQ=MONTHLY;INTERVAL=12;BYMONTHDAY=31",
+    "FREQ=MONTHLY;INTERVAL=24;BYMONTHDAY=29",
+    "FREQ=MONTHLY;INTERVAL=12;BYMONTHDAY=29,30,31",
+    "FREQ=MONTHLY;INTERVAL=2;BYDAY=5MO",
+    "FREQ=MONTHLY;INTERVAL=23;BYDAY=-5FR"
   ],
   "series": [
     {
@@ -147,6 +167,53 @@
         "2028-02-29T12:00:00",
         "2032-02-29T12:00:00"
       ]
+    }
+  ],
+  "with_start": [
+    {
+      "rrule": "FREQ=YEARLY;BYMONTH=2",
+      "start": "2026-01-31",
+      "repeats": false
+    },
+    {
+      "rrule": "FREQ=YEARLY;BYMONTH=2,4",
+      "start": "2026-03-31",
+      "repeats": false
+    },
+    {
+      "rrule": "FREQ=YEARLY;INTERVAL=2;BYMONTH=2",
+      "start": "2025-01-29",
+      "repeats": false
+    },
+    {
+      "rrule": "FREQ=YEARLY;BYMONTH=2",
+      "start": "2024-01-29",
+      "repeats": true
+    },
+    {
+      "rrule": "FREQ=YEARLY;BYMONTH=2,3",
+      "start": "2026-01-31",
+      "repeats": true
+    },
+    {
+      "rrule": "FREQ=YEARLY;INTERVAL=2",
+      "start": "2024-02-29T10:00:00",
+      "repeats": true
+    },
+    {
+      "rrule": "FREQ=MONTHLY;INTERVAL=12",
+      "start": "2026-01-31",
+      "repeats": true
+    },
+    {
+      "rrule": "FREQ=DAILY",
+      "start": "1899-12-31",
+      "repeats": false
+    },
+    {
+      "rrule": "FREQ=WEEKLY",
+      "start": "2201-01-01T08:00:00",
+      "repeats": false
     }
   ]
 }

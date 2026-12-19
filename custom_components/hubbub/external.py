@@ -232,7 +232,8 @@ class ExternalMirror:
                 )
         except (SourceError, ics.IcsError) as err:
             error = err.code
-        except ValueError:
+        except ValueError, ArithmeticError:
+            # one calendar's odd content must not stop the others' refresh
             error = "invalid"
         self._fetched[calendar_id] = (key, now, error is None)
         if items is not None:

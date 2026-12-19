@@ -223,11 +223,10 @@ def _rule(event: Mapping[str, Any]) -> str | None:
     if not text:
         return None
     try:
-        agenda.validate_rrule(text)
-        start_year = int(event["start"][:4])
+        agenda.check_series(text, event["start"])
+        return agenda.validate_rrule(text)
     except ValueError:
         return None
-    return text if agenda.FIRST_YEAR <= start_year <= agenda.LAST_YEAR else None
 
 
 def _rfc_rule(text: str, all_day: bool, zone: tzinfo) -> str:

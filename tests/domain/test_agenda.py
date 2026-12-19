@@ -15,6 +15,7 @@ import pytest
 from custom_components.hubbub.domain import Household, Principal, Role, new_ulid
 from custom_components.hubbub.domain.agenda import (
     birthdays,
+    check_series,
     expand,
     from_rfc_id,
     stable_ulid,
@@ -407,22 +408,111 @@ def test_hostile_series_cost_little() -> None:
     assert not [o for o in found if o.event["summary"] in "abcd"]  # first dates only, long past
 
 
-def test_repeating_events_start_after_1900() -> None:
+def test_events_stay_within_the_years() -> None:
+    """Near year 1 or 9999, moving a time into a zone overflows (security review 2, G4)."""
     household = Household()
-    op = {
-        "id": new_ulid(),
-        "type": "put",
-        "collection": "events",
-        "record_id": new_ulid(),
-        "fields": {
-            "summary": "x",
-            "start": "1899-12-31",
-            "end": "1900-01-01",
-            "rrule": "FREQ=YEARLY",
-        },
-    }
-    [result] = household.apply([op], ADMIN)
-    assert result.error == "invalid:start"
-    op = {**op, "id": new_ulid(), "fields": {**op["fields"], "rrule": None}}
-    [result] = household.apply([op], ADMIN)
-    assert result.status == "applied"  # a single event that long ago is harmless
+
+    def write(collection: str = "events", **fields: Any) -> str:
+        [result] = household.apply([put(collection, new_ulid(), **fields)], ADMIN)
+        return result.error or result.status
+
+    assert write(summary="x", start="1899-12-31", end="1900-01-01", rrule="FREQ=YEARLY") == (
+        "invalid:start"
+    )
+    assert write(summary="x", start="0001-01-01T00:00:00", end="2100-01-01T00:00:00",
+                 tz="Etc/GMT-14") == "invalid:start"  # fmt: skip
+    assert write(summary="x", start="2026-12-14T10:00:00", end="9999-12-31T23:59:59") == (
+        "invalid:end"
+    )
+    assert write(summary="x", start="2026-12-14", end="2026-12-15", rrule="FREQ=DAILY",
+                 exdates=["9999-01-01"]) == "invalid:exdates"  # fmt: skip
+    assert write("tasks", title="x", due="9999-12-31") == "invalid:due"
+    assert write(summary="x", start="1900-01-01", end="1900-01-02") == "applied"
+    assert write(summary="x", start="2200-12-30", end="2200-12-31") == "applied"
+
+
+def test_stored_events_outside_the_years_are_left_out() -> None:
+    """Saved before 1.8.1 (security review 2, G4): not shown, and nothing breaks."""
+    household = Household()
+    ids = [new_ulid(), new_ulid()]
+    hour = {"start": "2026-12-15T10:00:00", "end": "2026-12-15T11:00:00"}
+    household.apply(
+        [put("events", ids[0], summary="ok", **hour), put("events", ids[1], summary="old", **hour)],
+        ADMIN,
+    )
+    household._records["events"][ids[1]].update(
+        start="0001-01-01T00:00:00", end="2100-01-01T00:00:00", tz="Etc/GMT-14"
+    )
+    day = window("2026-12-15T00:00", "2026-12-16T00:00")
+    found = expand(household.records("events"), *day, BERLIN)
+    assert [o.event["summary"] for o in found] == ["ok"]
+
+
+POLICY_STARTS = POLICY["with_start"]
+
+
+@pytest.mark.parametrize(
+    "case", POLICY_STARTS, ids=[f"{c['rrule']} from {c['start']}" for c in POLICY_STARTS]
+)
+def test_repeat_rules_with_their_start(case: dict[str, Any]) -> None:
+    """A day the rule takes from the start must exist in its months (G2)."""
+    if case["repeats"]:
+        check_series(case["rrule"], case["start"])
+    else:
+        with pytest.raises(ValueError):
+            check_series(case["rrule"], case["start"])
+    end = (
+        case["start"]
+        if "T" in case["start"]
+        else str(date.fromisoformat(case["start"]) + timedelta(days=1))
+    )
+    series = event(summary="x", start=case["start"], end=end, rrule=case["rrule"], tz="UTC")
+    begun = time.perf_counter()
+    found = expand([series], *window("2100-01-01T00:00", "2101-01-01T00:00", UTC), UTC)
+    assert time.perf_counter() - begun < 0.05
+    if not case["repeats"]:
+        assert found == []  # the first date only, long before the window
+
+
+_STARTS = ["2024-02-29", "2025-01-29", "2025-05-31", "2026-08-31"]
+_DAY_PARTS = [
+    "", "BYMONTHDAY=28", "BYMONTHDAY=29", "BYMONTHDAY=30", "BYMONTHDAY=31", "BYMONTHDAY=-29",
+    "BYMONTHDAY=28,31", "BYDAY=1MO", "BYDAY=4FR", "BYDAY=5MO", "BYDAY=-5SU", "BYDAY=-1FR",
+    "BYDAY=53MO", "BYDAY=20TH",
+]  # fmt: skip
+
+
+def test_every_accepted_rule_keeps_finding_dates() -> None:
+    """For every rule and start the checks let through, the next date is near (G2).
+
+    A rule whose periods all lack a date makes dateutil search to the year
+    9999; the review found such rules accepted. Checked over the forms that
+    can lack a date in some period, with intervals that made them miss
+    (computed over the 400-year cycle). Months for a monthly rule, years for
+    a yearly one: at most 60 periods to the next date.
+    """
+    checked = refused = 0
+    for freq in ("MONTHLY", "YEARLY"):
+        for interval in (1, 2, 7, 12, 23, 24, 28):
+            monthly = freq == "MONTHLY"
+            for months in ("",) if monthly else ("", "BYMONTH=2", "BYMONTH=5", "BYMONTH=2,4"):
+                for days in _DAY_PARTS:
+                    rule = ";".join(
+                        p for p in (f"FREQ={freq}", f"INTERVAL={interval}", months, days) if p
+                    )
+                    for start in _STARTS:
+                        try:
+                            check_series(rule, start)
+                        except ValueError:
+                            refused += 1
+                            continue
+                        checked += 1
+                        parsed = rrulestr(rule, dtstart=datetime.fromisoformat(start))
+                        period = 31 if freq == "MONTHLY" else 366
+                        for after in ("2120-06-15",):
+                            moment = datetime.fromisoformat(after)
+                            found = parsed.after(moment)
+                            assert found is not None, (rule, start, after)
+                            limit = timedelta(days=61 * interval * period)
+                            assert found - moment <= limit, (rule, start, after, found)
+    assert checked > 300 and refused > 100  # both sides are exercised

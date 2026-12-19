@@ -713,3 +713,31 @@ def test_display_request_signature() -> None:
         == hmac.new(key, umlaut.encode(), hashlib.sha256).hexdigest()
     )
     assert pin.display_request("nonsense", "t", 1, "add_task", []) is None
+
+
+def test_dates_at_the_edges_of_time_break_nothing() -> None:
+    """Saved before 1.8.1, or mirrored from another calendar (security review 2, G4).
+
+    Year 1 in a zone east of UTC, or 9999-12-31 moved into the household's
+    zone, overflow; the display's data stopped for everyone.
+    """
+    hh, _ids = family()
+    add(hh, summary="Swimming", start="2026-12-15T16:30:00", end="2026-12-15T17:30:00")
+    old = add(hh, summary="Old", start="2026-12-15T10:00:00", end="2026-12-15T11:00:00")
+    hh._records["events"][old].update(
+        start="0001-01-01T00:00:00", end="2100-01-01T00:00:00", tz="Etc/GMT-14"
+    )
+    calendar_id = new_ulid()
+    [result] = hh.apply([put("external_calendars", calendar_id, entity_id="calendar.x")], ADMIN)
+    assert result.status == "applied"
+    far = {"summary": "Far", "start": "2026-12-15T08:00:00+00:00"} | {
+        "end": "9999-12-31T23:59:59+00:00"
+    }
+    assert hh.mirror_external(calendar_id, [far]) is False  # left out
+    near = {**far, "summary": "Near", "end": "2026-12-15T09:00:00+00:00"}
+    all_day = {"summary": "All day", "start": "2026-12-15", "end": "2026-12-16"}
+    assert hh.mirror_external(calendar_id, [near, all_day]) is True
+    for record in hh._records["external_events"].values():  # as 1.8.0 stored them
+        record["end"] = "9999-12-31" if record.get("summary") == "All day" else far["end"]
+    text = json.dumps(overview(hh))
+    assert "Swimming" in text and "Old" not in text

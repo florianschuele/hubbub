@@ -34,6 +34,7 @@ const ORDINAL_DAYS = new RegExp(`^[+-]?\\d{0,2}${WEEKDAY}(,[+-]?\\d{0,2}${WEEKDA
 const INTS = /^[+-]?\d{1,2}(,[+-]?\d{1,2})*$/;
 const UNTIL = /^\d{8}(T\d{6}Z?)?$/;
 const MONTH_DAYS = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+const SHORTEST_MONTH_DAYS = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
 const ALLOWED_PARTS: Record<string, string[]> = {
   DAILY: ["BYDAY"],
   WEEKLY: ["BYDAY"],
@@ -106,6 +107,71 @@ export function ruleParts(text: string): Map<string, string> {
   ) {
     throw new Error("invalid rule");
   }
+  checkPeriods(parts, null);
+  return parts;
+}
+
+/**
+ * Whether some periods (months, years) of a rule have no date; null: none
+ * ever has one. `startDay` is the day of the series start, which a yearly
+ * rule with BYMONTH but no day takes as its day (null: assumed fine).
+ */
+function emptyPeriods(parts: Map<string, string>, startDay: number | null): boolean | null {
+  const freq = parts.get("FREQ")!;
+  if (freq === "DAILY" || freq === "WEEKLY") return false;
+  const byDay = parts.get("BYDAY");
+  if (byDay !== undefined) {
+    const days = byDay.split(",");
+    if (parts.has("BYSETPOS") || days.some((d) => ["", "+", "-"].includes(d.slice(0, -2)))) {
+      return false; // a plain weekday: every month and year has it
+    }
+    // every month has four of each weekday, every year 52
+    const most = freq === "MONTHLY" || parts.has("BYMONTH") ? 4 : 52;
+    return days.every((d) => Math.abs(Number(d.slice(0, -2))) > most);
+  }
+  let monthDays: number[];
+  if (parts.has("BYMONTHDAY")) {
+    monthDays = ints(parts.get("BYMONTHDAY")!, 1, 31).map(Math.abs);
+  } else if (freq === "YEARLY" && parts.has("BYMONTH") && startDay !== null) {
+    monthDays = [startDay];
+  } else {
+    return false; // the day and month of the start: they exist (in leap years at least)
+  }
+  if (freq === "MONTHLY") return !monthDays.some((d) => d <= 28);
+  if (!parts.has("BYMONTH")) return false; // that day in every month of the year
+  const pairs = ints(parts.get("BYMONTH")!, 1, 12).flatMap((m) => monthDays.map((d) => [m, d]));
+  if (!pairs.some(([m, d]) => d <= MONTH_DAYS[m - 1])) return null;
+  return !pairs.some(([m, d]) => d <= SHORTEST_MONTH_DAYS[m - 1]);
+}
+
+/**
+ * Refuse a rule whose periods may all lack a date: repeated by INTERVAL, the
+ * periods it lands on can all miss (every second year from an odd year has
+ * no 29 February) and rrule.js would search until the year 9999. The same as
+ * _check_periods in custom_components/hubbub/domain/agenda.py.
+ */
+function checkPeriods(parts: Map<string, string>, startDay: number | null): void {
+  const empty = emptyPeriods(parts, startDay);
+  if (empty === null) throw new Error("invalid rule");
+  if (!empty) return;
+  const interval = Number(parts.get("INTERVAL") ?? "1");
+  if (parts.get("FREQ") === "MONTHLY" && !parts.has("BYDAY")) {
+    if (interval % 12 === 0) throw new Error("invalid rule");
+  } else if (interval > 1) {
+    throw new Error("invalid rule");
+  }
+}
+
+/**
+ * Whether the app repeats an event with this rule and start (its parts, or
+ * throws): the grammar, a start within FIRST_YEAR..LAST_YEAR, and a day the
+ * rule takes from the start that exists in the months it names.
+ */
+export function checkSeries(rule: string, start: string): Map<string, string> {
+  const parts = ruleParts(rule);
+  const year = Number(start.slice(0, 4));
+  if (!(year >= FIRST_YEAR && year <= LAST_YEAR)) throw new Error("invalid start");
+  checkPeriods(parts, Number(start.slice(8, 10)));
   return parts;
 }
 
@@ -336,12 +402,12 @@ function occurrences(
   }
   let parts: Map<string, string> | null = null;
   try {
-    parts = event.rrule ? ruleParts(event.rrule) : null;
+    // the start's text, not base: Date.UTC reads year 1 as 1901
+    parts = event.rrule ? checkSeries(event.rrule, event.start) : null;
   } catch {
-    parts = null; // saved before the grammar existed: show the first date only
+    parts = null; // saved before the grammar existed, or from another calendar: the first date only
   }
-  const year = Number(event.start.slice(0, 4)); // not base: Date.UTC reads year 1 as 1901
-  if (!parts || year < FIRST_YEAR || year > LAST_YEAR) {
+  if (!parts) {
     const o = make(base, null);
     return o ? [o] : [];
   }

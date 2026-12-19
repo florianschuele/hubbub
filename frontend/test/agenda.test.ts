@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   between,
   birthdayOccurrences,
+  checkSeries,
   expandEvents,
   externalOccurrences,
   floating,
@@ -179,6 +180,20 @@ describe("editor helpers", () => {
 describe("repeat rules the server accepts (tests/fixtures/rrule_policy.json)", () => {
   it.each(policy.accept)("accepts %s", (rule) => expect(isSupportedRule(rule)).toBe(true));
   it.each(policy.reject)("refuses %s", (rule) => expect(isSupportedRule(rule)).toBe(false));
+
+  // a day the rule takes from the start must exist in its months (security review 2, G2)
+  it.each(policy.with_start.map((c) => [`${c.rrule} from ${c.start}`, c] as const))(
+    "with its start: %s",
+    (_, c) => {
+      if (c.repeats) expect(() => checkSeries(c.rrule, c.start)).not.toThrow();
+      else expect(() => checkSeries(c.rrule, c.start)).toThrow();
+      const series = event({ start: c.start, end: c.start, rrule: c.rrule, tz: "UTC" });
+      const begun = performance.now();
+      const found = expandEvents([series], at("2100-01-01T00:00:00Z"), at("2101-01-01T00:00:00Z"), "UTC");
+      expect(performance.now() - begun).toBeLessThan(200);
+      if (!c.repeats) expect(found).toEqual([]);
+    },
+  );
 
   it.each(policy.series.map((c) => [c.rrule, c] as const))("old series %s", (_, c) => {
     const end = new Date(floating(c.start).getTime() + 3_600_000).toISOString().slice(0, 19);

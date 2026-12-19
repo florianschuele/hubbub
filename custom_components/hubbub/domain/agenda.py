@@ -64,6 +64,24 @@ def normalize_when(value: str) -> str:
     return format_when(parse_when(value))
 
 
+def in_years(value: str) -> bool:
+    """Whether a stored time (or date) lies within FIRST_YEAR..LAST_YEAR.
+
+    Hubbub keeps events and dates within these years: near year 1 or 9999,
+    moving a time into another zone or adding a day overflows.
+    """
+    year = value[:4]
+    return year.isdigit() and FIRST_YEAR <= int(year) <= LAST_YEAR
+
+
+def check_when(value: str) -> str:
+    """normalize_when, for a time Hubbub stores: also within its years (ValueError)."""
+    value = normalize_when(value)
+    if not in_years(value):
+        raise ValueError("out of range")
+    return value
+
+
 def is_all_day(value: str) -> bool:
     """Whether a stored time is a plain date."""
     return _DATE_RE.fullmatch(value) is not None
@@ -99,14 +117,16 @@ def _rule_text(text: str, tz: tzinfo | None) -> str:
 # (frontend/src/data/agenda.ts, tests/fixtures/rrule_policy.json).
 MAX_COUNT = 1000
 MAX_INTERVAL = 1000
-FIRST_YEAR, LAST_YEAR = 1900, 2200  # repeating events start within these years
+# events lie within these years (stored before 1.8.1, others are not shown)
+FIRST_YEAR, LAST_YEAR = 1900, 2200
 _WEEKDAY = r"(MO|TU|WE|TH|FR|SA|SU)"
 _DAYS = re.compile(rf"{_WEEKDAY}(,{_WEEKDAY})*")
 _ORDINAL_DAYS = re.compile(rf"[+-]?\d{{0,2}}{_WEEKDAY}(,[+-]?\d{{0,2}}{_WEEKDAY})*")
 _INTS = re.compile(r"[+-]?\d{1,2}(,[+-]?\d{1,2})*")
 _UNTIL = re.compile(r"\d{8}(T\d{6}Z?)?")
-# the longest each month can be (February in a leap year)
+# the longest each month can be (February in a leap year), and the shortest
 _MONTH_DAYS = (31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31)
+_SHORTEST_MONTH_DAYS = (31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31)
 _ALLOWED_PARTS: dict[str, frozenset[str]] = {
     "DAILY": frozenset({"BYDAY"}),
     "WEEKLY": frozenset({"BYDAY"}),
@@ -175,6 +195,81 @@ def rule_parts(text: str) -> dict[str, str]:
         and not any(abs(day) <= _MONTH_DAYS[month - 1] for month in months for day in month_days)
     ):
         raise ValueError("invalid rule")  # 30 February, 31 April
+    _check_periods(parts, None)
+    return parts
+
+
+def _empty_periods(parts: Mapping[str, str], start_day: int | None) -> bool | None:
+    """Whether some periods (months, years) of a rule have no date; None: none ever has one.
+
+    ``start_day`` is the day of the series start, which a yearly rule with
+    BYMONTH but no day takes as its day (None: not known yet, assumed fine).
+    """
+    freq = parts["FREQ"]
+    if freq in ("DAILY", "WEEKLY"):
+        return False
+    if "BYDAY" in parts:
+        days = parts["BYDAY"].split(",")
+        if "BYSETPOS" in parts or any(day[:-2] in ("", "+", "-") for day in days):
+            return False  # a plain weekday: every month and year has it
+        # every month has four of each weekday, every year 52
+        most = 4 if freq == "MONTHLY" or "BYMONTH" in parts else 52
+        return all(abs(int(day[:-2])) > most for day in days)
+    if "BYMONTHDAY" in parts:
+        month_days = [abs(n) for n in _ints(parts["BYMONTHDAY"], 1, 31)]
+    elif freq == "YEARLY" and "BYMONTH" in parts and start_day is not None:
+        month_days = [start_day]
+    else:
+        # the day and month of the start: they exist (in leap years at least)
+        return False
+    if freq == "MONTHLY":
+        return not any(day <= 28 for day in month_days)
+    if "BYMONTH" not in parts:
+        return False  # that day in every month of the year
+    months = _ints(parts["BYMONTH"], 1, 12)
+    pairs = [(month, day) for month in months for day in month_days]
+    if not any(day <= _MONTH_DAYS[month - 1] for month, day in pairs):
+        return None  # 31 April, or the 31st of a start in a rule for February
+    return not any(day <= _SHORTEST_MONTH_DAYS[month - 1] for month, day in pairs)
+
+
+def _check_periods(parts: Mapping[str, str], start_day: int | None) -> None:
+    """Refuse a rule whose periods may all lack a date (raises ValueError).
+
+    A rule fine in every period still finds its next date within a few
+    periods: the 31st within two months, 29 February within eight years, the
+    fifth Monday of February within 39. Repeated by INTERVAL, the periods it
+    lands on can all lack one (every second year from an odd year has no
+    29 February), and dateutil and rrule.js then search until the year 9999
+    while Home Assistant waits. A monthly rule for the 29th to 31st keeps
+    meeting long months unless its interval is whole years (computed over the
+    400-year cycle; tests/fixtures/rrule_policy.json).
+    """
+    empty = _empty_periods(parts, start_day)
+    if empty is None:
+        raise ValueError("invalid rule")
+    if not empty:
+        return
+    interval = int(parts.get("INTERVAL", "1"))
+    if parts["FREQ"] == "MONTHLY" and "BYDAY" not in parts:
+        if interval % 12 == 0:
+            raise ValueError("invalid rule")
+    elif interval > 1:
+        raise ValueError("invalid rule")
+
+
+def check_series(rule: str, start: str) -> dict[str, str]:
+    """Whether Hubbub repeats an event with this rule and start; its parts, or ValueError.
+
+    Besides the grammar: the start lies within FIRST_YEAR..LAST_YEAR (a series
+    from year 1 is all expansion), and a day the rule takes from the start
+    exists in the months the rule names.
+    """
+    parts = rule_parts(rule)
+    first = parse_when(start)
+    if not FIRST_YEAR <= first.year <= LAST_YEAR:
+        raise ValueError("invalid start")
+    _check_periods(parts, first.day)
     return parts
 
 
@@ -263,7 +358,7 @@ def expand(
     for event in events:
         try:
             result.extend(_occurrences(event, start, end, default_tz, overridden, budget))
-        except ValueError, TypeError, KeyError:
+        except ValueError, TypeError, KeyError, ArithmeticError:
             continue  # a broken record must not hide everybody else's events
     result.sort(key=lambda o: (o.sort_key(default_tz), str(o.event.get("summary", ""))))
     return result
@@ -277,6 +372,8 @@ def _occurrences(
     overridden: Mapping[str, set[str]],
     budget: list[int],
 ) -> Iterable[Occurrence]:
+    if not (in_years(event["start"]) and in_years(event["end"])):
+        return []
     first = parse_when(event["start"])
     last = parse_when(event["end"])
     all_day = not isinstance(first, datetime)
@@ -302,10 +399,11 @@ def _occurrences(
         occurrence = make(base, event.get("recurrence_id"))
         return [occurrence] if occurrence else []
     try:
-        parts = rule_parts(event["rrule"]) if event.get("rrule") else None
+        parts = check_series(event["rrule"], event["start"]) if event.get("rrule") else None
     except ValueError:
-        parts = None  # saved before the grammar existed: show the first date only
-    if parts is None or not FIRST_YEAR <= base.year <= LAST_YEAR:
+        # saved before the grammar existed, or from another calendar: the first date only
+        parts = None
+    if parts is None:
         occurrence = make(base, None)
         return [occurrence] if occurrence else []
 
