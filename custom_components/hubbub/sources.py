@@ -6,17 +6,26 @@ ODbL 1.0). Home Assistant asks it once a day for the household's region;
 nothing about the household is sent besides that region and the language.
 
 Subscribed addresses are fetched like a calendar app would, with a size and
-time limit, and read by ``ics``.
+time limit, and read by ``ics``. Only the host the admin entered may be in the
+home network: a redirect to another host is followed only over HTTPS and only
+to public addresses (the subscribed server must not be able to send Home
+Assistant's requests to devices at home), and plain HTTP only to hosts at home.
 """
 
 from __future__ import annotations
 
 from datetime import date, timedelta
+import ipaddress
 import logging
+import socket
 from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 
 import aiohttp
+from aiohttp.abc import AbstractResolver, ResolveResult
+from aiohttp.resolver import ThreadedResolver
+from homeassistant.util.ssl import get_default_context
+from yarl import URL
 
 from .domain.schema import validate_region
 
@@ -30,6 +39,10 @@ HOLIDAYS_FUTURE = timedelta(days=550)
 MAX_ICS_BYTES = 5_000_000
 MAX_URL = 2048
 TIMEOUT = aiohttp.ClientTimeout(total=30)
+MAX_REDIRECTS = 5
+_REDIRECTS = frozenset({301, 302, 303, 307, 308})
+# names that only mean something inside a home network (RFC 6762, 8375 and habit)
+_HOME_SUFFIXES = (".local", ".lan", ".home.arpa", ".internal", ".localdomain")
 
 
 class SourceError(Exception):
@@ -145,7 +158,13 @@ async def _get_json(session: aiohttp.ClientSession, url: str, params: dict[str, 
 
 
 def normalize_ics_url(value: str) -> str:
-    """An http(s) address; ``webcal://`` (what calendar sites link) means https."""
+    """An http(s) address; ``webcal://`` (what calendar sites link) means https.
+
+    Plain HTTP only for a host at home (an address in a private range, a name
+    without a dot or under .local, .lan, .home.arpa): on the internet anyone
+    on the way could change the calendar or read its secret address
+    (ValueError ``https_required``).
+    """
     value = value.strip()
     if len(value) > MAX_URL:
         raise ValueError("invalid_url")
@@ -155,29 +174,138 @@ def normalize_ics_url(value: str) -> str:
         scheme = "https"
     if scheme not in ("http", "https") or not parts.hostname or parts.username or parts.password:
         raise ValueError("invalid_url")
+    if scheme == "http" and not _at_home(parts.hostname):
+        raise ValueError("https_required")
     return urlunsplit((scheme, parts.netloc, parts.path, parts.query, ""))
 
 
-async def fetch_ics(session: aiohttp.ClientSession, url: str) -> str:
-    """The text behind an address, at most ``MAX_ICS_BYTES``."""
+def _at_home(host: str) -> bool:
+    """Whether a host name or address can only be one in the home network."""
+    host = host.lower().rstrip(".")
     try:
-        async with session.get(
-            normalize_ics_url(url),
-            timeout=TIMEOUT,
-            headers={"Accept": "text/calendar, */*;q=0.5"},
-        ) as response:
-            if response.status in (401, 403, 404, 410):
-                raise SourceError("not_found")
-            if response.status != 200:
-                raise SourceError("unreachable")
-            data = bytearray()
-            async for chunk in response.content.iter_chunked(65536):
-                data += chunk
-                if len(data) > MAX_ICS_BYTES:
-                    raise SourceError("too_large")
+        return not _is_public(host)
+    except ValueError:
+        pass  # a name
+    return "." not in host or host.endswith(_HOME_SUFFIXES)
+
+
+def _is_public(address: str) -> bool:
+    """Whether an IP address is on the internet (not loopback, private, link-local, CGNAT)."""
+    ip = ipaddress.ip_address(address.split("%")[0])  # ValueError: not an address
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+        ip = ip.ipv4_mapped
+    return ip.is_global and not ip.is_multicast
+
+
+class _NotPublic(OSError):
+    """A redirect led to a name that resolves into a private network."""
+
+
+class _PublicResolver(AbstractResolver):
+    """Resolves only to public addresses (for hosts a redirect named).
+
+    The connection uses exactly what this returns, so a name that answers
+    differently on a second lookup (DNS rebinding) cannot get past it.
+    """
+
+    def __init__(self) -> None:
+        self._resolver = ThreadedResolver()
+
+    async def resolve(
+        self, host: str, port: int = 0, family: socket.AddressFamily = socket.AF_INET
+    ) -> list[ResolveResult]:
+        found = await self._resolver.resolve(host, port, family)
+        public = [entry for entry in found if _is_public(entry["host"])]
+        if not public:
+            raise _NotPublic(f"{host} is not a public address")
+        return public
+
+    async def close(self) -> None:
+        await self._resolver.close()
+
+
+def _public_session() -> aiohttp.ClientSession:
+    """A session for the hosts redirects name: public addresses only."""
+    connector = aiohttp.TCPConnector(resolver=_PublicResolver(), ssl=get_default_context())
+    return aiohttp.ClientSession(connector=connector)
+
+
+def _redirect(first: URL, current: URL, location: str | None) -> URL:
+    """Where a redirect may lead; SourceError ``redirect_refused`` if nowhere."""
+    try:
+        target = current.join(URL(location or ""))
+    except ValueError:
+        raise SourceError("redirect_refused") from None
+    if (
+        not location
+        or target.scheme not in ("http", "https")
+        or not target.host
+        or target.user
+        or target.password
+    ):
+        raise SourceError("redirect_refused")
+    if target.host.lower() == (first.host or "").lower():
+        # the host the admin entered, maybe at home: never down to plain HTTP
+        if first.scheme == "https" and target.scheme != "https":
+            raise SourceError("redirect_refused")
+        return target
+    if target.scheme != "https":
+        raise SourceError("redirect_refused")
+    try:
+        if not _is_public(target.host):
+            raise SourceError("redirect_refused")
+    except ValueError:
+        pass  # a name: _PublicResolver checks what it resolves to
+    return target
+
+
+async def fetch_ics(session: aiohttp.ClientSession, url: str) -> str:
+    """The text behind an address, at most ``MAX_ICS_BYTES``.
+
+    ``session`` fetches from the host the admin entered (which may be at
+    home); hosts that redirects name are fetched over a session that reaches
+    public addresses only.
+    """
+    try:
+        first = URL(normalize_ics_url(url))
     except ValueError as err:
-        raise SourceError("invalid_url") from err
-    except (aiohttp.ClientError, TimeoutError) as err:
+        code = str(err) if str(err) == "https_required" else "invalid_url"
+        raise SourceError(code) from err
+    target = first
+    others: aiohttp.ClientSession | None = None
+    try:
+        for _hop in range(MAX_REDIRECTS + 1):
+            client = session
+            if target.host != first.host:
+                client = others = others or _public_session()
+            async with client.get(
+                target,
+                timeout=TIMEOUT,
+                headers={"Accept": "text/calendar, */*;q=0.5"},
+                allow_redirects=False,
+            ) as response:
+                if response.status in _REDIRECTS:
+                    target = _redirect(first, target, response.headers.get("Location"))
+                    continue
+                if response.status in (401, 403, 404, 410):
+                    raise SourceError("not_found")
+                if response.status != 200:
+                    raise SourceError("unreachable")
+                data = bytearray()
+                async for chunk in response.content.iter_chunked(65536):
+                    data += chunk
+                    if len(data) > MAX_ICS_BYTES:
+                        raise SourceError("too_large")
+                return data.decode("utf-8", errors="replace")
+        raise SourceError("redirect_refused")  # too many
+    except aiohttp.ClientConnectorDNSError as err:
+        if isinstance(err.os_error, _NotPublic):
+            raise SourceError("redirect_refused") from err
         _LOGGER.debug("Could not fetch a subscribed calendar: %s", type(err).__name__)
         raise SourceError("unreachable") from err
-    return data.decode("utf-8", errors="replace")
+    except (aiohttp.ClientError, TimeoutError, ValueError) as err:
+        _LOGGER.debug("Could not fetch a subscribed calendar: %s", type(err).__name__)
+        raise SourceError("unreachable") from err
+    finally:
+        if others is not None:
+            await others.close()

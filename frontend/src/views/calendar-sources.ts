@@ -16,7 +16,16 @@ export interface HaCalendar {
 type HolidayKind = "school_holidays" | "public_holidays";
 
 const PALETTE = ["#3f88c5", "#e94f37", "#44af69", "#f6ae2d", "#8e5ea2", "#2ec4b6", "#ff6f91"];
-const ERRORS = ["unreachable", "not_found", "too_large", "not_a_calendar", "invalid_url", "no_url"];
+const ERRORS = [
+  "unreachable",
+  "not_found",
+  "too_large",
+  "not_a_calendar",
+  "invalid_url",
+  "https_required",
+  "redirect_refused",
+  "no_url",
+];
 
 export const sourceOf = (c: ExternalCalendar): CalendarSource => c.source ?? "entity";
 

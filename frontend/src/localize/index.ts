@@ -372,6 +372,9 @@ const en = {
   "calendar.error.too_large": "Too large (more than 5 MB or 5000 events).",
   "calendar.error.not_a_calendar": "The address does not return a calendar (.ics).",
   "calendar.error.invalid_url": "The address is not valid.",
+  "calendar.error.https_required": "Only https:// addresses, except for a server in your home network.",
+  "calendar.error.redirect_refused":
+    "The address forwards elsewhere: Home Assistant follows only to https:// addresses on the internet.",
   "calendar.error.no_url": "No address yet.",
   "calendar.error.invalid": "Could not be read.",
   "calendar.end_before_start": "The end must be after the start.",
@@ -912,6 +915,9 @@ const de: Record<Key, string> = {
   "calendar.error.too_large": "Zu groß (über 5 MB oder 5000 Termine).",
   "calendar.error.not_a_calendar": "Unter der Adresse liegt kein Kalender (.ics).",
   "calendar.error.invalid_url": "Die Adresse ist ungültig.",
+  "calendar.error.https_required": "Nur https://-Adressen, außer für einen Server im eigenen Heimnetz.",
+  "calendar.error.redirect_refused":
+    "Die Adresse leitet weiter: Home Assistant folgt nur zu https://-Adressen im Internet.",
   "calendar.error.no_url": "Noch keine Adresse.",
   "calendar.error.invalid": "Konnte nicht gelesen werden.",
   "calendar.end_before_start": "Das Ende muss nach dem Beginn liegen.",

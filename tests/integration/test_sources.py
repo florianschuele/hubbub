@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import timedelta
 import json
 import logging
+import socket
 from typing import Any
 
 from freezegun.api import FrozenDateTimeFactory
@@ -14,6 +15,7 @@ from pytest_homeassistant_custom_component.common import async_fire_time_changed
 from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClientMocker
 from yarl import URL
 
+from custom_components.hubbub import sources
 from custom_components.hubbub.domain import new_ulid
 from custom_components.hubbub.sources import OPENHOLIDAYS
 from tests.device_signer import TestDevice
@@ -403,3 +405,120 @@ async def test_phones_read_ics_files(
     # only for paired phones
     resp = await client.post(f"{P}/calendar/read", json={"text": FEED})
     assert resp.status == 404
+
+
+# ------------------------------------------- security review 2, G6: redirects
+
+CALENDAR = "https://calendar.example.com/a.ics"
+
+
+@pytest.mark.parametrize(
+    "url", ["http://calendar.example.com/a.ics", "http://8.8.8.8/a.ics", "http://example.com."]
+)
+async def test_plain_http_only_at_home(
+    setup_hubbub, ws: Admin, aioclient_mock: AiohttpClientMocker, url: str
+) -> None:
+    """On the internet, anyone on the way could change the calendar or read its address."""
+    aioclient_mock.get(url, text=FEED)
+    assert await ws.error("hubbub/calendars/subscribe", url=url) == "https_required"
+    assert aioclient_mock.mock_calls == []
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://192.168.1.5/cal.ics",
+        "http://nas.local/cal.ics",
+        "http://nas:8080/cal.ics",
+        "http://[fd00::5]/cal.ics",
+        "http://calendar.home.arpa/cal.ics",
+    ],
+)
+async def test_plain_http_at_home_still_works(
+    setup_hubbub, ws: Admin, aioclient_mock: AiohttpClientMocker, url: str
+) -> None:
+    aioclient_mock.get(url, text=FEED)
+    await ws.call("hubbub/calendars/subscribe", url=url)
+
+
+@pytest.mark.parametrize(
+    "location",
+    [
+        "http://192.168.1.10/relay/0?turn=on",
+        "https://192.168.1.10/relay/0?turn=on",
+        "https://127.0.0.1:8123/api/",
+        "https://[::1]/x",
+        "https://[::ffff:192.168.1.10]/x",
+        "https://100.100.100.100/x",  # a tailnet
+        "http://other.example.net/a.ics",  # only over HTTPS
+        "http://calendar.example.com/a.ics",  # never down to HTTP
+        "https://anna:pw@other.example.net/a.ics",
+        "ftp://other.example.net/a.ics",
+        "",
+    ],
+)
+async def test_redirects_never_lead_into_the_home_network(
+    setup_hubbub, ws: Admin, aioclient_mock: AiohttpClientMocker, location: str
+) -> None:
+    """The subscribed server must not send Home Assistant's requests to devices at home."""
+    aioclient_mock.get(CALENDAR, status=302, headers={"Location": location})
+    assert await ws.error("hubbub/calendars/subscribe", url=CALENDAR) == "redirect_refused"
+    assert [str(call[1]) for call in aioclient_mock.mock_calls] == [CALENDAR]
+
+
+async def test_redirects_to_public_hosts_are_followed(
+    hass: HomeAssistant,
+    setup_hubbub,
+    ws: Admin,
+    aioclient_mock: AiohttpClientMocker,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Calendar sites move addresses: within the host, and to other public hosts."""
+    sessions = []
+
+    def public_session() -> Any:
+        sessions.append(aioclient_mock.create_session(hass.loop))
+        return sessions[-1]
+
+    monkeypatch.setattr(sources, "_public_session", public_session)
+    other = "https://p01-calendars.example.net/c.ics"
+    aioclient_mock.get(CALENDAR, status=301, headers={"Location": "/b.ics"})
+    aioclient_mock.get("https://calendar.example.com/b.ics", status=307,
+                       headers={"Location": other})  # fmt: skip
+    aioclient_mock.get(other, text=FEED)
+    await ws.call("hubbub/calendars/subscribe", url=CALENDAR)
+    assert len(sessions) == 1 and sessions[0].closed  # only for the other host
+
+
+async def test_redirects_end_somewhere(
+    setup_hubbub, ws: Admin, aioclient_mock: AiohttpClientMocker
+) -> None:
+    aioclient_mock.get(CALENDAR, status=302, headers={"Location": "/b.ics"})
+    aioclient_mock.get("https://calendar.example.com/b.ics", status=302,
+                       headers={"Location": "/a.ics"})  # fmt: skip
+    assert await ws.error("hubbub/calendars/subscribe", url=CALENDAR) == "redirect_refused"
+    assert len(aioclient_mock.mock_calls) == sources.MAX_REDIRECTS + 1
+
+
+async def test_other_hosts_resolve_to_public_addresses_only(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """What a redirect names is checked as resolved, so DNS rebinding cannot get past."""
+    answers: list[str] = []
+
+    async def resolve(self: Any, host: str, port: int = 0, family: int = 0) -> list[Any]:
+        return [
+            {"hostname": host, "host": a, "port": port, "family": socket.AF_INET, "proto": 0,
+             "flags": 0}
+            for a in answers
+        ]  # fmt: skip
+
+    monkeypatch.setattr(sources.ThreadedResolver, "resolve", resolve)
+    resolver = sources._PublicResolver()
+    for home in (["192.168.1.10"], ["127.0.0.1"], ["100.64.0.1"], ["169.254.169.254"]):
+        answers[:] = home
+        with pytest.raises(sources._NotPublic):
+            await resolver.resolve("rebind.example", 443)
+    answers[:] = ["192.168.1.10", "93.184.216.34"]
+    assert [r["host"] for r in await resolver.resolve("both.example", 443)] == ["93.184.216.34"]
+    await resolver.close()
