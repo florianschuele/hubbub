@@ -169,9 +169,23 @@ jobs:
           npx --no-install wrangler pages deploy ../dist/central-app \
             --project-name "$PAGES_PROJECT" --branch main --commit-hash "$GITHUB_SHA"
       - name: Check what Pages serves
+        # Right after the upload / can still be the previous release's for a
+        # moment (1.9.0 failed this way, 50 ms after "Deployment complete").
         env:
           PAGES_PROJECT: ${{ vars.PAGES_PROJECT }}
-        run: hosting/check-deploy.sh "https://$PAGES_PROJECT.pages.dev" dist/SHA256SUMS
+        run: |
+          for try in 1 2 3 4 5 6; do
+            hosting/check-deploy.sh "https://$PAGES_PROJECT.pages.dev" dist/SHA256SUMS && exit 0
+            echo "not yet ($try of 6), again in 10 s"
+            sleep 10
+          done
+          exit 1
       - name: Check what the app's address serves
         # fails until the address points to Pages (docs/central-app.md)
-        run: hosting/check-deploy.sh "$APP_ORIGIN" dist/SHA256SUMS
+        run: |
+          for try in 1 2 3 4 5 6; do
+            hosting/check-deploy.sh "$APP_ORIGIN" dist/SHA256SUMS && exit 0
+            echo "not yet ($try of 6), again in 10 s"
+            sleep 10
+          done
+          exit 1
