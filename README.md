@@ -77,6 +77,10 @@ made up.
   group by the name, in English and German ("Vollkornbrot", "TK Erbsen",
   "orange juice"); tap the picture next to an item to move it to another
   group. See [docs/shopping.md](docs/shopping.md).
+- **Alexa**: a list can take its items from Alexa's shopping list (or any
+  other to-do list in Home Assistant, such as Bring!), so "Alexa, put milk on
+  the shopping list" lands in Hubbub. See
+  [docs/shopping.md](docs/shopping.md#alexa-and-other-voice-assistants).
 - **Tasks and chores**: one-off or repeating (daily, weekly on chosen days,
   monthly), for one person, everyone, taking turns or whoever is first; overdue
   chores move on to the next date when done instead of piling up. Each can

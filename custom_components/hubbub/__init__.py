@@ -47,6 +47,7 @@ from .home import HomeControl
 from .notifier import Notifier
 from .remote_access import RemoteAccess, async_setup_remote_access, async_unload_remote_access
 from .selfcheck import async_run_selfcheck, update_repair_issue
+from .shopping_inbox import ShoppingInbox
 from .storage import HouseholdStorage
 from .wall import WallSessions
 from .weather_mirror import WeatherMirror
@@ -78,6 +79,7 @@ class HubbubData:
     notifier: Notifier
     displays: Displays
     home: HomeControl
+    inbox: ShoppingInbox
 
 
 type HubbubConfigEntry = ConfigEntry[HubbubData]
@@ -126,8 +128,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: HubbubConfigEntry) -> bo
     wall = WallSessions()
     # one guard for both: wrong PINs at a display and at the wall count together
     displays = Displays(hass, household, wall.guard, home=home)
+    inbox = ShoppingInbox(hass, entry, household)
     entry.runtime_data = HubbubData(
-        household, storage, remote, wall, mirror, weather, notifier, displays, home
+        household, storage, remote, wall, mirror, weather, notifier, displays, home, inbox
     )
     entry.async_on_unload(async_setup_events(hass, household))
     entry.async_on_unload(displays.async_start())
@@ -172,6 +175,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: HubbubConfigEntry) -> bo
     entry.async_on_unload(weather.async_stop)
     home.async_start()
     entry.async_on_unload(home.async_stop)
+    inbox.async_start()
+    entry.async_on_unload(inbox.async_stop)
     await notifier.async_start()
     # clients that stayed open across a reload catch up
     async_dispatcher_send(hass, SIGNAL_CHANGED, household.seq)

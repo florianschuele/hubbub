@@ -36,5 +36,7 @@ CONF_HOME_HEATING: Final = "home_heating"
 CONF_HOME_NAMES: Final = "home_names"
 # a picked entity, or the pick, changed (debounced). Survives reloads of the entry.
 SIGNAL_HOME_CHANGED: Final = "hubbub_home_changed"
+# shopping list id -> the to-do entity whose items move to it (picked in the panel)
+CONF_SHOPPING_SOURCES: Final = "shopping_sources"
 CONF_DIGEST_TIME: Final = "digest_time"
 CONF_TASKS_TIME: Final = "tasks_time"

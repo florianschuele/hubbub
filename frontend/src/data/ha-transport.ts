@@ -229,6 +229,15 @@ export interface HomeChoice {
   candidates: HomeCandidate[];
 }
 
+/** Shopping lists that take their items from another to-do list (a voice assistant's). */
+export interface ShoppingSources {
+  /** shopping list id -> to-do entity */
+  sources: Record<string, string>;
+  /** shopping list id -> why it gets nothing at the moment */
+  problems: Record<string, "unavailable" | "unsupported" | "failed" | "rejected">;
+  candidates: { entity_id: string; name: string }[];
+}
+
 export class HaAdmin {
   constructor(private readonly connection: HaConnection) {}
 
@@ -280,6 +289,12 @@ export class HaAdmin {
     this.call<Omit<HomeChoice, "candidates">>("hubbub/home/select", {
       entity_ids: entityIds,
       ...Object.fromEntries(Object.entries(extras).filter(([, value]) => value !== undefined)),
+    });
+  shoppingSources = () => this.call<ShoppingSources>("hubbub/shopping/sources/get");
+  selectShoppingSource = (listId: string, entityId: string | null) =>
+    this.call<ShoppingSources>("hubbub/shopping/sources/select", {
+      list_id: listId,
+      entity_id: entityId,
     });
   notificationTimes = () => this.call<NotificationTimes>("hubbub/notifications/get");
   setNotificationTimes = (times: Partial<NotificationTimes>) =>

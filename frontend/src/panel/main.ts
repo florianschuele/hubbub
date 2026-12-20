@@ -242,7 +242,8 @@ export class HubbubPanel extends LitElement {
           .revision=${this.revision}></hubbub-meals-view>`;
       case "shopping":
         return html`<hubbub-shopping-view .replica=${this.replica} .localize=${this.localize}
-          .revision=${this.revision}></hubbub-shopping-view>`;
+          .revision=${this.revision}
+          .admin=${this.info!.is_admin ? this.admin : undefined}></hubbub-shopping-view>`;
       case "members":
         return html`<hubbub-members-view .replica=${this.replica} .localize=${this.localize}
           .revision=${this.revision} .isAdmin=${this.info!.is_admin} .users=${this.users}

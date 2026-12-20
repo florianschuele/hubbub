@@ -4,6 +4,14 @@ All notable changes are listed here. The project follows semantic versioning.
 
 ## [Unreleased]
 
+### Added
+
+- A shopping list can take its items from another to-do list in Home
+  Assistant, for example Alexa's shopping list through the Alexa Devices
+  integration: "Alexa, put milk on the shopping list" puts milk on the Hubbub
+  list and removes it from Alexa's. An admin picks the list in the panel
+  (Shopping → Take items from). See docs/shopping.md (#8).
+
 ## [1.8.1] - 2026-12-19
 
 ### Security (second review)

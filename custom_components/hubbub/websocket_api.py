@@ -804,6 +804,33 @@ async def ws_home_select(hass: HomeAssistant, entry: HubbubConfigEntry, msg: dic
     }
 
 
+# ----------------------------------------------------------------- shopping
+
+
+@_admin({vol.Required("type"): "hubbub/shopping/sources/get"})
+async def ws_shopping_sources_get(
+    hass: HomeAssistant, entry: HubbubConfigEntry, msg: dict[str, Any]
+) -> Any:
+    """The to-do lists whose items move to shopping lists, and all that could be picked."""
+    return entry.runtime_data.inbox.snapshot()
+
+
+@_admin(
+    {
+        vol.Required("type"): "hubbub/shopping/sources/select",
+        vol.Required("list_id"): vol.All(str, vol.Length(max=64)),
+        vol.Required("entity_id"): vol.Any(None, vol.All(str, vol.Length(max=255))),
+    }
+)
+async def ws_shopping_sources_select(
+    hass: HomeAssistant, entry: HubbubConfigEntry, msg: dict[str, Any]
+) -> Any:
+    """Pick the to-do list a shopping list takes its items from (for example Alexa's)."""
+    inbox = entry.runtime_data.inbox
+    inbox.async_select(msg["list_id"], msg["entity_id"])
+    return inbox.snapshot()
+
+
 # ------------------------------------------------------------ notifications
 
 _TIME = vol.Any(None, "", vol.Match(r"^([01]\d|2[0-3]):[0-5]\d$"))

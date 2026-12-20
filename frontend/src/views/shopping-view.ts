@@ -4,6 +4,7 @@ import { define } from "../components/define";
 import { avatar } from "../components/avatar";
 import { aisleName, aisleOf, AISLES, byAisle, chosenAisle } from "../data/aisles";
 import type { Replica } from "../data/replica";
+import type { HaAdmin, ShoppingSources } from "../data/ha-transport";
 import { addedBy } from "../data/shopping";
 import type { ShoppingItem, ShoppingList } from "../data/types";
 import type { Localize } from "../localize";
@@ -17,7 +18,9 @@ const byPosition = (a: { position: number | null; created_at: string }, b: typeo
 /**
  * Shopping lists: pick a list, add, check and remove items; each says who put
  * it there. What is left to buy comes in the order of the shop, group by group
- * (a group can be chosen per item); what is in the cart comes last.
+ * (a group can be chosen per item); what is in the cart comes last. In the
+ * panel an admin can pick a to-do list in Home Assistant (Alexa's, for
+ * example) whose items move to the list.
  */
 export class HubbubShoppingView extends LitElement {
   static override properties = {
@@ -25,19 +28,63 @@ export class HubbubShoppingView extends LitElement {
     localize: { attribute: false },
     revision: { type: Number },
     selected: { state: true },
+    admin: { attribute: false },
+    sources: { state: true },
+    sourceError: { state: true },
   };
 
   declare replica: Replica;
   declare localize: Localize;
   declare revision: number;
   declare selected: string | undefined;
+  /** only for admins in the panel */
+  declare admin: HaAdmin | undefined;
+  declare sources: ShoppingSources | undefined;
+  declare sourceError: string | undefined;
+  private recheck?: ReturnType<typeof setTimeout>;
 
   constructor() {
     super();
     this.selected = localStorage.getItem(SELECTED_KEY) ?? undefined;
   }
 
+  override disconnectedCallback() {
+    super.disconnectedCallback();
+    clearTimeout(this.recheck);
+  }
+
+  private async loadSources() {
+    try {
+      this.sources = await this.admin?.shoppingSources();
+    } catch {
+      this.sources = undefined; // an older Hubbub, or no admin: no picker
+    }
+  }
+
+  private async pickSource(listId: string, entityId: string | null) {
+    if (!this.admin) return;
+    this.sourceError = undefined;
+    try {
+      this.sources = await this.admin.selectShoppingSource(listId, entityId);
+    } catch (err) {
+      const error = (err as { message?: string })?.message ?? String(err);
+      this.sourceError = this.localize("shopping.source.error", { error });
+      await this.loadSources();
+      return;
+    }
+    // the first look happens right after; show what it found
+    clearTimeout(this.recheck);
+    this.recheck = setTimeout(() => void this.loadSources(), 5000);
+  }
+
   override updated(changed: Map<string, unknown>) {
+    if (changed.has("admin") && this.admin) void this.loadSources();
+    // What is saved, not what was last chosen: a select keeps a refused choice,
+    // and the same select shows the next list's source after switching lists.
+    const select = this.renderRoot.querySelector<HTMLSelectElement>(".source select");
+    if (select && this.sources) {
+      select.value = this.sources.sources[select.dataset.list ?? ""] ?? "";
+    }
     if (changed.has("selected")) {
       if (this.selected) localStorage.setItem(SELECTED_KEY, this.selected);
       else localStorage.removeItem(SELECTED_KEY);
@@ -105,6 +152,7 @@ export class HubbubShoppingView extends LitElement {
             </button>
           </div>
         </header>
+        ${this.renderSource(list)}
         <form class="add" @submit=${(e: Event) => this.addItem(e, list.id)}>
           <input name="name" placeholder=${t("shopping.add_item")} maxlength="120" required
             autocomplete="off" />
@@ -133,6 +181,40 @@ export class HubbubShoppingView extends LitElement {
           : nothing}
       </section>
     `;
+  }
+
+  /** Where the list takes items from (admins in the panel). */
+  private renderSource(list: ShoppingList) {
+    const sources = this.sources;
+    if (!this.admin || !sources) return nothing;
+    const t = this.localize;
+    const current = sources.sources[list.id] ?? "";
+    // a to-do list that feeds another shopping list is not offered here
+    const taken = new Set(
+      Object.entries(sources.sources)
+        .filter(([listId]) => listId !== list.id)
+        .map(([, entityId]) => entityId),
+    );
+    const problem = sources.problems[list.id];
+    return html`<div class="source">
+      <label>${t("shopping.source")}
+        <select data-list=${list.id} @change=${(e: Event) =>
+          void this.pickSource(list.id, (e.target as HTMLSelectElement).value || null)}>
+          <option value="" ?selected=${!current}>${t("shopping.source_none")}</option>
+          ${sources.candidates
+            .filter((c) => !taken.has(c.entity_id))
+            .map(
+              (c) => html`<option value=${c.entity_id} ?selected=${c.entity_id === current}>
+                ${c.name}</option>`,
+            )}
+        </select>
+      </label>
+      ${current ? html`<p class="hint">${t("shopping.source_hint")}</p>` : nothing}
+      ${current && problem
+        ? html`<p class="problem" role="status">${t(`shopping.source.${problem}`)}</p>`
+        : nothing}
+      ${this.sourceError ? html`<p class="problem" role="alert">${this.sourceError}</p>` : nothing}
+    </div>`;
   }
 
   private renderItem(item: ShoppingItem) {
@@ -243,6 +325,23 @@ export class HubbubShoppingView extends LitElement {
       }
       .inline input {
         width: 9em;
+      }
+      .source {
+        margin: 4px 0 8px;
+        color: var(--secondary-text-color);
+        font-size: 0.9em;
+      }
+      .source label {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+      .source p {
+        margin: 4px 0 0;
+      }
+      .source .problem {
+        color: var(--warning-color, #ffa600);
       }
       .add {
         display: flex;

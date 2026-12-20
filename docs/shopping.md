@@ -40,3 +40,37 @@ name has anyway clears it again, so a renamed item finds its new group.
 The order is the same for every list and every shop. Home Assistant's own
 to-do list (`todo.hubbub_<list>`) keeps the order items were added in, as it
 lets you drag them.
+
+## Alexa and other voice assistants
+
+A shopping list can take its items from another to-do list in Home
+Assistant: say "Alexa, put milk on the shopping list", and the milk lands on
+the Hubbub list. It works with every to-do list Home Assistant shows whose
+items can be removed: Alexa's lists, Bring!, Google Tasks, Todoist, Home
+Assistant's own shopping list.
+
+1. Add the to-do list to Home Assistant. For Alexa that is the **Alexa
+   Devices** integration (*Settings → Devices & services → Add integration*);
+   it signs in with your Amazon account and needs two-step verification with
+   an authenticator app (codes by text message do not work). Your Alexa
+   lists then show up as `todo.` entities: the shopping list, the to-do list
+   and your own lists.
+2. In the Hubbub panel, as an admin, open **Shopping**, pick the list and
+   choose under **Take items from** which to-do list feeds it.
+
+It goes one way: an item is put on the Hubbub list and then removed from the
+other list, which stays empty. Asked what is on the shopping list, Alexa
+therefore finds nothing; Hubbub is where the list lives. Each to-do list
+feeds one shopping list (Alexa's shopping list the supermarket list, an Alexa
+list "Drugstore" the drugstore list, for example).
+
+- Names get a capital first letter ("milch" becomes "Milch") and find their
+  group in the shop as usual. Nobody is named as the one who added them.
+- Something still to buy is not added twice; something already bought comes
+  back on the list.
+- Hubbub looks when the other list changes and every five minutes. When
+  that list cannot be read (signed out, the integration is down) the panel
+  says so, and what was said stays there until it can be fetched.
+- Hubbub does not talk to Amazon itself and stores no Amazon login; it uses
+  Home Assistant's to-do actions only. The Alexa Devices integration uses
+  Amazon's app interface, which Amazon does not document and may change.
