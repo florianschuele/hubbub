@@ -4,6 +4,8 @@ All notable changes are listed here. The project follows semantic versioning.
 
 ## [Unreleased]
 
+## [1.9.0] - 2026-12-20
+
 ### Added
 
 - A shopping list can take its items from another to-do list in Home
