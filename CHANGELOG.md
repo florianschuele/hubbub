@@ -4,6 +4,13 @@ All notable changes are listed here. The project follows semantic versioning.
 
 ## [Unreleased]
 
+### Fixed
+
+- Shopping list on the phone and in the panel: after ticking an item, the
+  next item showed a tick too, although it was still to buy (and after
+  unticking one in the cart, the next one there looked unticked). Each row now
+  stays with its item.
+
 ## [1.9.0] - 2026-12-20
 
 ### Added

@@ -1,4 +1,6 @@
 import { css, html, LitElement, nothing } from "lit";
+import { live } from "lit/directives/live.js";
+import { repeat } from "lit/directives/repeat.js";
 import { define } from "../components/define";
 
 import { avatar } from "../components/avatar";
@@ -165,13 +167,13 @@ export class HubbubShoppingView extends LitElement {
                   ${aisleName(group.aisle, lang)}</h3>`
               : nothing}
             <ul>
-              ${group.items.map((item) => this.renderItem(item))}
+              ${this.renderItems(group.items)}
             </ul>`,
         )}
         ${hasChecked
           ? html`<h3 class="aisle-head">${t("shopping.checked")}</h3>
               <ul>
-                ${items.filter((i) => i.checked).map((item) => this.renderItem(item))}
+                ${this.renderItems(items.filter((i) => i.checked))}
               </ul>`
           : nothing}
         ${hasChecked
@@ -217,6 +219,14 @@ export class HubbubShoppingView extends LitElement {
     </div>`;
   }
 
+  /**
+   * Each row belongs to its item: a row that took over the next item when one
+   * above it left would keep what was tapped in it (the tick, the group).
+   */
+  private renderItems(items: ShoppingItem[]) {
+    return repeat(items, (item) => item.id, (item) => this.renderItem(item));
+  }
+
   private renderItem(item: ShoppingItem) {
     const amount =
       item.quantity != null ? `${item.quantity}${item.unit ? " " + item.unit : ""}` : "";
@@ -228,7 +238,7 @@ export class HubbubShoppingView extends LitElement {
         <label>
           <input
             type="checkbox"
-            .checked=${!!item.checked}
+            .checked=${live(!!item.checked)}
             @change=${(e: Event) =>
               this.replica.put("shopping_items", item.id, {
                 checked: (e.target as HTMLInputElement).checked,
@@ -246,7 +256,7 @@ export class HubbubShoppingView extends LitElement {
           ? nothing
           : html`<span class="aisle" title=${this.localize("shopping.aisle")}>
               <span aria-hidden="true">${AISLES.find((a) => a.id === aisle)?.emoji}</span>
-              <select aria-label=${this.localize("shopping.aisle")}
+              <select aria-label=${this.localize("shopping.aisle")} .value=${live(aisle)}
                 @change=${(e: Event) =>
                   this.replica.put("shopping_items", item.id, {
                     category: chosenAisle(item.name, (e.target as HTMLSelectElement).value),
