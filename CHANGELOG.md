@@ -4,6 +4,8 @@ All notable changes are listed here. The project follows semantic versioning.
 
 ## [Unreleased]
 
+## [1.9.1] - 2026-12-21
+
 ### Fixed
 
 - Shopping list on the phone and in the panel: after ticking an item, the
