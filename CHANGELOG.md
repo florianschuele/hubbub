@@ -4,6 +4,8 @@ All notable changes are listed here. The project follows semantic versioning.
 
 ## [Unreleased]
 
+## [1.9.2] - 2026-12-23
+
 ### Changed
 
 - Month view of the calendar: bigger days that show all their events instead
