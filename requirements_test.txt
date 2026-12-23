@@ -2,7 +2,7 @@ pytest-homeassistant-custom-component==0.13.375
 hypothesis
 # what Home Assistant 2026.10 pins for its calendars (Hubbub allows <15)
 ical==14.3.0
-home-assistant-frontend==20261125.6
+home-assistant-frontend==20261125.7
 # what Home Assistant 2026.10 pins; left open, 10.0.0 (2026-12-20) came in and
 # the test plugin's Bluetooth fixture failed in every test's setup
 habluetooth==7.1.2
