@@ -1,9 +1,10 @@
 /**
  * Where events go on a time grid (the wall's Day and Week views): minutes after
- * midnight, clipped to the day, and side by side where they overlap.
+ * midnight, clipped to the day, and side by side where they overlap. And the
+ * bars of the month view.
  */
 
-import { addDays, covers, dayStart, type Occurrence } from "./agenda";
+import { addDays, byStart, covers, dayStart, lastDay, type Occurrence } from "./agenda";
 import type { Member } from "./types";
 
 export const DAY_MINUTES = 24 * 60;
@@ -121,4 +122,40 @@ export function firstMinute(blocks: { from: number }[], now: number | null): num
   if (now !== null) return Math.max(0, now - 60);
   if (!blocks.length) return 7 * 60;
   return Math.max(0, Math.min(...blocks.map((b) => b.from)) - 30);
+}
+
+/** An occurrence as a bar in a week of the month view; columns are 0 (Monday) to 6. */
+export interface WeekBar {
+  occurrence: Occurrence;
+  first: number;
+  last: number;
+  lane: number;
+}
+
+/**
+ * The bars of the week starting on `monday`: one per occurrence, across all
+ * days it covers. Those of several days come first, so they stay on top;
+ * each takes the first lane that is free on all its days.
+ */
+export function weekBars(occurrences: Occurrence[], monday: string): WeekBar[] {
+  const days = Array.from({ length: 7 }, (_, i) => addDays(monday, i));
+  const spans = occurrences
+    .filter((o) => o.startDay <= days[6] && lastDay(o) >= monday)
+    .map((o) => ({ o, end: lastDay(o) }))
+    .sort(
+      (a, b) =>
+        Number(b.end > b.o.startDay) - Number(a.end > a.o.startDay) ||
+        a.o.startDay.localeCompare(b.o.startDay) ||
+        (a.end > a.o.startDay ? b.end.localeCompare(a.end) : 0) ||
+        byStart(a.o, b.o),
+    );
+  const lanes: boolean[][] = [];
+  return spans.map(({ o, end }) => {
+    const first = Math.max(0, days.indexOf(o.startDay));
+    const last = end > days[6] ? 6 : days.indexOf(end);
+    let lane = lanes.findIndex((taken) => !taken.slice(first, last + 1).some(Boolean));
+    if (lane < 0) lane = lanes.push(Array<boolean>(7).fill(false)) - 1;
+    lanes[lane].fill(true, first, last + 1);
+    return { occurrence: o, first, last, lane };
+  });
 }

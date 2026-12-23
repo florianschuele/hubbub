@@ -19,6 +19,7 @@ import {
 import type { HaAdmin } from "../data/ha-transport";
 import { hiddenCalendars, setCalendarHidden } from "../data/hidden-calendars";
 import type { Replica } from "../data/replica";
+import { weekBars } from "../data/time-grid";
 import { concerns, occurrencesBetween } from "../data/today";
 import type { IcsDrafts } from "../data/ics-import";
 import type { HaCalendar } from "./calendar-sources";
@@ -296,26 +297,41 @@ export class HubbubCalendarView extends LitElement {
   }
 
   private renderMonth() {
-    const firstOfMonth = `${this.anchor.slice(0, 8)}01`;
-    const gridStart = weekStart(firstOfMonth);
-    const days = Array.from({ length: 42 }, (_, i) => addDays(gridStart, i));
-    const all = this.occurrences(dayStart(gridStart), dayStart(addDays(gridStart, 42)));
-    const today = localDay(new Date());
     const month = this.anchor.slice(0, 7);
+    const gridStart = weekStart(`${month}-01`);
+    const weeks = Array.from({ length: 6 }, (_, i) => addDays(gridStart, i * 7)).filter(
+      (monday) => monday.slice(0, 7) <= month,
+    );
+    const all = this.occurrences(dayStart(gridStart), dayStart(addDays(gridStart, weeks.length * 7)));
+    const today = localDay(new Date());
     return html`<div class="month">
-      ${days.slice(0, 7).map(
-        (d) => html`<div class="weekday">${dayStart(d).toLocaleDateString(undefined, { weekday: "short" })}</div>`,
-      )}
-      ${days.map((day) => {
-        const items = all.filter((o) => covers(o, day));
-        return html`<button class="cell ${day.slice(0, 7) !== month ? "other" : ""}
-            ${day === today ? "today" : ""}" @click=${() => this.openDay(day)}>
-          <span class="date">${dayStart(day).getDate()}</span>
-          ${items.slice(0, 3).map((o) => this.renderChip(o, false))}
-          ${items.length > 3
-            ? html`<span class="overflow">${this.localize("calendar.more", { n: String(items.length - 3) })}</span>`
-            : nothing}
-        </button>`;
+      <div class="weekdays">
+        ${Array.from({ length: 7 }, (_, i) => addDays(gridStart, i)).map(
+          (d) => html`<div class="weekday">${dayStart(d).toLocaleDateString(undefined, { weekday: "short" })}</div>`,
+        )}
+      </div>
+      ${weeks.map((monday) => {
+        const days = Array.from({ length: 7 }, (_, i) => addDays(monday, i));
+        const other = (day: string) => day.slice(0, 7) !== month;
+        const bars = weekBars(all, monday);
+        const lanes = Math.max(0, ...bars.map((b) => b.lane + 1));
+        // rows: the dates, one per lane, and the rest of the minimum height
+        return html`<div class="month-week"
+          style=${styleMap({ "grid-template-rows": `auto repeat(${lanes}, auto) 1fr` })}>
+          ${days.map(
+            (day, i) => html`<button class="cell ${other(day) ? "other" : ""} ${day === today ? "today" : ""}"
+              style=${styleMap({ "grid-column": String(i + 1) })} @click=${() => this.openDay(day)}>
+              <span class="date">${dayStart(day).getDate()}</span>
+            </button>`,
+          )}
+          ${bars.map(
+            (b) => html`<div class="slot ${days.slice(b.first, b.last + 1).every(other) ? "other" : ""}"
+              style=${styleMap({
+                "grid-column": `${b.first + 1} / ${b.last + 2}`,
+                "grid-row": String(b.lane + 2),
+              })}>${this.renderChip(b.occurrence, false)}</div>`,
+          )}
+        </div>`;
       })}
     </div>`;
   }
@@ -827,42 +843,62 @@ export class HubbubCalendarView extends LitElement {
         color: #fff;
       }
       .month {
+        margin-bottom: 16px;
+      }
+      .weekdays,
+      .month-week {
         display: grid;
         grid-template-columns: repeat(7, minmax(0, 1fr));
-        gap: 4px;
-        margin-bottom: 16px;
       }
       .month .weekday {
         text-align: center;
         font-size: 0.8em;
         color: var(--secondary-text-color, #727272);
       }
+      .month-week {
+        min-height: 128px;
+        row-gap: 2px;
+      }
       .cell {
+        grid-row: 1 / -1;
         display: flex;
-        flex-direction: column;
-        align-items: stretch;
-        gap: 2px;
-        min-height: 92px;
+        justify-content: center;
+        align-items: flex-start;
         padding: 4px;
-        border-radius: 8px;
+        border-radius: 0;
         background: var(--ha-card-background, var(--card-background-color, #fff));
         border: 1px solid var(--divider-color, #e0e0e0);
-        overflow: hidden;
-      }
-      .cell.other {
-        opacity: 0.45;
+        margin: 0 -1px -1px 0;
       }
       .cell.today {
         border-color: var(--primary-color, #03a9f4);
         border-width: 2px;
+        padding: 3px;
+        z-index: 1;
       }
       .cell .date {
-        font-size: 0.85em;
-        text-align: right;
+        line-height: 22px;
       }
-      .overflow {
-        font-size: 0.75em;
-        color: var(--secondary-text-color, #727272);
+      .cell.today .date {
+        min-width: 32px;
+        border-radius: 11px;
+        background: var(--primary-color, #03a9f4);
+        color: var(--text-primary-color, #fff);
+      }
+      .cell.other .date,
+      .slot.other {
+        opacity: 0.45;
+      }
+      /* the first lane starts below the date */
+      .month-week::before {
+        content: "";
+        grid-area: 1 / 1;
+        height: 28px;
+      }
+      .slot {
+        z-index: 2;
+        min-width: 0;
+        padding: 0 2px 0 3px;
       }
       .editor {
         display: flex;
@@ -958,12 +994,20 @@ export class HubbubCalendarView extends LitElement {
         .column {
           min-height: 0;
         }
-        .cell {
-          min-height: 64px;
+        /* the whole width of the phone, and no letters lost to an ellipsis */
+        .month {
+          margin: 0 -14px 16px;
         }
-        .cell .event-chip {
-          font-size: 0.65em;
-          padding: 1px 3px;
+        .slot {
+          padding: 0 1px 0 2px;
+        }
+        .slot .event-chip {
+          font-size: 0.75em;
+          line-height: 1.4;
+          padding: 1px 2px;
+          border-left-width: 2px;
+          border-radius: 3px;
+          text-overflow: clip;
         }
         .when {
           width: 5.5em;

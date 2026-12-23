@@ -8,6 +8,7 @@ import {
   firstMinute,
   minutesOn,
   sideBySide,
+  weekBars,
   weekColumns,
 } from "../src/data/time-grid";
 import type { Member } from "../src/data/types";
@@ -154,5 +155,49 @@ describe("firstMinute", () => {
     expect(firstMinute([{ from: 600 }, { from: 510 }], null)).toBe(480);
     expect(firstMinute([], null)).toBe(420);
     expect(firstMinute([{ from: 10 }], null)).toBe(0);
+  });
+});
+
+describe("weekBars", () => {
+  const monday = "2026-12-21";
+  const on = (key: string, day: string, from: string, to: string, endDay = day): Occurrence => ({
+    ...timed(key, at(day, from), at(endDay, to)),
+    startDay: day,
+    endDay,
+  });
+  const bars = (...occurrences: Occurrence[]) =>
+    weekBars(occurrences, monday).map((b) => [b.occurrence.key, b.first, b.last, b.lane]);
+
+  it("draws an event of several days once, clipped to the week", () => {
+    expect(bars(allDay("holidays", "2026-12-23", "2027-01-10"))).toEqual([["holidays", 2, 6, 0]]);
+    expect(bars(allDay("trip", "2026-12-14", "2026-12-23"))).toEqual([["trip", 0, 1, 0]]);
+    expect(bars(allDay("all", "2026-12-14", "2027-01-10"))).toEqual([["all", 0, 6, 0]]);
+  });
+
+  it("leaves out what is in other weeks", () => {
+    expect(
+      bars(allDay("before", "2026-12-20", "2026-12-21"), allDay("after", "2026-12-28", "2026-12-29")),
+    ).toEqual([]);
+  });
+
+  it("puts long events on top and the day's others below, by time", () => {
+    expect(
+      bars(
+        on("evening", "2026-12-23", "18:00", "19:00"),
+        on("morning", "2026-12-23", "08:00", "09:00"),
+        allDay("holidays", "2026-12-23", "2026-12-28"),
+        on("monday", "2026-12-21", "08:00", "09:00"),
+      ),
+    ).toEqual([
+      ["holidays", 2, 6, 0],
+      ["monday", 0, 0, 0],
+      ["morning", 2, 2, 1],
+      ["evening", 2, 2, 2],
+    ]);
+  });
+
+  it("spans a night shift over both days, but not an event ending at midnight", () => {
+    expect(bars(on("night", "2026-12-21", "21:00", "06:00", "2026-12-22"))).toEqual([["night", 0, 1, 0]]);
+    expect(bars(on("late", "2026-12-21", "21:00", "00:00", "2026-12-22"))).toEqual([["late", 0, 0, 0]]);
   });
 });

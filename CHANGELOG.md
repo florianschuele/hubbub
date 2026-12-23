@@ -4,6 +4,12 @@ All notable changes are listed here. The project follows semantic versioning.
 
 ## [Unreleased]
 
+### Changed
+
+- Month view of the calendar: bigger days that show all their events instead
+  of the first three, and an event of several days is one bar across them, so
+  its title can be read.
+
 ## [1.9.1] - 2026-12-21
 
 ### Fixed
