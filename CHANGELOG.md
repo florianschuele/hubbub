@@ -4,6 +4,8 @@ All notable changes are listed here. The project follows semantic versioning.
 
 ## [Unreleased]
 
+## [1.11.0] - 2026-12-29
+
 ### Changed
 
 - Phone app: five tabs with one kind of icon (Today, Calendar, Shopping,
