@@ -4,6 +4,8 @@ All notable changes are listed here. The project follows semantic versioning.
 
 ## [Unreleased]
 
+## [1.10.0] - 2026-12-29
+
 ### Added
 
 - Calendar: swiping left or right moves to the next or previous month, week
