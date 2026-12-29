@@ -7,12 +7,16 @@ import { avatar } from "../components/avatar";
 import { aisleName, aisleOf, AISLES, byAisle, chosenAisle } from "../data/aisles";
 import type { Replica } from "../data/replica";
 import type { HaAdmin, ShoppingSources } from "../data/ha-transport";
-import { addedBy } from "../data/shopping";
+import { addedBy, QUICK_ITEMS, quickName } from "../data/shopping";
 import type { ShoppingItem, ShoppingList } from "../data/types";
 import type { Localize } from "../localize";
 import { avatarStyles, sharedStyles } from "../components/styles";
 
 const SELECTED_KEY = "hubbub.selectedList";
+const SUGGESTIONS = 8;
+/** how far a row is swiped to the left to remove it, and how long "Undo" stays */
+const SWIPE_REMOVE = 90;
+const UNDO_MS = 6000;
 
 const byPosition = (a: { position: number | null; created_at: string }, b: typeof a) =>
   (a.position ?? 0) - (b.position ?? 0) || a.created_at.localeCompare(b.created_at);
@@ -30,6 +34,10 @@ export class HubbubShoppingView extends LitElement {
     localize: { attribute: false },
     revision: { type: Number },
     selected: { state: true },
+    docked: { type: Boolean, reflect: true },
+    menuOpen: { state: true },
+    cartOpen: { state: true },
+    removed: { state: true },
     admin: { attribute: false },
     sources: { state: true },
     sourceError: { state: true },
@@ -43,16 +51,28 @@ export class HubbubShoppingView extends LitElement {
   declare admin: HaAdmin | undefined;
   declare sources: ShoppingSources | undefined;
   declare sourceError: string | undefined;
+  /** in the phone app: the field for new items sits at the bottom, above the tabs */
+  declare docked: boolean;
+  declare menuOpen: boolean;
+  declare cartOpen: boolean;
+  /** the item removed last, while it can be brought back */
+  declare removed: ShoppingItem | undefined;
   private recheck?: ReturnType<typeof setTimeout>;
+  private forget?: ReturnType<typeof setTimeout>;
+  private drag?: { row: HTMLElement; x: number; y: number; dx: number };
 
   constructor() {
     super();
+    this.docked = false;
+    this.menuOpen = false;
+    this.cartOpen = false;
     this.selected = localStorage.getItem(SELECTED_KEY) ?? undefined;
   }
 
   override disconnectedCallback() {
     super.disconnectedCallback();
     clearTimeout(this.recheck);
+    clearTimeout(this.forget);
   }
 
   private async loadSources() {
@@ -123,12 +143,15 @@ export class HubbubShoppingView extends LitElement {
             </button>
           `,
         )}
-        <form class="inline" @submit=${this.addList}>
-          <input name="name" placeholder=${t("shopping.new_list")} maxlength="60" required />
-          <button class="icon" type="submit" aria-label=${t("shopping.new_list")}>+</button>
-        </form>
+        <button class="chip new" @click=${this.addList}>+ ${t("shopping.new_list")}</button>
       </div>
       ${current ? this.renderList(current) : html`<p class="empty">${t("shopping.no_lists")}</p>`}
+      ${this.removed
+        ? html`<div class="snack" role="status">
+            <span>${t("shopping.removed", { name: this.removed.name })}</span>
+            <button class="text" @click=${this.undoRemove}>${t("tasks.undo")}</button>
+          </div>`
+        : nothing}
     `;
   }
 
@@ -141,25 +164,41 @@ export class HubbubShoppingView extends LitElement {
       byPosition,
     );
     const lang = t("wall.lang");
+    const checked = items.filter((i) => i.checked);
+    const onList = new Set(items.filter((i) => !i.checked).map((i) => i.name.toLocaleLowerCase()));
+    const suggestions = QUICK_ITEMS.map((q) => quickName(q, lang))
+      .filter((name) => !onList.has(name.toLocaleLowerCase()))
+      .slice(0, SUGGESTIONS);
     return html`
       <section class="card">
         <header>
           <h2>${list.name}</h2>
-          <div class="actions">
-            <button class="text" @click=${() => this.renameList(list)}>
-              ${t("shopping.rename")}
-            </button>
-            <button class="text danger" @click=${() => this.deleteList(list)}>
-              ${t("shopping.delete_list")}
-            </button>
-          </div>
+          <button class="icon" aria-label=${t("app.more")} aria-expanded=${this.menuOpen}
+            @click=${() => (this.menuOpen = !this.menuOpen)}>⋮</button>
+          ${this.menuOpen
+            ? html`<div class="menu-backdrop" @click=${() => (this.menuOpen = false)}></div>
+                <div class="menu" role="menu" @click=${() => (this.menuOpen = false)}>
+                  <button role="menuitem" @click=${() => this.renameList(list)}>
+                    ${t("shopping.rename")}</button>
+                  <button role="menuitem" class="danger" @click=${() => this.deleteList(list)}>
+                    ${t("shopping.delete_list")}</button>
+                </div>`
+            : nothing}
         </header>
         ${this.renderSource(list)}
-        <form class="add" @submit=${(e: Event) => this.addItem(e, list.id)}>
-          <input name="name" placeholder=${t("shopping.add_item")} maxlength="120" required
-            autocomplete="off" />
-          <button type="submit" class="primary">+</button>
-        </form>
+        <div class="addbar">
+          <div class="suggest">
+            ${suggestions.map(
+              (name) => html`<button class="chip" type="button"
+                @click=${() => this.add(list.id, name)}>${name}</button>`,
+            )}
+          </div>
+          <form class="add" @submit=${(e: Event) => this.addItem(e, list.id)}>
+            <input name="name" placeholder=${t("shopping.add_item")} maxlength="120" required
+              autocomplete="off" enterkeyhint="send" />
+            <button type="submit" class="primary" aria-label=${t("shopping.add_item")}>+</button>
+          </form>
+        </div>
         ${items.length === 0 ? html`<p class="empty">${t("shopping.empty")}</p>` : nothing}
         ${groups.map(
           (group) => html`${groups.length > 1
@@ -171,15 +210,16 @@ export class HubbubShoppingView extends LitElement {
             </ul>`,
         )}
         ${hasChecked
-          ? html`<h3 class="aisle-head">${t("shopping.checked")}</h3>
+          ? html`<details class="cart" ?open=${this.cartOpen}
+              @toggle=${(e: Event) => (this.cartOpen = (e.target as HTMLDetailsElement).open)}>
+              <summary>${t("shopping.checked")} (${checked.length})</summary>
               <ul>
-                ${this.renderItems(items.filter((i) => i.checked))}
-              </ul>`
-          : nothing}
-        ${hasChecked
-          ? html`<button class="text" @click=${() => this.clearChecked(items)}>
-              ${t("shopping.clear_checked")}
-            </button>`
+                ${this.renderItems(checked)}
+              </ul>
+              <button class="text" @click=${() => this.clearChecked(items)}>
+                ${t("shopping.clear_checked")}
+              </button>
+            </details>`
           : nothing}
       </section>
     `;
@@ -234,7 +274,9 @@ export class HubbubShoppingView extends LitElement {
     const aisle = aisleOf(item);
     const lang = this.localize("wall.lang");
     return html`
-      <li class=${item.checked ? "checked" : ""}>
+      <li class=${item.checked ? "checked" : ""} @touchstart=${this.dragStart}
+        @touchmove=${this.dragMove} @touchend=${() => this.dragEnd(item)}
+        @touchcancel=${() => this.dragEnd()}>
         <label>
           <input
             type="checkbox"
@@ -248,7 +290,7 @@ export class HubbubShoppingView extends LitElement {
           ${amount ? html`<span class="amount">${amount}</span>` : nothing}
           ${by
             ? html`<span class="by" title=${this.localize("shopping.added_by", { name: by.name })}>
-                ${avatar(by)}<span class="by-name">${by.name}</span>
+                ${avatar(by)}
               </span>`
             : nothing}
         </label>
@@ -267,9 +309,9 @@ export class HubbubShoppingView extends LitElement {
               </select>
             </span>`}
         <button
-          class="icon"
+          class="icon remove"
           aria-label=${this.localize("shopping.delete_item")}
-          @click=${() => this.replica.delete("shopping_items", item.id)}
+          @click=${() => this.removeItem(item)}
         >
           ×
         </button>
@@ -277,24 +319,83 @@ export class HubbubShoppingView extends LitElement {
     `;
   }
 
-  private addList(e: Event) {
-    e.preventDefault();
-    const form = e.target as HTMLFormElement;
-    const name = new FormData(form).get("name")?.toString().trim();
+  private addList = () => {
+    const name = prompt(this.localize("shopping.list_name"))?.trim().slice(0, 60);
     if (!name) return;
     const position = Math.max(0, ...this.lists().map((l) => l.position ?? 0)) + 1;
     this.selected = this.replica.create("shopping_lists", { name, position });
-    form.reset();
-  }
+  };
 
   private addItem(e: Event, listId: string) {
     e.preventDefault();
     const form = e.target as HTMLFormElement;
-    const parsed = parseItem(new FormData(form).get("name")?.toString() ?? "");
+    this.add(listId, new FormData(form).get("name")?.toString() ?? "");
+    form.reset();
+    // the keyboard stays for the next item, also after a tap on "+"
+    form.querySelector("input")?.focus();
+  }
+
+  private add(listId: string, text: string) {
+    const parsed = parseItem(text);
     if (!parsed) return;
     const position = Math.max(0, ...this.items(listId).map((i) => i.position ?? 0)) + 1;
     this.replica.create("shopping_items", { list_id: listId, position, checked: false, ...parsed });
-    form.reset();
+  }
+
+  /** Remove an item; for a moment it can be brought back. */
+  private removeItem(item: ShoppingItem) {
+    this.replica.delete("shopping_items", item.id);
+    this.removed = item;
+    clearTimeout(this.forget);
+    this.forget = setTimeout(() => (this.removed = undefined), UNDO_MS);
+  }
+
+  private undoRemove = () => {
+    const item = this.removed;
+    this.removed = undefined;
+    if (!item) return;
+    this.replica.create("shopping_items", {
+      list_id: item.list_id,
+      name: item.name,
+      quantity: item.quantity,
+      unit: item.unit,
+      note: item.note,
+      category: item.category,
+      checked: item.checked,
+      position: item.position,
+    });
+  };
+
+  // a row swiped to the left is removed; up and down the page scrolls as ever
+  private dragStart = (e: TouchEvent) => {
+    const touch = e.touches[0];
+    this.drag =
+      e.touches.length === 1 && touch
+        ? { row: e.currentTarget as HTMLElement, x: touch.clientX, y: touch.clientY, dx: 0 }
+        : undefined;
+  };
+
+  private dragMove = (e: TouchEvent) => {
+    const drag = this.drag;
+    const touch = e.touches[0];
+    if (!drag || !touch) return;
+    const dx = Math.min(0, touch.clientX - drag.x);
+    if (!drag.dx && Math.abs(touch.clientY - drag.y) > Math.abs(dx)) {
+      this.drag = undefined; // scrolling
+      return;
+    }
+    drag.dx = dx;
+    drag.row.style.transform = `translateX(${dx}px)`;
+    drag.row.style.opacity = String(Math.max(0.3, 1 + dx / 300));
+  };
+
+  private dragEnd(item?: ShoppingItem) {
+    const drag = this.drag;
+    this.drag = undefined;
+    if (!drag) return;
+    drag.row.style.transform = "";
+    drag.row.style.opacity = "";
+    if (item && drag.dx < -SWIPE_REMOVE) this.removeItem(item);
   }
 
   private renameList(list: ShoppingList) {
@@ -319,22 +420,162 @@ export class HubbubShoppingView extends LitElement {
     css`
       .chips {
         display: flex;
-        flex-wrap: wrap;
         gap: 8px;
         align-items: center;
-        margin-bottom: 16px;
+        margin: 0 -16px 12px;
+        padding: 2px 16px;
+        overflow-x: auto;
+        scrollbar-width: none;
+      }
+      .chips::-webkit-scrollbar {
+        display: none;
+      }
+      .chip {
+        flex: none;
+        white-space: nowrap;
+      }
+      .chip.new {
+        color: var(--secondary-text-color);
+        border-style: dashed;
+      }
+      header {
+        position: relative;
+        flex-wrap: nowrap;
+      }
+      .menu-backdrop {
+        position: fixed;
+        inset: 0;
+        z-index: 19;
+      }
+      .menu {
+        position: absolute;
+        top: 36px;
+        right: 0;
+        z-index: 20;
+        min-width: 190px;
+        padding: 6px 0;
+        border-radius: 12px;
+        background: var(--ha-card-background, var(--card-background-color, #fff));
+        border: 1px solid var(--divider-color, #e0e0e0);
+        box-shadow: 0 6px 20px rgb(0 0 0 / 40%);
+      }
+      .menu button {
+        display: block;
+        width: 100%;
+        min-height: 44px;
+        text-align: left;
+        color: inherit;
+        border-radius: 0;
+      }
+      .menu button.danger {
+        color: var(--error-color, #db4437);
+      }
+      .suggest {
+        display: flex;
+        gap: 6px;
+        overflow-x: auto;
+        scrollbar-width: none;
+      }
+      .suggest::-webkit-scrollbar {
+        display: none;
+      }
+      .suggest .chip {
+        min-height: 30px;
+        font-size: 0.9em;
+        color: var(--secondary-text-color);
+      }
+      /* in the phone app: within the thumb's reach, above the tabs */
+      :host([docked]) {
+        padding-bottom: 96px;
+      }
+      :host([docked]) .addbar {
+        position: fixed;
+        left: 0;
+        right: 0;
+        bottom: var(--hubbub-bottom-bar, 0px);
+        z-index: 8;
+        padding: 8px 12px;
+        box-sizing: border-box;
+        background: var(--ha-card-background, var(--card-background-color, #fff));
+        border-top: 1px solid var(--divider-color, #e0e0e0);
+      }
+      :host([docked]) .add {
+        margin: 8px 0 0;
+      }
+      :host([docked]) .add input {
+        border-radius: 22px;
+        padding: 10px 16px;
+      }
+      :host([docked]) .add .primary {
+        width: 44px;
+        min-height: 44px;
+        padding: 0;
+        border-radius: 50%;
+        font-size: 1.4em;
+      }
+      .snack {
+        position: fixed;
+        left: 12px;
+        right: 12px;
+        bottom: calc(var(--hubbub-bottom-bar, 0px) + 12px);
+        z-index: 9;
+        max-width: 480px;
+        margin: 0 auto;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 6px 6px 6px 14px;
+        border-radius: 10px;
+        background: var(--primary-text-color, #212121);
+        color: var(--primary-background-color, #fff);
+        box-shadow: 0 4px 14px rgb(0 0 0 / 40%);
+      }
+      :host([docked]) .snack {
+        bottom: calc(var(--hubbub-bottom-bar, 0px) + 116px);
+      }
+      .snack span {
+        flex: 1;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .snack button {
+        font-weight: 700;
+        color: inherit;
+      }
+      .cart summary {
+        margin: 14px 0 2px;
+        min-height: 36px;
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        cursor: pointer;
+        list-style: none;
+        font-size: 0.85em;
+        font-weight: 500;
+        color: var(--secondary-text-color);
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+      }
+      .cart summary::-webkit-details-marker {
+        display: none;
+      }
+      .cart summary::before {
+        content: "▸";
+      }
+      .cart[open] summary::before {
+        content: "▾";
+      }
+      /* a touch screen swipes a row away; a mouse gets the button */
+      @media (hover: none) {
+        .remove {
+          display: none;
+        }
       }
       .chip .count {
         margin-left: 6px;
         opacity: 0.7;
         font-size: 0.85em;
-      }
-      .inline {
-        display: flex;
-        gap: 4px;
-      }
-      .inline input {
-        width: 9em;
       }
       .source {
         margin: 4px 0 8px;
@@ -370,7 +611,8 @@ export class HubbubShoppingView extends LitElement {
         display: flex;
         align-items: center;
         border-bottom: 1px solid var(--divider-color, #e0e0e0);
-        min-height: 44px;
+        min-height: 48px;
+        touch-action: pan-y;
       }
       li label {
         flex: 1;
@@ -406,12 +648,6 @@ export class HubbubShoppingView extends LitElement {
         width: 22px;
         height: 22px;
         font-size: 10px;
-      }
-      .by-name {
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-        max-width: 7em;
       }
       li.checked .by {
         opacity: 0.6;

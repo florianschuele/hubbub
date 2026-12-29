@@ -4,6 +4,32 @@ All notable changes are listed here. The project follows semantic versioning.
 
 ## [Unreleased]
 
+### Changed
+
+- Phone app: five tabs with one kind of icon (Today, Calendar, Shopping,
+  Tasks, More) instead of seven; Meals and Home are under More. The bar at
+  the top is lower.
+- Calendar on a phone: the month is the heading, people and calendars are
+  behind a filter button, import behind "⋮", and a new event starts from a
+  "+" at the bottom right, so the month begins much higher on the screen.
+- Month view on a phone: events of one day are dots in the colour of who
+  takes part, longer ones stay bars with their title. A tap on a day shows
+  its events below the month (on every screen size, instead of the sheet of
+  1.10).
+- Shopping list: the lists are one row to scroll sideways, ending in "+ New
+  list"; renaming and deleting a list are behind "⋮". Items in the cart
+  fold away under "In the cart". Next to an item only the picture of who
+  added it is left.
+- Shopping list in the phone app: the field for new items sits at the
+  bottom above the tabs, with things often bought to tap above it, and the
+  keyboard stays open for the next item. A row swiped to the left is
+  removed; "Undo" brings it back (also after the "×" with a mouse).
+
+### Fixed
+
+- Month view in the phone app: an event bar no longer shows through the
+  tab bar at the bottom.
+
 ## [1.10.0] - 2026-12-29
 
 ### Added

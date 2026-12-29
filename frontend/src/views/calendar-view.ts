@@ -1,4 +1,4 @@
-import { css, html, LitElement, nothing } from "lit";
+import { css, html, LitElement, nothing, svg } from "lit";
 import { define } from "../components/define";
 import { styleMap } from "lit/directives/style-map.js";
 
@@ -100,7 +100,9 @@ export class HubbubCalendarView extends LitElement {
     anchor: { state: true },
     filter: { state: true },
     editing: { state: true },
-    sheetDay: { state: true },
+    compact: { state: true },
+    filterOpen: { state: true },
+    menuOpen: { state: true },
     agendaDays: { state: true },
     formAllDay: { state: true },
     formError: { state: true },
@@ -125,8 +127,12 @@ export class HubbubCalendarView extends LitElement {
   declare anchor: string;
   declare filter: string;
   declare editing: Editing | undefined;
-  /** the day whose events show in a sheet over the month */
-  declare sheetDay: string | undefined;
+  /** a phone's width: filters and import move behind buttons, the month shows dots */
+  declare compact: boolean;
+  declare filterOpen: boolean;
+  declare menuOpen: boolean;
+  private readonly narrow = matchMedia("(max-width: 600px)");
+  private readonly onWidth = () => (this.compact = this.narrow.matches);
   private readonly swipe = new Swipe();
   declare agendaDays: number;
   declare formAllDay: boolean;
@@ -145,6 +151,19 @@ export class HubbubCalendarView extends LitElement {
     this.filter = "all";
     this.agendaDays = AGENDA_DAYS;
     this.formAllDay = false;
+    this.compact = this.narrow.matches;
+    this.filterOpen = false;
+    this.menuOpen = false;
+  }
+
+  override connectedCallback() {
+    super.connectedCallback();
+    this.narrow.addEventListener("change", this.onWidth);
+  }
+
+  override disconnectedCallback() {
+    super.disconnectedCallback();
+    this.narrow.removeEventListener("change", this.onWidth);
   }
 
   private members(): Member[] {
@@ -167,43 +186,87 @@ export class HubbubCalendarView extends LitElement {
 
   override render() {
     const t = this.localize;
+    const canImport = !!this.readIcs && this.replica.supports("ics_import");
+    const pickFile = () => this.renderRoot.querySelector<HTMLInputElement>("input.ics-file")?.click();
+    const modes = html`<div class="modes" role="tablist">
+      ${(["agenda", "day", "week", "month"] as CalendarMode[]).map(
+        (m) => html`<button role="tab" class="chip ${this.mode === m ? "active" : ""}"
+          aria-selected=${this.mode === m} @click=${() => this.setMode(m)}>
+          ${t(`calendar.${m}`)}</button>`,
+      )}
+    </div>`;
+    const previous = html`<button class="icon" aria-label=${t("calendar.previous")}
+      @click=${() => this.move(-1)}>‹</button>`;
+    const next = html`<button class="icon" aria-label=${t("calendar.next")}
+      @click=${() => this.move(1)}>›</button>`;
+    const today = html`<button class="text" @click=${() => (this.anchor = localDay(new Date()))}>
+      ${t("calendar.today")}</button>`;
+    const filters = this.activeFilters();
     return html`
-      <div class="toolbar">
-        <div class="modes" role="tablist">
-          ${(["agenda", "day", "week", "month"] as CalendarMode[]).map(
-            (m) => html`<button role="tab" class="chip ${this.mode === m ? "active" : ""}"
-              aria-selected=${this.mode === m} @click=${() => this.setMode(m)}>
-              ${t(`calendar.${m}`)}</button>`,
-          )}
-        </div>
-        <div class="nav">
-          <button class="icon" aria-label=${t("calendar.previous")} @click=${() => this.move(-1)}>‹</button>
-          <button class="text" @click=${() => (this.anchor = localDay(new Date()))}>
-            ${t("calendar.today")}</button>
-          <button class="icon" aria-label=${t("calendar.next")} @click=${() => this.move(1)}>›</button>
-          <span class="period">${this.period()}</span>
-        </div>
-        <div class="add">
-          ${this.readIcs && this.replica.supports("ics_import")
-            ? html`<button class="text" @click=${() =>
-                  this.renderRoot.querySelector<HTMLInputElement>("input.ics-file")?.click()}>
-                  ${t("calendar.import")}</button>
-                <input class="ics-file" type="file" hidden accept=".ics,.ical,.ifb,.icalendar,text/calendar"
-                  @change=${(e: Event) => void this.pickFile(e.target as HTMLInputElement)} />`
-            : nothing}
-          <button class="primary" @click=${() => this.edit({ day: this.anchor })}>
-            + ${t("calendar.add")}</button>
-        </div>
-      </div>
-      <div class="chips">
-        <button class="chip ${this.filter === "all" ? "active" : ""}"
-          @click=${() => (this.filter = "all")}>${t("tasks.all")}</button>
-        ${this.members().map(
-          (m) => html`<button class="chip ${this.filter === m.id ? "active" : ""}"
-            @click=${() => (this.filter = m.id)}>${avatar(m)} ${m.name}</button>`,
-        )}
-      </div>
-      ${this.renderLayers()}
+      ${this.compact
+        ? html`<div class="titlebar">
+              <h2 class="period">${this.period()}</h2>
+              ${previous}${next}
+              <button class="icon tool" aria-label=${t("calendar.filter")}
+                @click=${() => (this.filterOpen = true)}>
+                <svg viewBox="0 0 24 24" aria-hidden="true">${svg`<path d="M4 6h16M7 12h10M10 18h4"/>`}</svg>
+                ${filters ? html`<span class="badge">${filters}</span>` : nothing}
+              </button>
+              ${canImport
+                ? html`<button class="icon tool" aria-label=${t("app.more")} aria-expanded=${this.menuOpen}
+                    @click=${() => (this.menuOpen = !this.menuOpen)}>
+                    <svg viewBox="0 0 24 24" aria-hidden="true">${svg`<circle cx="12" cy="5" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="12" cy="19" r="1"/>`}</svg>
+                  </button>`
+                : nothing}
+              ${this.menuOpen
+                ? html`<div class="menu-backdrop" @click=${() => (this.menuOpen = false)}></div>
+                    <div class="menu" role="menu">
+                      <button role="menuitem" @click=${() => {
+                        this.menuOpen = false;
+                        pickFile();
+                      }}>${t("calendar.import")}</button>
+                    </div>`
+                : nothing}
+            </div>
+            <div class="toolbar">${modes}<span class="spacer"></span>${today}</div>
+            ${this.editing
+              ? nothing
+              : html`<button class="fab" aria-label=${t("calendar.add")}
+                  @click=${() => this.edit({ day: this.anchor })}>+</button>`}
+            ${this.filterOpen
+              ? html`<div class="sheet-backdrop" @click=${() => (this.filterOpen = false)}>
+                  <section class="sheet" role="dialog" aria-label=${t("calendar.filter")}
+                    @click=${(e: Event) => e.stopPropagation()}>
+                    <button class="handle" aria-label=${t("calendar.close")}
+                      @click=${() => (this.filterOpen = false)}></button>
+                    <h3>${t("tab.members")}</h3>
+                    ${this.renderMemberChips()}
+                    ${this.replica.list("external_calendars").length
+                      ? html`<h3>${t("calendar.layers")}</h3>`
+                      : nothing}
+                    ${this.renderLayers()}
+                  </section>
+                </div>`
+              : nothing}`
+        : html`<div class="toolbar">
+              ${modes}
+              <div class="nav">
+                ${previous}${today}${next}
+                <span class="period">${this.period()}</span>
+              </div>
+              <div class="add">
+                ${canImport
+                  ? html`<button class="text" @click=${pickFile}>${t("calendar.import")}</button>`
+                  : nothing}
+                <button class="primary" @click=${() => this.edit({ day: this.anchor })}>
+                  + ${t("calendar.add")}</button>
+              </div>
+            </div>
+            ${this.renderMemberChips()} ${this.renderLayers()}`}
+      ${canImport
+        ? html`<input class="ics-file" type="file" hidden accept=".ics,.ical,.ifb,.icalendar,text/calendar"
+            @change=${(e: Event) => void this.pickFile(e.target as HTMLInputElement)} />`
+        : nothing}
       ${this.importNote
         ? html`<p class="import-note ${this.importNote.error ? "error" : ""}"
             role=${this.importNote.error ? "alert" : "status"}>${this.importNote.text}</p>`
@@ -224,13 +287,29 @@ export class HubbubCalendarView extends LitElement {
             ${this.mode === "week" ? this.renderWeek() : nothing}
             ${this.mode === "month" ? this.renderMonth() : nothing}
           </div>`}
-      ${this.sheetDay ? this.renderDaySheet(this.sheetDay) : nothing}
       ${this.isAdmin
         ? html`<hubbub-calendar-sources .replica=${this.replica} .localize=${this.localize}
             .revision=${this.revision} .haCalendars=${this.haCalendars}
             .admin=${this.admin}></hubbub-calendar-sources>`
         : nothing}
     `;
+  }
+
+  private renderMemberChips() {
+    return html`<div class="chips">
+      <button class="chip ${this.filter === "all" ? "active" : ""}"
+        @click=${() => (this.filter = "all")}>${this.localize("tasks.all")}</button>
+      ${this.members().map(
+        (m) => html`<button class="chip ${this.filter === m.id ? "active" : ""}"
+          @click=${() => (this.filter = m.id)}>${avatar(m)} ${m.name}</button>`,
+      )}
+    </div>`;
+  }
+
+  /** How many filters hide something (shown on the filter button). */
+  private activeFilters(): number {
+    const hidden = this.replica.list("external_calendars").filter((c) => this.hiddenLayers.has(c.id));
+    return hidden.length + (this.filter === "all" ? 0 : 1);
   }
 
   private period(): string {
@@ -324,14 +403,17 @@ export class HubbubCalendarView extends LitElement {
       ${weeks.map((monday) => {
         const days = Array.from({ length: 7 }, (_, i) => addDays(monday, i));
         const other = (day: string) => day.slice(0, 7) !== month;
-        const bars = weekBars(all, monday);
+        // a phone has no room for titles in a day: longer events are bars, the others dots
+        const long = (o: Occurrence) => lastDay(o) > o.startDay;
+        const bars = weekBars(this.compact ? all.filter(long) : all, monday);
         const lanes = Math.max(0, ...bars.map((b) => b.lane + 1));
-        // rows: the dates, one per lane, and the rest of the minimum height
+        // rows: the dates, one per lane, and the dots or the rest of the minimum height
         return html`<div class="month-week"
           style=${styleMap({ "grid-template-rows": `auto repeat(${lanes}, auto) 1fr` })}>
           ${days.map(
-            (day, i) => html`<button class="cell ${other(day) ? "other" : ""} ${day === today ? "today" : ""}"
-              style=${styleMap({ "grid-column": String(i + 1) })} @click=${() => (this.sheetDay = day)}>
+            (day, i) => html`<button class="cell ${other(day) ? "other" : ""} ${day === today ? "today" : ""}
+              ${day === this.anchor ? "selected" : ""}" aria-pressed=${day === this.anchor}
+              style=${styleMap({ "grid-column": String(i + 1) })} @click=${() => (this.anchor = day)}>
               <span class="date">${dayStart(day).getDate()}</span>
             </button>`,
           )}
@@ -342,66 +424,59 @@ export class HubbubCalendarView extends LitElement {
                 "grid-row": String(b.lane + 2),
               })}>${this.renderChip(b.occurrence, false)}</div>`,
           )}
+          ${this.compact
+            ? days.map(
+                (day, i) => html`<div class="dots ${other(day) ? "other" : ""}"
+                  style=${styleMap({ "grid-column": String(i + 1), "grid-row": String(lanes + 2) })}>
+                  ${all
+                    .filter((o) => !long(o) && o.startDay === day)
+                    .slice(0, 4)
+                    .map((o) => html`<i style=${styleMap({ background: this.color(o) })}></i>`)}
+                </div>`,
+              )
+            : nothing}
         </div>`;
       })}
-    </div>`;
+    </div>
+    ${this.renderDayList(this.anchor)}`;
   }
 
-  /** All events of a day, in a sheet from the bottom of the screen. */
-  private renderDaySheet(day: string) {
+  /** All events of the chosen day, below the month. */
+  private renderDayList(day: string) {
     const t = this.localize;
     const whole = (o: Occurrence) => o.allDay || (o.startDay < day && day < lastDay(o));
     const items = this.occurrences(dayStart(day), dayStart(addDays(day, 1)));
     items.sort((a, b) => Number(whole(b)) - Number(whole(a)));
-    const close = () => (this.sheetDay = undefined);
     const shortDay = (d: string) =>
       dayStart(d).toLocaleDateString(undefined, { day: "numeric", month: "short" });
-    return html`<div class="sheet-backdrop" @click=${close}>
-      <section class="day-sheet" role="dialog" aria-label=${this.dayLabel(day)}
-        @click=${(e: Event) => e.stopPropagation()}>
-        <button class="handle" aria-label=${t("calendar.close")} @click=${close}></button>
-        <header>
-          <h2>${dayStart(day).toLocaleDateString(undefined, {
-            weekday: "long",
-            day: "numeric",
-            month: "short",
-            year: "numeric",
-          })}</h2>
-          <button class="icon" aria-label=${t("calendar.add")} @click=${() => {
-            close();
-            this.edit({ day });
-          }}>+</button>
-        </header>
-        ${items.length === 0 ? html`<p class="empty">${t("calendar.empty")}</p>` : nothing}
-        ${items.map((o) => {
-          const last = lastDay(o);
-          let when: string;
-          let then = "";
-          if (whole(o)) when = t("calendar.all_day");
-          else if (o.startDay === day) {
-            when = this.time(o.start);
-            if (last === day) then = this.time(o.end);
-          } else when = `→ ${this.time(o.end)}`;
-          if (last > day) then = `→ ${shortDay(last)}`;
-          const names = o.members
-            .map((id) => this.replica.get("members", id)?.name)
-            .filter(Boolean)
-            .join(", ");
-          return html`<button class="sheet-event" @click=${() => {
-            close();
-            this.open(o);
-          }}>
-            <span class="sheet-when"><span>${when}</span><span class="then">${then}</span></span>
-            <span class="block" style=${styleMap({ background: this.color(o) })}>
-              <span class="title">${this.label(o)}</span>
-              ${names || o.location
-                ? html`<span class="sub">${[names, o.location].filter(Boolean).join(" · ")}</span>`
-                : nothing}
-            </span>
-          </button>`;
-        })}
-      </section>
-    </div>`;
+    return html`<section class="day-list">
+      <h3>${this.dayLabel(day)}</h3>
+      ${items.length === 0 ? html`<p class="empty">${t("calendar.empty")}</p>` : nothing}
+      ${items.map((o) => {
+        const last = lastDay(o);
+        let when: string;
+        let then = "";
+        if (whole(o)) when = t("calendar.all_day");
+        else if (o.startDay === day) {
+          when = this.time(o.start);
+          if (last === day) then = this.time(o.end);
+        } else when = `→ ${this.time(o.end)}`;
+        if (last > day) then = `→ ${shortDay(last)}`;
+        const names = o.members
+          .map((id) => this.replica.get("members", id)?.name)
+          .filter(Boolean)
+          .join(", ");
+        return html`<button class="sheet-event" @click=${() => this.open(o)}>
+          <span class="sheet-when"><span>${when}</span><span class="then">${then}</span></span>
+          <span class="block" style=${styleMap({ background: this.color(o) })}>
+            <span class="title">${this.label(o)}</span>
+            ${names || o.location
+              ? html`<span class="sub">${[names, o.location].filter(Boolean).join(" · ")}</span>`
+              : nothing}
+          </span>
+        </button>`;
+      })}
+    </section>`;
   }
 
   private renderChip(o: Occurrence, withTime: boolean) {
@@ -953,6 +1028,10 @@ export class HubbubCalendarView extends LitElement {
         line-height: 22px;
       }
       .cell.today .date {
+        color: var(--primary-color, #03a9f4);
+        font-weight: 700;
+      }
+      .cell.selected .date {
         min-width: 32px;
         border-radius: 11px;
         background: var(--primary-color, #03a9f4);
@@ -972,8 +1051,24 @@ export class HubbubCalendarView extends LitElement {
         z-index: 2;
         min-width: 0;
         padding: 0 2px 0 3px;
-        /* a tap anywhere on a day opens that day */
+      }
+      .dots {
+        display: flex;
+        justify-content: center;
+        align-items: flex-end;
+        gap: 3px;
+        height: 10px;
+        padding-bottom: 4px;
+        z-index: 2;
         pointer-events: none;
+      }
+      .dots i {
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+      }
+      .dots.other {
+        opacity: 0.45;
       }
       /* swiping also works below a short day */
       .swipe {
@@ -989,25 +1084,22 @@ export class HubbubCalendarView extends LitElement {
         justify-content: center;
         background: rgb(0 0 0 / 45%);
       }
-      .day-sheet {
+      .sheet {
         box-sizing: border-box;
         width: min(640px, 100%);
         max-height: 75vh;
         overflow-y: auto;
-        display: flex;
-        flex-direction: column;
-        gap: 6px;
-        padding: 0 16px calc(20px + env(safe-area-inset-bottom));
+        padding: 0 16px calc(24px + env(safe-area-inset-bottom));
         border-radius: 20px 20px 0 0;
         background: var(--ha-card-background, var(--card-background-color, #fff));
       }
-      .day-sheet .handle {
-        flex: none;
-        align-self: stretch;
+      .sheet .handle {
+        display: block;
+        width: 100%;
         min-height: 28px;
         background: none;
       }
-      .day-sheet .handle::before {
+      .sheet .handle::before {
         content: "";
         display: block;
         width: 44px;
@@ -1016,22 +1108,113 @@ export class HubbubCalendarView extends LitElement {
         border-radius: 3px;
         background: var(--divider-color, #e0e0e0);
       }
-      .day-sheet header {
+      .sheet h3,
+      .day-list h3 {
+        margin: 8px 0;
+        font-size: 0.85em;
+        font-weight: 500;
+        color: var(--secondary-text-color, #727272);
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+      }
+      .sheet .chips {
+        margin-bottom: 12px;
+      }
+      .day-list {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        margin-bottom: 16px;
+      }
+      .day-list h3 {
+        margin: 0 0 2px;
+        font-size: 1em;
+        text-transform: none;
+        letter-spacing: 0;
+        color: inherit;
+      }
+      .titlebar {
+        position: relative;
         display: flex;
         align-items: center;
-        padding-bottom: 8px;
-        border-bottom: 1px solid var(--divider-color, #e0e0e0);
-        margin-bottom: 6px;
+        margin: -4px -8px 8px 0;
       }
-      .day-sheet h2 {
+      .titlebar .period {
         flex: 1;
-        margin: 0 0 0 44px;
-        text-align: center;
+        margin: 0;
+        font-size: 1.45rem;
+        font-weight: 600;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
       }
-      .day-sheet header .icon {
+      .titlebar .icon {
+        position: relative;
         width: 44px;
-        font-size: 1.6em;
-        color: var(--primary-color, #03a9f4);
+        min-height: 44px;
+        padding: 0;
+      }
+      .tool svg {
+        display: block;
+        width: 24px;
+        height: 24px;
+        margin: 0 auto;
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 1.8;
+        stroke-linecap: round;
+      }
+      .badge {
+        position: absolute;
+        top: 4px;
+        right: 2px;
+        min-width: 16px;
+        line-height: 16px;
+        border-radius: 8px;
+        font-size: 11px;
+        font-weight: 700;
+        background: var(--primary-color, #03a9f4);
+        color: var(--text-primary-color, #fff);
+      }
+      .menu-backdrop {
+        position: fixed;
+        inset: 0;
+        z-index: 19;
+      }
+      .menu {
+        position: absolute;
+        top: 44px;
+        right: 4px;
+        z-index: 20;
+        min-width: 180px;
+        padding: 6px 0;
+        border-radius: 12px;
+        background: var(--ha-card-background, var(--card-background-color, #fff));
+        border: 1px solid var(--divider-color, #e0e0e0);
+        box-shadow: 0 6px 20px rgb(0 0 0 / 40%);
+      }
+      .menu button {
+        display: block;
+        width: 100%;
+        min-height: 44px;
+        text-align: left;
+        color: inherit;
+        border-radius: 0;
+      }
+      .fab {
+        position: fixed;
+        right: 16px;
+        bottom: calc(var(--hubbub-bottom-bar, 0px) + 16px);
+        z-index: 9;
+        width: 56px;
+        height: 56px;
+        padding: 0;
+        border-radius: 18px;
+        font-size: 1.9rem;
+        font-weight: 300;
+        background: var(--primary-color, #03a9f4);
+        color: var(--text-primary-color, #fff);
+        box-shadow: 0 4px 14px rgb(0 0 0 / 45%);
       }
       .sheet-event {
         display: flex;
@@ -1175,7 +1358,48 @@ export class HubbubCalendarView extends LitElement {
         }
         /* the whole width of the phone, and no letters lost to an ellipsis */
         .month {
-          margin: 0 -14px 16px;
+          margin: 0 -14px 8px;
+        }
+        .modes {
+          gap: 0;
+          padding: 3px;
+          border-radius: 12px;
+          background: var(--ha-card-background, var(--card-background-color, #fff));
+        }
+        .modes .chip {
+          border: none;
+          border-radius: 9px;
+          min-height: 32px;
+        }
+        .modes .chip:not(.active) {
+          background: none;
+          color: var(--secondary-text-color, #727272);
+        }
+        .toolbar .text {
+          border: 1px solid var(--divider-color, #e0e0e0);
+          border-radius: 18px;
+        }
+        /* rows of days with a line between them; a tap on a day lists it below */
+        .month-week {
+          min-height: 50px;
+        }
+        .cell,
+        .cell.today {
+          border-width: 1px 0 0;
+          border-color: var(--divider-color, #e0e0e0);
+          padding: 4px;
+          background: none;
+        }
+        .cell .date {
+          min-width: 28px;
+          line-height: 28px;
+          border-radius: 14px;
+        }
+        .month-week::before {
+          height: 34px;
+        }
+        .slot {
+          pointer-events: none;
         }
         .slot {
           padding: 0 1px 0 2px;

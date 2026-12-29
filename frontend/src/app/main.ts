@@ -4,7 +4,7 @@
  * own gateway, with requests signed by a non-extractable device key.
  */
 
-import { css, html, LitElement, nothing } from "lit";
+import { css, html, LitElement, nothing, svg } from "lit";
 import { define } from "../components/define";
 
 import { sharedStyles } from "../components/styles";
@@ -49,14 +49,20 @@ type Screen = "loading" | "welcome" | "invite" | "checking" | "ready" | "revoked
 type Tab = "today" | "calendar" | "tasks" | "meals" | "shopping" | "home" | "more";
 const TABS: Tab[] = ["today", "calendar", "tasks", "meals", "shopping", "home", "more"];
 
-const TAB_ICONS: Record<Tab, string> = {
-  today: "☀️",
-  calendar: "📅",
-  tasks: "✓",
-  meals: "🍽️",
-  shopping: "🛒",
-  home: "💡",
-  more: "☰",
+/** The tabs of the bar; meals and the home are reached under "More". */
+const BAR_TABS: Tab[] = ["today", "calendar", "shopping", "tasks", "more"];
+const UNDER_MORE = ["meals", "home"] as const;
+
+const icon = (paths: ReturnType<typeof svg>) =>
+  html`<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">${paths}</svg>`;
+const TAB_ICONS: Record<Tab, ReturnType<typeof html>> = {
+  today: icon(svg`<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5L19 19M5 19l1.5-1.5M17.5 6.5L19 5"/>`),
+  calendar: icon(svg`<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/>`),
+  tasks: icon(svg`<path d="M5 12.5l4.5 4.5L19 7.5"/>`),
+  meals: icon(svg`<path d="M7 3v8M4.5 3v4.5a2.5 2.5 0 0 0 5 0V3M7 11v10M17 3c-2 1.5-3 4-3 7h3zM17 10v11"/>`),
+  shopping: icon(svg`<path d="M3 4h2l2.4 11h10.2L20 7H6.2"/><circle cx="9" cy="19" r="1.4"/><circle cx="17" cy="19" r="1.4"/>`),
+  home: icon(svg`<path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.3 1 2.1h5c0-.8.4-1.6 1-2.1A6 6 0 0 0 12 3z"/>`),
+  more: icon(svg`<path d="M4 7h16M4 12h16M4 17h16"/>`),
 };
 
 const isIos = () => /iPad|iPhone|iPod/.test(navigator.userAgent);
@@ -506,14 +512,15 @@ export class HubbubApp extends LitElement {
           </p>`
         : nothing}
       <main class="content">${this.renderTab()}</main>
-      <nav class="tabs ${TABS.filter((tab) => this.shows(tab)).length > 6 ? "many" : ""}">
-        ${TABS.filter((tab) => this.shows(tab)).map(
-          (tab) => html`<button class=${this.tab === tab ? "active" : ""}
-              aria-current=${this.tab === tab ? "page" : "false"} @click=${() => this.selectTab(tab)}>
-              <span class="icon" aria-hidden="true">${TAB_ICONS[tab]}</span>
+      <nav class="tabs">
+        ${BAR_TABS.map((tab) => {
+          const active = this.tab === tab || (tab === "more" && (UNDER_MORE as readonly Tab[]).includes(this.tab));
+          return html`<button class=${active ? "active" : ""}
+              aria-current=${active ? "page" : "false"} @click=${() => this.selectTab(tab)}>
+              ${TAB_ICONS[tab]}
               ${t(tab === "more" ? "app.more" : `tab.${tab}`)}
-            </button>`,
-        )}
+            </button>`;
+        })}
       </nav>
     `;
   }
@@ -587,13 +594,13 @@ export class HubbubApp extends LitElement {
           .revision=${this.revision} .me=${me} .readIcs=${this.readIcs}
           .maxImportBytes=${240_000}></hubbub-calendar-view>`;
       case "meals":
-        return html`<hubbub-meals-view .replica=${this.replica} .localize=${this.localize}
+        return html`${this.renderBack()}<hubbub-meals-view .replica=${this.replica} .localize=${this.localize}
           .revision=${this.revision}></hubbub-meals-view>`;
       case "shopping":
         return html`<hubbub-shopping-view .replica=${this.replica} .localize=${this.localize}
-          .revision=${this.revision}></hubbub-shopping-view>`;
+          .revision=${this.revision} docked></hubbub-shopping-view>`;
       case "home":
-        return html`<hubbub-home-view .api=${this.home} .things=${this.homeThings}
+        return html`${this.renderBack()}<hubbub-home-view .api=${this.home} .things=${this.homeThings}
           .localize=${this.localize}
           @home-things=${(e: CustomEvent<HomeThing[]>) => (this.homeThings = e.detail)}></hubbub-home-view>`;
       default:
@@ -601,12 +608,27 @@ export class HubbubApp extends LitElement {
     }
   }
 
+  private renderBack() {
+    return html`<button class="text back" @click=${() => this.selectTab("more")}>
+      ‹ ${this.localize("app.more")}</button>`;
+  }
+
   private renderMore() {
     const t = this.localize;
     const member = this.identity?.memberId
       ? this.replica?.get("members", this.identity.memberId)
       : undefined;
+    const pages = UNDER_MORE.filter((tab) => this.shows(tab));
     return html`
+      ${pages.length
+        ? html`<nav class="card pages">
+            ${pages.map(
+              (tab) => html`<button @click=${() => this.selectTab(tab)}>
+                ${TAB_ICONS[tab]}<span>${t(`tab.${tab}`)}</span><span aria-hidden="true">›</span>
+              </button>`,
+            )}
+          </nav>`
+        : nothing}
       <h2 class="more-title">${t("tab.rewards")}</h2>
       <hubbub-rewards-view .replica=${this.replica} .localize=${this.localize}
         .revision=${this.revision} .me=${this.identity?.memberId ?? null}
@@ -719,7 +741,7 @@ export class HubbubApp extends LitElement {
       .bar {
         display: flex;
         align-items: center;
-        padding: max(12px, env(safe-area-inset-top)) 16px 12px;
+        padding: max(6px, env(safe-area-inset-top)) 16px 6px;
         background: var(--primary-color);
         color: var(--text-primary-color);
         position: sticky;
@@ -728,7 +750,7 @@ export class HubbubApp extends LitElement {
       }
       .bar h1 {
         flex: 1;
-        font-size: 1.2rem;
+        font-size: 1.05rem;
       }
       .status {
         width: 10px;
@@ -747,6 +769,8 @@ export class HubbubApp extends LitElement {
         flex: 1;
         padding: 16px;
         padding-bottom: 88px;
+        /* for what a view pins above the tabs */
+        --hubbub-bottom-bar: calc(57px + env(safe-area-inset-bottom));
       }
       .tabs {
         position: fixed;
@@ -757,6 +781,8 @@ export class HubbubApp extends LitElement {
         background: var(--card-background-color);
         border-top: 1px solid var(--divider-color);
         padding-bottom: env(safe-area-inset-bottom);
+        /* above what a view stacks (the calendar's event bars) */
+        z-index: 10;
       }
       .tabs button {
         flex: 1;
@@ -768,6 +794,7 @@ export class HubbubApp extends LitElement {
         display: flex;
         flex-direction: column;
         align-items: center;
+        justify-content: center;
         gap: 2px;
         min-height: 56px;
         font-size: 0.75rem;
@@ -777,13 +804,39 @@ export class HubbubApp extends LitElement {
       .tabs button.active {
         color: var(--primary-color);
       }
-      /* seven tabs: "Kalender" and "Aufgaben" would touch on a small phone */
-      .tabs.many button {
-        font-size: 0.68rem;
-        letter-spacing: -0.01em;
+      svg.icon {
+        width: 24px;
+        height: 24px;
+        flex: none;
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 1.8;
+        stroke-linecap: round;
+        stroke-linejoin: round;
       }
-      .tabs .icon {
-        font-size: 1.3rem;
+      .pages {
+        display: flex;
+        flex-direction: column;
+        padding: 4px 8px;
+      }
+      .pages button {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        min-height: 52px;
+        text-align: left;
+        color: inherit;
+        font-size: 1.05rem;
+      }
+      .pages button + button {
+        border-top: 1px solid var(--divider-color);
+        border-radius: 0;
+      }
+      .pages span:first-of-type {
+        flex: 1;
+      }
+      .back {
+        margin: -8px 0 4px -12px;
       }
       dl {
         display: grid;

@@ -32,9 +32,9 @@ Below it, **Names, groups and the heating** arranges what is ticked:
 
 ![The list in the panel](screenshots/panel-home-picker.png)
 
-Phones get a **Home** tab as soon as something is ticked (right away if the
-app is open). Untick everything, and the tab goes away the next time the app
-starts or the tab is opened.
+Phones get a **Home** page under **More** as soon as something is ticked
+(right away if the app is open). Untick everything, and the page goes away
+the next time the app starts or the page is opened.
 
 ## Using it
 
