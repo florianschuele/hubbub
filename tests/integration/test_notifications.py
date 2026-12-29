@@ -74,7 +74,13 @@ async def subscribed_phone(
     assert resp.status == 200, await resp.text()
     body = await resp.json()
     assert body["endpoint"] == endpoint
-    assert body["topics"] == {"reminders": True, "digest": True, "tasks": True, "approvals": True}
+    assert body["topics"] == {
+        "reminders": True,
+        "digest": True,
+        "tasks": True,
+        "approvals": True,
+        "shopping": False,  # this app did not ask: it is too old to show such a message
+    }
     assert body["public_key"] == state["public_key"]
     aioclient_mock.post(endpoint, status=status)
     return device, receiver
@@ -688,3 +694,84 @@ async def test_a_childs_device_hears_only_about_the_child(
     await hass.async_block_till_done(wait_background_tasks=True)
     assert len(pushed(aioclient_mock, bens)) == answers
     assert all(m["k"] in ("reminder", "task", "answer") for m in pushed(aioclient_mock, bens))
+
+
+async def test_new_shopping_items_reach_the_other_adults(
+    hass: HomeAssistant, enabled: Admin, client, setup_hubbub, aioclient_mock, freezer
+) -> None:
+    device, receiver = await subscribed_phone(enabled, client, setup_hubbub, aioclient_mock)
+    household = setup_hubbub.runtime_data.household
+    anna = adult_id(setup_hubbub)
+    tom, groceries, milk, bread, eggs, soap = (new_ulid() for _ in range(6))
+    household.apply(
+        [
+            put("members", tom, name="Tom", kind="adult"),
+            put("shopping_lists", groceries, name="Groceries"),
+        ],
+        Principal(Role.ADMIN, None),
+    )
+
+    def add(member: str | None, *items: tuple[str, str]) -> None:
+        results = household.apply(
+            [put("shopping_items", i, list_id=groceries, name=name) for i, name in items],
+            Principal(Role.ADMIN, member),
+        )
+        assert all(r.status == "applied" for r in results), results
+
+    # an app from before this topic never gets such a message
+    add(tom, (soap, "Soap"))
+    await settle(hass, freezer, timedelta(seconds=31))
+    assert pushed(aioclient_mock, receiver) == []
+
+    resp = await signed(
+        client,
+        device,
+        "POST",
+        f"{P}/push/subscribe",
+        {"subscription": receiver.subscription(), "topics": {"shopping": True}},
+    )
+    assert (await resp.json())["topics"]["shopping"] is True
+
+    # typed one after the other: one message, without what is bought or gone by then
+    add(tom, (milk, "Milk"))
+    await settle(hass, freezer, timedelta(seconds=20))
+    add(tom, (bread, "Bread"), (eggs, "Eggs"))
+    household.apply([put("shopping_items", eggs, checked=True)], Principal(Role.ADMIN, anna))
+    await settle(hass, freezer, timedelta(seconds=20))
+    assert pushed(aioclient_mock, receiver) == []
+    await settle(hass, freezer, timedelta(seconds=11))
+    assert pushed(aioclient_mock, receiver) == [
+        {
+            "v": 1,
+            "k": "shopping",
+            "list": groceries,
+            "name": "Groceries",
+            "items": ["Milk", "Bread"],
+            "more": 0,
+            "who": "Tom",
+        }
+    ]
+
+    # not for what Anna adds herself, nor for a tick or a new name
+    add(anna, (new_ulid(), "Butter"))
+    household.apply(
+        [
+            put("shopping_items", milk, checked=True),
+            put("shopping_items", bread, name="Brown bread"),
+        ],
+        Principal(Role.ADMIN, tom),
+    )
+    await settle(hass, freezer, timedelta(seconds=31))
+    assert len(pushed(aioclient_mock, receiver)) == 1
+
+    # from a list in Home Assistant (nobody's): everyone hears
+    add(None, (new_ulid(), "Salt"))
+    await settle(hass, freezer, timedelta(seconds=31))
+    assert pushed(aioclient_mock, receiver)[-1] == {
+        "v": 1,
+        "k": "shopping",
+        "list": groceries,
+        "name": "Groceries",
+        "items": ["Salt"],
+        "more": 0,
+    }

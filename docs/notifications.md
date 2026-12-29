@@ -13,6 +13,7 @@ Home Assistant companion app are needed.
 | Open tasks | every day at 18:00 (adjustable) | what is still open for you, with a **Done** button |
 | Requests from children | when a child checks off a chore that needs approval or asks for a reward | tap to open it in Hubbub and approve |
 | Answers to wishes (children's devices) | when a parent approves or declines a reward the child asked for | the reward, and whether it is a yes |
+| New items on a shopping list | half a minute after somebody else added the last one | the list, who added, and the items |
 | Messages | whenever an automation calls `hubbub.notify` | the message |
 
 - Reminders of all-day events count from 09:00 on their day: "1 day before"
@@ -35,6 +36,12 @@ Home Assistant companion app are needed.
   the lock screen would let a child with a parent's phone approve their own
   request.
 - The morning summary is skipped on days with nothing in it.
+- New shopping items go to the adults, not to whoever added them. Items added
+  one after the other come as one notification; what was ticked off or
+  removed in that half minute is left out. Items that Hubbub takes from
+  another list in Home Assistant (see [shopping.md](shopping.md)) are told to
+  every adult. The switch shows up in the app once Home Assistant runs a
+  Hubbub version that sends these.
 
 ## Turning it on
 

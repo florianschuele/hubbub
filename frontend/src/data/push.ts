@@ -11,14 +11,20 @@ import { signedFetch } from "./gateway-transport";
 import type { Identity } from "./identity";
 import { kv } from "./idb";
 import { responsible } from "./chores";
-import type { Tables } from "./replica";
+import type { ReplicaState, Tables } from "./replica";
 import type { Op, Task } from "./types";
 import { ulid } from "./ulid";
 
-export const PUSH_TOPICS = ["reminders", "digest", "tasks", "approvals"] as const;
+export const PUSH_TOPICS = ["reminders", "digest", "tasks", "approvals", "shopping"] as const;
 export type PushTopic = (typeof PUSH_TOPICS)[number];
 export type PushTopics = Record<PushTopic, boolean>;
-export const ALL_TOPICS: PushTopics = { reminders: true, digest: true, tasks: true, approvals: true };
+export const ALL_TOPICS: PushTopics = {
+  reminders: true,
+  digest: true,
+  tasks: true,
+  approvals: true,
+  shopping: true,
+};
 
 export type View = "today" | "calendar" | "tasks" | "shopping" | "more";
 
@@ -55,6 +61,8 @@ export type PushMessage =
     }
   // a parent's answer to a reward request, sent only to the child who asked
   | { k: "answer"; c: "redemptions"; id: string; s: string; ok: boolean; points: number }
+  // new items on a shopping list, put there by somebody else
+  | { k: "shopping"; list: string; name: string; items: string[]; more: number; who?: string }
   | { k: "message"; body: string; title?: string; view?: View }
   | { k: "test" };
 
@@ -195,6 +203,16 @@ export function notificationContent(
         actions: [],
         view: "more",
       };
+    case "shopping": {
+      const more = message.more ? ` ${t("push.more", { n: String(message.more) })}` : "";
+      const items = message.items.join(", ") + more;
+      return {
+        title: `🛒 ${message.name}`,
+        body: message.who ? `${message.who}: ${items}` : items,
+        actions: [],
+        view: "shopping",
+      };
+    }
     case "message":
       return {
         title: message.title || "Hubbub",
@@ -256,16 +274,34 @@ export interface PushPrefs {
 export interface ServerPushState {
   public_key: string;
   endpoint: string | null;
-  topics: PushTopics | null;
+  topics: Partial<PushTopics> | null;
 }
 
 const PREFS = "push";
-export const loadPushPrefs = async (): Promise<PushPrefs> =>
-  (await kv.get<PushPrefs>(PREFS)) ?? { enabled: false, topics: { ...ALL_TOPICS } };
+export async function loadPushPrefs(): Promise<PushPrefs> {
+  const saved = await kv.get<PushPrefs>(PREFS);
+  // a topic that is newer than the saved choice is on
+  return saved
+    ? { ...saved, topics: { ...ALL_TOPICS, ...saved.topics } }
+    : { enabled: false, topics: { ...ALL_TOPICS } };
+}
 export const savePushPrefs = (prefs: PushPrefs) => kv.set(PREFS, prefs);
 
 export async function serverPushState(identity: Identity): Promise<ServerPushState> {
   return (await signedFetch(identity, "GET", "/push/subscribe")).json() as Promise<ServerPushState>;
+}
+
+/** Whether the server at home sends news of the shopping list (an older one does not). */
+export async function shoppingPushOffered(): Promise<boolean> {
+  const replica = await kv.get<ReplicaState>("replica");
+  return replica?.capabilities?.includes("push_shopping") ?? false;
+}
+
+/** The topics as the server at home takes them: an older one refuses a topic it does not know. */
+export async function topicsForServer(topics: PushTopics): Promise<Partial<PushTopics>> {
+  if (await shoppingPushOffered()) return topics;
+  const { shopping: _, ...known } = topics;
+  return known;
 }
 
 export async function sendSubscription(
@@ -275,7 +311,7 @@ export async function sendSubscription(
 ): Promise<ServerPushState> {
   const response = await signedFetch(identity, "POST", "/push/subscribe", {
     subscription,
-    topics,
+    topics: await topicsForServer(topics),
   });
   return response.json() as Promise<ServerPushState>;
 }

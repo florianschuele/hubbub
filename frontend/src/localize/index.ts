@@ -443,6 +443,7 @@ const en = {
   "push.digest": "Morning summary",
   "push.tasks": "Open tasks in the evening",
   "push.approvals": "Requests from children",
+  "push.shopping": "New items on a shopping list",
   "push.ios_hint":
     "On iPhone, notifications work once Hubbub is on the home screen: tap Share → Add to Home Screen, then open Hubbub from there.",
   "push.unsupported": "This browser cannot receive notifications.",
@@ -994,6 +995,7 @@ const de: Record<Key, string> = {
   "push.digest": "Überblick am Morgen",
   "push.tasks": "Offene Aufgaben am Abend",
   "push.approvals": "Anfragen der Kinder",
+  "push.shopping": "Neues auf einer Einkaufsliste",
   "push.ios_hint":
     "Auf dem iPhone gibt es Benachrichtigungen, sobald Hubbub auf dem Home-Bildschirm liegt: Teilen → Zum Home-Bildschirm, dann Hubbub von dort öffnen.",
   "push.unsupported": "Dieser Browser kann keine Benachrichtigungen empfangen.",

@@ -8,6 +8,10 @@ All notable changes are listed here. The project follows semantic versioning.
 
 - Calendar: swiping left or right moves to the next or previous month, week
   or day (#13).
+- Notifications for new items on a shopping list: the other adults' phones
+  hear what somebody put on a list (one notification for items added one
+  after the other). Each phone can switch it off under More → Notifications
+  (#9).
 - Month view of the calendar: a tap on a day opens that day's events in a
   sheet from the bottom of the screen, with their times, who takes part and
   until when a longer event goes. A tap on an event there opens it, "+" adds

@@ -106,6 +106,26 @@ describe("notification texts", () => {
   });
 });
 
+describe("new shopping items", () => {
+  const message: PushMessage = {
+    k: "shopping", list: "L1", name: "Groceries", items: ["Milk", "Bread"], more: 0, who: "Tom",
+  };
+
+  it("names the list, who added and what", () => {
+    expect(notificationContent(message, en, now, "en-GB")).toEqual({
+      title: "🛒 Groceries",
+      body: "Tom: Milk, Bread",
+      actions: [],
+      view: "shopping",
+    });
+  });
+
+  it("counts what does not fit, and needs nobody's name", () => {
+    const many: PushMessage = { ...message, more: 3, who: undefined };
+    expect(notificationContent(many, de, now, "de-DE").body).toBe("Milk, Bread +3 weitere");
+  });
+});
+
 describe("notification actions", () => {
   const bins = { k: "task", task: "T1", due: "2026-12-14", s: "Bins", points: 2 } as const;
   const task = (fields: Partial<Task> = {}): Task =>

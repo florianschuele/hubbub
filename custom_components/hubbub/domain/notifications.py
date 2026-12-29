@@ -250,6 +250,32 @@ def newly_overdue(household: Household, today: date) -> list[dict[str, Any]]:
     return [t for t in household.records("tasks") if t["due"] == yesterday and not t["done"]]
 
 
+# ----------------------------------------------------------------- shopping
+
+SHOPPING_NAMES = 5
+
+
+def shopping_message(
+    household: Household, list_id: str, added_by: str | None, item_ids: Iterable[str]
+) -> dict[str, Any] | None:
+    """Items someone just put on a shopping list; None when none is left to buy."""
+    shopping_list = household.get("shopping_lists", list_id)
+    found = (household.get("shopping_items", i) for i in item_ids)
+    items = [i["name"] for i in found if i is not None and not i["checked"]]
+    if shopping_list is None or not items:
+        return None
+    message: dict[str, Any] = {
+        "k": "shopping",
+        "list": list_id,
+        "name": shopping_list["name"],
+        "items": items[:SHOPPING_NAMES],
+        "more": max(0, len(items) - SHOPPING_NAMES),
+    }
+    if who := names(household, [added_by] if added_by else []):
+        message["who"] = who[0]
+    return message
+
+
 # ---------------------------------------------------------------- approvals
 
 

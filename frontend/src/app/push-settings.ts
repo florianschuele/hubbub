@@ -13,7 +13,9 @@ import {
   savePushPrefs,
   sendSubscription,
   serverPushState,
+  shoppingPushOffered,
   subscribe,
+  topicsForServer,
 } from "../data/push";
 import type { Key, Localize } from "../localize";
 
@@ -22,6 +24,7 @@ const TOPIC_LABELS: Record<PushTopic, Key> = {
   digest: "push.digest",
   tasks: "push.tasks",
   approvals: "push.approvals",
+  shopping: "push.shopping",
 };
 
 /**
@@ -62,7 +65,10 @@ export async function ensurePush(identity: Identity): Promise<void> {
     serverPushState(identity),
     registration.pushManager.getSubscription(),
   ]);
-  if (!local || server.endpoint !== local.endpoint) {
+  // also when the server learned a topic (after an update at home) and does not have it yet
+  const wanted = Object.entries(await topicsForServer(prefs.topics));
+  const same = wanted.every(([topic, on]) => server.topics?.[topic as PushTopic] === on);
+  if (!local || server.endpoint !== local.endpoint || !same) {
     await subscribe(registration, identity, prefs.topics);
   }
 }
@@ -73,6 +79,7 @@ export class HubbubPushSettings extends LitElement {
     localize: { attribute: false },
     isAdult: { type: Boolean },
     prefs: { state: true },
+    shopping: { state: true },
     busy: { state: true },
     problem: { state: true },
   };
@@ -81,17 +88,21 @@ export class HubbubPushSettings extends LitElement {
   declare localize: Localize;
   declare isAdult: boolean;
   declare prefs: PushPrefs | undefined;
+  /** whether the server at home sends news of the shopping list */
+  declare shopping: boolean;
   declare busy: boolean;
   declare problem: Key | undefined;
 
   constructor() {
     super();
     this.isAdult = true;
+    this.shopping = false;
     this.busy = false;
   }
 
   override connectedCallback() {
     super.connectedCallback();
+    void shoppingPushOffered().then((offered) => (this.shopping = offered));
     void loadPushPrefs().then((prefs) => {
       this.prefs = prefs;
       if (prefs.enabled && pushSupported() && Notification.permission === "denied") {
@@ -119,7 +130,9 @@ export class HubbubPushSettings extends LitElement {
       </label>
       ${prefs.enabled
         ? html`<div class="topics">
-            ${(this.isAdult ? PUSH_TOPICS : CHILD_TOPICS).map(
+            ${(this.isAdult ? PUSH_TOPICS : CHILD_TOPICS)
+              .filter((topic) => topic !== "shopping" || this.shopping)
+              .map(
               (topic) => html`<label>
                 <input type="checkbox" name=${topic} .checked=${prefs.topics[topic]}
                   ?disabled=${this.busy}

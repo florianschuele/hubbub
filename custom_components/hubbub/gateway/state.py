@@ -27,7 +27,9 @@ AUDIT_LIMIT = 500
 INACTIVE_AFTER = timedelta(days=180)
 
 # what a phone can choose to be notified about; messages from hubbub.notify always come
-PUSH_TOPICS = ("reminders", "digest", "tasks", "approvals")
+PUSH_TOPICS = ("reminders", "digest", "tasks", "approvals", "shopping")
+# topics added later: an app that does not name one is too old to show its messages
+PUSH_TOPICS_OFF_UNLESS_ASKED = ("shopping",)
 PUSH_FAILURES_BEFORE_PAUSE = 10
 
 DEVICE_PENDING = "pending"
@@ -394,7 +396,10 @@ class GatewayState:
         same = previous.get("endpoint") == subscription["endpoint"]
         device.push = {
             **subscription,
-            "topics": {topic: bool(topics.get(topic, True)) for topic in PUSH_TOPICS},
+            "topics": {
+                topic: bool(topics.get(topic, topic not in PUSH_TOPICS_OFF_UNLESS_ASKED))
+                for topic in PUSH_TOPICS
+            },
             "since": previous.get("since") if same else iso(self.now()),
             "last_ok": previous.get("last_ok") if same else None,
             # the phone just said it is there: try again even after failures

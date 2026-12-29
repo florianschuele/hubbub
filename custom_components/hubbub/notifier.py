@@ -49,6 +49,8 @@ REPLAN_DELAY = 2.0
 SEND_TIMEOUT = 15
 KEEP_SENT = timedelta(days=3)
 MAX_TASK_MESSAGES = 3
+# new shopping items are told together, this long after the last one was added
+SHOPPING_DELAY = 30.0
 DAY_TTL = 24 * 3600
 
 
@@ -61,7 +63,7 @@ def parse_time(value: str | None) -> time | None:
 
 
 class Notifier:
-    """Reminders, the morning summary, open tasks, approvals, answers and messages."""
+    """Reminders, the morning summary, open tasks, approvals, answers, shopping and messages."""
 
     def __init__(
         self, hass: HomeAssistant, entry: ConfigEntry, household: Household, state: GatewayState
@@ -82,6 +84,10 @@ class Notifier:
         self._replan: asyncio.TimerHandle | None = None
         self._pending: set[str] = set()
         self._redemptions: dict[str, str] = {}
+        self._shopping_known: set[str] = set()
+        # new items by (list, who added them), until they are told
+        self._shopping_new: dict[tuple[str, str | None], list[str]] = {}
+        self._shopping_timer: asyncio.TimerHandle | None = None
         self._stopped = False
 
     # ------------------------------------------------------------- settings
@@ -119,6 +125,7 @@ class Notifier:
             c["id"] for c in self.household.records("completions") if c["status"] == "pending"
         }
         self._redemptions = {r["id"]: r["status"] for r in self.household.records("redemptions")}
+        self._shopping_known = {i["id"] for i in self.household.records("shopping_items")}
         self._unsubscribers.append(self.household.subscribe(self._on_change))
         self._unsubscribers.append(
             async_track_time_interval(self.hass, self._hourly, timedelta(hours=1))
@@ -142,6 +149,8 @@ class Notifier:
             self._timer = None
         if self._replan:
             self._replan.cancel()
+        if self._shopping_timer:
+            self._shopping_timer.cancel()
         await self._store.async_save(self._data())
 
     def _data(self) -> dict[str, Any]:
@@ -164,6 +173,8 @@ class Notifier:
         for change in changes:
             if change.collection in ("completions", "redemptions"):
                 self._check_request(change.collection, change.record_id)
+            elif change.collection == "shopping_items":
+                self._check_shopping(change.record_id)
 
     @callback
     def _hourly(self, _now: datetime) -> None:
@@ -363,6 +374,38 @@ class Notifier:
                 ttl=DAY_TTL,
                 push_topic=f"a{record_id}",
             )
+
+    # ------------------------------------------------------------- shopping
+
+    @callback
+    def _check_shopping(self, item_id: str) -> None:
+        """Someone put a new item on a list: tell the other adults, soon."""
+        item = self.household.get("shopping_items", item_id)
+        if item is None:
+            self._shopping_known.discard(item_id)
+            return
+        if item_id in self._shopping_known or self._stopped:
+            return
+        self._shopping_known.add(item_id)
+        self._shopping_new.setdefault((item["list_id"], item["added_by"]), []).append(item_id)
+        # one message for a list typed in one go, not one per item
+        if self._shopping_timer:
+            self._shopping_timer.cancel()
+        self._shopping_timer = self.hass.loop.call_later(SHOPPING_DELAY, self._shopping_due)
+
+    @callback
+    def _shopping_due(self) -> None:
+        self._shopping_timer = None
+        added, self._shopping_new = self._shopping_new, {}
+        for (list_id, added_by), item_ids in added.items():
+            message = plan.shopping_message(self.household, list_id, added_by, item_ids)
+            if message is not None:
+                self._send_in_background(
+                    [m for m in plan.adults(self.household) if m != added_by],
+                    message,
+                    topic="shopping",
+                    ttl=DAY_TTL,
+                )
 
     # ------------------------------------------------------------- delivery
 

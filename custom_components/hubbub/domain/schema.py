@@ -486,6 +486,7 @@ NOTES = Collection(
 # version). Add a name with every new feature; never remove one.
 # What clients may offer. From 1.1: "ics_import" (.ics files are read for
 # importing) and "calendar_feeds" (subscription addresses for phone calendars).
+# "push_shopping": phones can ask to hear about new items on a shopping list.
 FEATURES = (
     "members",
     "shopping",
@@ -496,6 +497,7 @@ FEATURES = (
     "pinboard",
     "ics_import",
     "calendar_feeds",
+    "push_shopping",
 )
 
 COLLECTIONS: dict[str, Collection] = {
