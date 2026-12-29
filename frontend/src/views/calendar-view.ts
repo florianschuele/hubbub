@@ -4,6 +4,7 @@ import { styleMap } from "lit/directives/style-map.js";
 
 import { avatar } from "../components/avatar";
 import { avatarStyles, sharedStyles } from "../components/styles";
+import { Swipe } from "../components/swipe";
 import {
   addDays,
   covers,
@@ -99,6 +100,7 @@ export class HubbubCalendarView extends LitElement {
     anchor: { state: true },
     filter: { state: true },
     editing: { state: true },
+    sheetDay: { state: true },
     agendaDays: { state: true },
     formAllDay: { state: true },
     formError: { state: true },
@@ -123,6 +125,9 @@ export class HubbubCalendarView extends LitElement {
   declare anchor: string;
   declare filter: string;
   declare editing: Editing | undefined;
+  /** the day whose events show in a sheet over the month */
+  declare sheetDay: string | undefined;
+  private readonly swipe = new Swipe();
   declare agendaDays: number;
   declare formAllDay: boolean;
   declare formError: string | undefined;
@@ -211,9 +216,15 @@ export class HubbubCalendarView extends LitElement {
         : nothing}
       ${this.editing ? this.renderEditor(this.editing) : nothing}
       ${this.mode === "agenda" ? this.renderAgenda() : nothing}
-      ${this.mode === "day" ? this.renderDay() : nothing}
-      ${this.mode === "week" ? this.renderWeek() : nothing}
-      ${this.mode === "month" ? this.renderMonth() : nothing}
+      ${this.mode === "agenda"
+        ? nothing
+        : html`<div class="swipe" @touchstart=${this.swipe.start} @touchend=${this.swiped}
+            @touchcancel=${this.swipe.cancel}>
+            ${this.mode === "day" ? this.renderDay() : nothing}
+            ${this.mode === "week" ? this.renderWeek() : nothing}
+            ${this.mode === "month" ? this.renderMonth() : nothing}
+          </div>`}
+      ${this.sheetDay ? this.renderDaySheet(this.sheetDay) : nothing}
       ${this.isAdmin
         ? html`<hubbub-calendar-sources .replica=${this.replica} .localize=${this.localize}
             .revision=${this.revision} .haCalendars=${this.haCalendars}
@@ -320,7 +331,7 @@ export class HubbubCalendarView extends LitElement {
           style=${styleMap({ "grid-template-rows": `auto repeat(${lanes}, auto) 1fr` })}>
           ${days.map(
             (day, i) => html`<button class="cell ${other(day) ? "other" : ""} ${day === today ? "today" : ""}"
-              style=${styleMap({ "grid-column": String(i + 1) })} @click=${() => this.openDay(day)}>
+              style=${styleMap({ "grid-column": String(i + 1) })} @click=${() => (this.sheetDay = day)}>
               <span class="date">${dayStart(day).getDate()}</span>
             </button>`,
           )}
@@ -333,6 +344,63 @@ export class HubbubCalendarView extends LitElement {
           )}
         </div>`;
       })}
+    </div>`;
+  }
+
+  /** All events of a day, in a sheet from the bottom of the screen. */
+  private renderDaySheet(day: string) {
+    const t = this.localize;
+    const whole = (o: Occurrence) => o.allDay || (o.startDay < day && day < lastDay(o));
+    const items = this.occurrences(dayStart(day), dayStart(addDays(day, 1)));
+    items.sort((a, b) => Number(whole(b)) - Number(whole(a)));
+    const close = () => (this.sheetDay = undefined);
+    const shortDay = (d: string) =>
+      dayStart(d).toLocaleDateString(undefined, { day: "numeric", month: "short" });
+    return html`<div class="sheet-backdrop" @click=${close}>
+      <section class="day-sheet" role="dialog" aria-label=${this.dayLabel(day)}
+        @click=${(e: Event) => e.stopPropagation()}>
+        <button class="handle" aria-label=${t("calendar.close")} @click=${close}></button>
+        <header>
+          <h2>${dayStart(day).toLocaleDateString(undefined, {
+            weekday: "long",
+            day: "numeric",
+            month: "short",
+            year: "numeric",
+          })}</h2>
+          <button class="icon" aria-label=${t("calendar.add")} @click=${() => {
+            close();
+            this.edit({ day });
+          }}>+</button>
+        </header>
+        ${items.length === 0 ? html`<p class="empty">${t("calendar.empty")}</p>` : nothing}
+        ${items.map((o) => {
+          const last = lastDay(o);
+          let when: string;
+          let then = "";
+          if (whole(o)) when = t("calendar.all_day");
+          else if (o.startDay === day) {
+            when = this.time(o.start);
+            if (last === day) then = this.time(o.end);
+          } else when = `→ ${this.time(o.end)}`;
+          if (last > day) then = `→ ${shortDay(last)}`;
+          const names = o.members
+            .map((id) => this.replica.get("members", id)?.name)
+            .filter(Boolean)
+            .join(", ");
+          return html`<button class="sheet-event" @click=${() => {
+            close();
+            this.open(o);
+          }}>
+            <span class="sheet-when"><span>${when}</span><span class="then">${then}</span></span>
+            <span class="block" style=${styleMap({ background: this.color(o) })}>
+              <span class="title">${this.label(o)}</span>
+              ${names || o.location
+                ? html`<span class="sub">${[names, o.location].filter(Boolean).join(" · ")}</span>`
+                : nothing}
+            </span>
+          </button>`;
+        })}
+      </section>
     </div>`;
   }
 
@@ -689,6 +757,11 @@ export class HubbubCalendarView extends LitElement {
     }
   }
 
+  private swiped = (e: TouchEvent) => {
+    const direction = this.swipe.end(e);
+    if (direction) this.move(direction);
+  };
+
   private openDay(day: string) {
     this.anchor = day;
     this.setMode("day");
@@ -899,6 +972,112 @@ export class HubbubCalendarView extends LitElement {
         z-index: 2;
         min-width: 0;
         padding: 0 2px 0 3px;
+        /* a tap anywhere on a day opens that day */
+        pointer-events: none;
+      }
+      /* swiping also works below a short day */
+      .swipe {
+        min-height: 50vh;
+        touch-action: pan-y pinch-zoom;
+      }
+      .sheet-backdrop {
+        position: fixed;
+        inset: 0;
+        z-index: 20;
+        display: flex;
+        align-items: flex-end;
+        justify-content: center;
+        background: rgb(0 0 0 / 45%);
+      }
+      .day-sheet {
+        box-sizing: border-box;
+        width: min(640px, 100%);
+        max-height: 75vh;
+        overflow-y: auto;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        padding: 0 16px calc(20px + env(safe-area-inset-bottom));
+        border-radius: 20px 20px 0 0;
+        background: var(--ha-card-background, var(--card-background-color, #fff));
+      }
+      .day-sheet .handle {
+        flex: none;
+        align-self: stretch;
+        min-height: 28px;
+        background: none;
+      }
+      .day-sheet .handle::before {
+        content: "";
+        display: block;
+        width: 44px;
+        height: 5px;
+        margin: 0 auto;
+        border-radius: 3px;
+        background: var(--divider-color, #e0e0e0);
+      }
+      .day-sheet header {
+        display: flex;
+        align-items: center;
+        padding-bottom: 8px;
+        border-bottom: 1px solid var(--divider-color, #e0e0e0);
+        margin-bottom: 6px;
+      }
+      .day-sheet h2 {
+        flex: 1;
+        margin: 0 0 0 44px;
+        text-align: center;
+      }
+      .day-sheet header .icon {
+        width: 44px;
+        font-size: 1.6em;
+        color: var(--primary-color, #03a9f4);
+      }
+      .sheet-event {
+        display: flex;
+        align-items: stretch;
+        gap: 10px;
+        padding: 0;
+        background: none;
+        text-align: left;
+        font: inherit;
+        color: inherit;
+      }
+      .sheet-when {
+        flex: none;
+        width: 5.5em;
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        font-weight: 600;
+        font-variant-numeric: tabular-nums;
+      }
+      .sheet-when .then {
+        font-weight: 400;
+        font-size: 0.85em;
+        color: var(--secondary-text-color, #727272);
+      }
+      .block {
+        flex: 1;
+        min-width: 0;
+        min-height: 48px;
+        box-sizing: border-box;
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        padding: 8px 12px;
+        border-radius: 6px;
+        color: #fff;
+      }
+      .block .title {
+        font-weight: 600;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .block .sub {
+        font-size: 0.85em;
+        opacity: 0.9;
       }
       .editor {
         display: flex;

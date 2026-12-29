@@ -4,6 +4,15 @@ All notable changes are listed here. The project follows semantic versioning.
 
 ## [Unreleased]
 
+### Added
+
+- Calendar: swiping left or right moves to the next or previous month, week
+  or day (#13).
+- Month view of the calendar: a tap on a day opens that day's events in a
+  sheet from the bottom of the screen, with their times, who takes part and
+  until when a longer event goes. A tap on an event there opens it, "+" adds
+  one on that day.
+
 ## [1.9.2] - 2026-12-23
 
 ### Changed
