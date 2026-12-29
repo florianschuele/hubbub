@@ -22,7 +22,7 @@ Assistant itself.
   <img src="docs/screenshots/app-today.png" alt="The phone app: today" width="200">
   <img src="docs/screenshots/app-tasks.png" alt="The phone app: tasks with pictures and points" width="200">
   <img src="docs/screenshots/app-calendar.png" alt="The phone app: the family calendar" width="200">
-  <img src="docs/screenshots/app-home.png" alt="The phone app: lights by room" width="200">
+  <img src="docs/screenshots/app-shopping.png" alt="The phone app: a shopping list in the order of the shop" width="200">
 </p>
 
 <p>
@@ -41,7 +41,8 @@ made up.
 - **Hubbub panel** in the sidebar: today, tasks, calendar, meals, shopping lists,
   rewards and household members, live across every open browser
 - **Family calendar** with list, day, week and month views and a filter per
-  person: all-day and multi-day events, repeating events (RFC 5545 rules, with
+  person; a swipe moves on or back, and a tap on a day of the month lists
+  its events: all-day and multi-day events, repeating events (RFC 5545 rules, with
   single occurrences skipped or moved), participants, location, notes and
   categories. Birthdays come from the members' details. **.ics files** (an
   invitation, a school's dates) can be imported once, on the phone too: pick

@@ -19,6 +19,19 @@ card and ESP32 displays:
 Within a group, items keep the order they were added in. What is in the
 cart comes last.
 
+<img src="screenshots/app-shopping.png" alt="A shopping list in the phone app: groups in the order of the shop, who added what, and the field for new items at the bottom" width="260">
+
+## In the phone app
+
+- The lists are a row at the top; "+ New list" is at its end. "⋮" next to
+  the list's name renames or deletes it.
+- New items are typed at the bottom ("2 kg flour" sets the amount); above
+  the field are things often bought, to tap.
+- A tap on an item puts it in the cart. Those fold away under **In the
+  cart**, where they can be taken out again or removed all at once.
+- Swipe an item to the left to remove it; **Undo** brings it back for a few
+  seconds. With a mouse (in the panel) there is a "×" instead.
+
 ## How Hubbub knows the group
 
 By the words of the name, in English and German, with plurals and compound

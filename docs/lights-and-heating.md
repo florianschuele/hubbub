@@ -8,8 +8,8 @@ decides which lights, switches and thermostats appear, in one list for all of
 them; nothing else in Home Assistant can be reached this way.
 
 <p>
-  <img src="screenshots/app-home.png" alt="The Home tab: lights and switches as tiles, by room" width="260">
-  <img src="screenshots/app-home-heating.png" alt="The Home tab: thermostats with − and +" width="260">
+  <img src="screenshots/app-home.png" alt="Home, under More: lights and switches as tiles, by room" width="260">
+  <img src="screenshots/app-home-heating.png" alt="Home, under More: thermostats with − and +" width="260">
 </p>
 
 ## Setting it up
