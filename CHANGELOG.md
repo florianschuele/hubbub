@@ -4,6 +4,8 @@ All notable changes are listed here. The project follows semantic versioning.
 
 ## [Unreleased]
 
+## [1.11.1] - 2026-12-30
+
 ### Fixed
 
 - Phone app: the **Home** tab with lights and heating is back in the bar at
