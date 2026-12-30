@@ -49,9 +49,9 @@ type Screen = "loading" | "welcome" | "invite" | "checking" | "ready" | "revoked
 type Tab = "today" | "calendar" | "tasks" | "meals" | "shopping" | "home" | "more";
 const TABS: Tab[] = ["today", "calendar", "tasks", "meals", "shopping", "home", "more"];
 
-/** The tabs of the bar; meals and the home are reached under "More". */
-const BAR_TABS: Tab[] = ["today", "calendar", "shopping", "tasks", "more"];
-const UNDER_MORE = ["meals", "home"] as const;
+/** The tabs of the bar (Home only with lights or heating picked); meals are reached under "More". */
+const BAR_TABS: Tab[] = ["today", "calendar", "shopping", "tasks", "home", "more"];
+const UNDER_MORE = ["meals"] as const;
 
 const icon = (paths: ReturnType<typeof svg>) =>
   html`<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">${paths}</svg>`;
@@ -513,7 +513,7 @@ export class HubbubApp extends LitElement {
         : nothing}
       <main class="content">${this.renderTab()}</main>
       <nav class="tabs">
-        ${BAR_TABS.map((tab) => {
+        ${BAR_TABS.filter((tab) => this.shows(tab)).map((tab) => {
           const active = this.tab === tab || (tab === "more" && (UNDER_MORE as readonly Tab[]).includes(this.tab));
           return html`<button class=${active ? "active" : ""}
               aria-current=${active ? "page" : "false"} @click=${() => this.selectTab(tab)}>
@@ -600,7 +600,7 @@ export class HubbubApp extends LitElement {
         return html`<hubbub-shopping-view .replica=${this.replica} .localize=${this.localize}
           .revision=${this.revision} docked></hubbub-shopping-view>`;
       case "home":
-        return html`${this.renderBack()}<hubbub-home-view .api=${this.home} .things=${this.homeThings}
+        return html`<hubbub-home-view .api=${this.home} .things=${this.homeThings}
           .localize=${this.localize}
           @home-things=${(e: CustomEvent<HomeThing[]>) => (this.homeThings = e.detail)}></hubbub-home-view>`;
       default:

@@ -8,8 +8,8 @@ decides which lights, switches and thermostats appear, in one list for all of
 them; nothing else in Home Assistant can be reached this way.
 
 <p>
-  <img src="screenshots/app-home.png" alt="Home, under More: lights and switches as tiles, by room" width="260">
-  <img src="screenshots/app-home-heating.png" alt="Home, under More: thermostats with − and +" width="260">
+  <img src="screenshots/app-home.png" alt="The Home tab: lights and switches as tiles, by room" width="260">
+  <img src="screenshots/app-home-heating.png" alt="The Home tab: thermostats with − and +" width="260">
 </p>
 
 ## Setting it up
@@ -32,9 +32,9 @@ Below it, **Names, groups and the heating** arranges what is ticked:
 
 ![The list in the panel](screenshots/panel-home-picker.png)
 
-Phones get a **Home** page under **More** as soon as something is ticked
-(right away if the app is open). Untick everything, and the page goes away
-the next time the app starts or the page is opened.
+Phones get a **Home** tab as soon as something is ticked (right away if the
+app is open). Untick everything, and the tab goes away the next time the app
+starts or the tab is opened.
 
 ## Using it
 

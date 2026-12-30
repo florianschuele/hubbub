@@ -127,7 +127,7 @@ export class HubbubCalendarView extends LitElement {
   declare anchor: string;
   declare filter: string;
   declare editing: Editing | undefined;
-  /** a phone's width: filters and import move behind buttons, the month shows dots */
+  /** a phone's width: filters and import move behind buttons */
   declare compact: boolean;
   declare filterOpen: boolean;
   declare menuOpen: boolean;
@@ -403,11 +403,9 @@ export class HubbubCalendarView extends LitElement {
       ${weeks.map((monday) => {
         const days = Array.from({ length: 7 }, (_, i) => addDays(monday, i));
         const other = (day: string) => day.slice(0, 7) !== month;
-        // a phone has no room for titles in a day: longer events are bars, the others dots
-        const long = (o: Occurrence) => lastDay(o) > o.startDay;
-        const bars = weekBars(this.compact ? all.filter(long) : all, monday);
+        const bars = weekBars(all, monday);
         const lanes = Math.max(0, ...bars.map((b) => b.lane + 1));
-        // rows: the dates, one per lane, and the dots or the rest of the minimum height
+        // rows: the dates, one per lane, and the rest of the minimum height
         return html`<div class="month-week"
           style=${styleMap({ "grid-template-rows": `auto repeat(${lanes}, auto) 1fr` })}>
           ${days.map(
@@ -424,17 +422,6 @@ export class HubbubCalendarView extends LitElement {
                 "grid-row": String(b.lane + 2),
               })}>${this.renderChip(b.occurrence, false)}</div>`,
           )}
-          ${this.compact
-            ? days.map(
-                (day, i) => html`<div class="dots ${other(day) ? "other" : ""}"
-                  style=${styleMap({ "grid-column": String(i + 1), "grid-row": String(lanes + 2) })}>
-                  ${all
-                    .filter((o) => !long(o) && o.startDay === day)
-                    .slice(0, 4)
-                    .map((o) => html`<i style=${styleMap({ background: this.color(o) })}></i>`)}
-                </div>`,
-              )
-            : nothing}
         </div>`;
       })}
     </div>
@@ -1052,24 +1039,6 @@ export class HubbubCalendarView extends LitElement {
         min-width: 0;
         padding: 0 2px 0 3px;
       }
-      .dots {
-        display: flex;
-        justify-content: center;
-        align-items: flex-end;
-        gap: 3px;
-        height: 10px;
-        padding-bottom: 4px;
-        z-index: 2;
-        pointer-events: none;
-      }
-      .dots i {
-        width: 6px;
-        height: 6px;
-        border-radius: 50%;
-      }
-      .dots.other {
-        opacity: 0.45;
-      }
       /* swiping also works below a short day */
       .swipe {
         min-height: 50vh;
@@ -1366,10 +1335,16 @@ export class HubbubCalendarView extends LitElement {
           border-radius: 12px;
           background: var(--ha-card-background, var(--card-background-color, #fff));
         }
+        /* "Liste Tag Woche Monat" and "Heute" in one row on a small phone */
+        .toolbar {
+          flex-wrap: nowrap;
+          gap: 8px;
+        }
         .modes .chip {
           border: none;
           border-radius: 9px;
           min-height: 32px;
+          padding: 0 9px;
         }
         .modes .chip:not(.active) {
           background: none;
