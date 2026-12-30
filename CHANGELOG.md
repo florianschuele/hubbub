@@ -8,8 +8,9 @@ All notable changes are listed here. The project follows semantic versioning.
 
 ### Fixed
 
-- Phone app: the **Home** tab with lights and heating is back in the bar at
-  the bottom (1.11.0 had moved it under More).
+- Phone app: **Meals** and **Home** (lights and heating) are tabs in the bar
+  at the bottom again, in the order from before (1.11.0 had moved them under
+  More).
 - Month view on a phone: events of one day show their title again instead of
   a dot.
 - Calendar on a phone: the views and "Today" stay in one row in German too.

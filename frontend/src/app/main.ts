@@ -49,10 +49,6 @@ type Screen = "loading" | "welcome" | "invite" | "checking" | "ready" | "revoked
 type Tab = "today" | "calendar" | "tasks" | "meals" | "shopping" | "home" | "more";
 const TABS: Tab[] = ["today", "calendar", "tasks", "meals", "shopping", "home", "more"];
 
-/** The tabs of the bar (Home only with lights or heating picked); meals are reached under "More". */
-const BAR_TABS: Tab[] = ["today", "calendar", "shopping", "tasks", "home", "more"];
-const UNDER_MORE = ["meals"] as const;
-
 const icon = (paths: ReturnType<typeof svg>) =>
   html`<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">${paths}</svg>`;
 const TAB_ICONS: Record<Tab, ReturnType<typeof html>> = {
@@ -512,9 +508,9 @@ export class HubbubApp extends LitElement {
           </p>`
         : nothing}
       <main class="content">${this.renderTab()}</main>
-      <nav class="tabs">
-        ${BAR_TABS.filter((tab) => this.shows(tab)).map((tab) => {
-          const active = this.tab === tab || (tab === "more" && (UNDER_MORE as readonly Tab[]).includes(this.tab));
+      <nav class="tabs ${TABS.filter((tab) => this.shows(tab)).length > 6 ? "many" : ""}">
+        ${TABS.filter((tab) => this.shows(tab)).map((tab) => {
+          const active = this.tab === tab;
           return html`<button class=${active ? "active" : ""}
               aria-current=${active ? "page" : "false"} @click=${() => this.selectTab(tab)}>
               ${TAB_ICONS[tab]}
@@ -594,7 +590,7 @@ export class HubbubApp extends LitElement {
           .revision=${this.revision} .me=${me} .readIcs=${this.readIcs}
           .maxImportBytes=${240_000}></hubbub-calendar-view>`;
       case "meals":
-        return html`${this.renderBack()}<hubbub-meals-view .replica=${this.replica} .localize=${this.localize}
+        return html`<hubbub-meals-view .replica=${this.replica} .localize=${this.localize}
           .revision=${this.revision}></hubbub-meals-view>`;
       case "shopping":
         return html`<hubbub-shopping-view .replica=${this.replica} .localize=${this.localize}
@@ -608,27 +604,12 @@ export class HubbubApp extends LitElement {
     }
   }
 
-  private renderBack() {
-    return html`<button class="text back" @click=${() => this.selectTab("more")}>
-      ‹ ${this.localize("app.more")}</button>`;
-  }
-
   private renderMore() {
     const t = this.localize;
     const member = this.identity?.memberId
       ? this.replica?.get("members", this.identity.memberId)
       : undefined;
-    const pages = UNDER_MORE.filter((tab) => this.shows(tab));
     return html`
-      ${pages.length
-        ? html`<nav class="card pages">
-            ${pages.map(
-              (tab) => html`<button @click=${() => this.selectTab(tab)}>
-                ${TAB_ICONS[tab]}<span>${t(`tab.${tab}`)}</span><span aria-hidden="true">›</span>
-              </button>`,
-            )}
-          </nav>`
-        : nothing}
       <h2 class="more-title">${t("tab.rewards")}</h2>
       <hubbub-rewards-view .replica=${this.replica} .localize=${this.localize}
         .revision=${this.revision} .me=${this.identity?.memberId ?? null}
@@ -804,6 +785,11 @@ export class HubbubApp extends LitElement {
       .tabs button.active {
         color: var(--primary-color);
       }
+      /* seven tabs: "Kalender" and "Aufgaben" would touch on a small phone */
+      .tabs.many button {
+        font-size: 0.68rem;
+        letter-spacing: -0.01em;
+      }
       svg.icon {
         width: 24px;
         height: 24px;
@@ -813,30 +799,6 @@ export class HubbubApp extends LitElement {
         stroke-width: 1.8;
         stroke-linecap: round;
         stroke-linejoin: round;
-      }
-      .pages {
-        display: flex;
-        flex-direction: column;
-        padding: 4px 8px;
-      }
-      .pages button {
-        display: flex;
-        align-items: center;
-        gap: 14px;
-        min-height: 52px;
-        text-align: left;
-        color: inherit;
-        font-size: 1.05rem;
-      }
-      .pages button + button {
-        border-top: 1px solid var(--divider-color);
-        border-radius: 0;
-      }
-      .pages span:first-of-type {
-        flex: 1;
-      }
-      .back {
-        margin: -8px 0 4px -12px;
       }
       dl {
         display: grid;
