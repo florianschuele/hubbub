@@ -116,10 +116,16 @@ async def async_setup_entry(hass: HomeAssistant, entry: HubbubConfigEntry) -> bo
 
     entry.async_on_unload(hass.bus.async_listen(EVENT_CORE_CONFIG_UPDATE, follow_time_zone))
 
+    told = household.seq
+
     @callback
     def announce(changes: list[Change]) -> None:
-        if changes:
-            async_dispatcher_send(hass, SIGNAL_CHANGED, household.seq)
+        # also when no record changed but a module was switched: that gives
+        # the household a new sequence number too
+        nonlocal told
+        if household.seq != told:
+            told = household.seq
+            async_dispatcher_send(hass, SIGNAL_CHANGED, told)
 
     entry.async_on_unload(household.subscribe(announce))
     mirror = ExternalMirror(hass, household)

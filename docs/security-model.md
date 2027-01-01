@@ -129,6 +129,31 @@ Assistant, so a bug in it is a bug in Home Assistant.
   Who gets a message is worked out when it is sent, from the members' kinds
   at that moment.
 
+## The Hof
+
+- The Hof is a module: off until an admin switches it on in the panel
+  (`hubbub/modules/update`, an admin command over Home Assistant's
+  WebSocket). The gateway has no such command, so no phone can switch a
+  module. While it is off, the server refuses every write to its
+  collections (`module_off`), whoever asks, and tells no app that it exists.
+- Its data is planner data like the rest: every member's device gets it,
+  a child's included. There is nothing in it an adult would keep from a
+  child (crops, windows, harvests, notes).
+- The plan (seasons, crops, steps) is written by adults only; the server
+  decides who is one with every request, as for chores. Everyone may tick a
+  step off, note a harvest and write a note, and take back what they noted
+  themselves; an adult may take back anyone's. Who noted something is set by
+  the server, never by the client. The wall tablet and the ESP32 displays
+  cannot write any of it.
+- A Hof file is read and checked by the app that imports it and arrives at
+  the server as ordinary operations, each validated like any other: there
+  is no upload, no parser for it in Home Assistant and no new gateway
+  endpoint. What it can make Home Assistant store is bounded as every
+  collection is (10,000 records, field lengths, 500 operations a request).
+- For the gateway the change is one line of behavior: the capabilities it
+  reports come from the household (features and the modules that are on)
+  instead of a constant.
+
 ## Points, approvals and the wall tablet
 
 - Points are written only by the server, as a consequence of an approved

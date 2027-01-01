@@ -222,6 +222,8 @@ class Collection:
     cascade: Mapping[str, str] = field(default_factory=dict)
     # Fields filled in from the acting principal's member id when a record is created.
     author_field: str | None = None
+    # The module the collection belongs to (see MODULES); None: always there.
+    module: str | None = None
 
     @property
     def public_fields(self) -> list[str]:
@@ -481,6 +483,122 @@ NOTES = Collection(
     },
 )
 
+_DAY_RE = re.compile(r"(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])")
+_DAYS_IN_MONTH = (31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31)
+_KEY_RE = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*")
+
+
+def _check_day(value: str) -> str:
+    """A day of a season as MM-DD (29 February counts)."""
+    if not _DAY_RE.fullmatch(value) or int(value[3:]) > _DAYS_IN_MONTH[int(value[:2]) - 1]:
+        raise ValueError("invalid day")
+    return value
+
+
+def _check_key(value: str) -> str:
+    """What a Hof file calls a thing: lower-case letters, digits and hyphens."""
+    if not _KEY_RE.fullmatch(value):
+        raise ValueError("invalid key")
+    return value
+
+
+# The Hof: what a household grows, season by season (docs/hof.md). A season
+# is one year's plan; its crops have jobs with a window each ("sow indoors
+# from 02-16 to 03-31"), and what is due is worked out from those windows,
+# never stored. The log is what happened: jobs ticked off or left out,
+# harvests, notes. ``key`` is the name a thing has in the Hof file it was
+# imported from, so importing the file again finds it (docs/hof-file.md).
+HOF_SEASONS = Collection(
+    name="hof_seasons",
+    module="hof",
+    write_roles=PLANNER_ROLES,
+    author_field="created_by",
+    cascade={"hof_crops": "season_id", "hof_jobs": "season_id", "hof_log": "season_id"},
+    fields={
+        "year": Field(Kind.INT, required=True, min_value=2000, max_value=2100),
+        "name": Field(Kind.STR, required=True, max_len=120),
+        # the id of the Hof file the season came from
+        "plan": Field(Kind.STR, max_len=64, check=_check_key),
+        # jobs marked after_frost wait for this day
+        "last_frost": Field(Kind.STR, max_len=5, check=_check_day),
+        # a late spring: everything that starts before July moves by so many days
+        "shift_days": Field(Kind.INT, min_value=0, max_value=60),
+        "created_by": Field(Kind.REF, ref="members", server_only=True),
+    },
+)
+
+HOF_CROPS = Collection(
+    name="hof_crops",
+    module="hof",
+    write_roles=PLANNER_ROLES,
+    cascade={"hof_jobs": "crop_id", "hof_log": "crop_id"},
+    fields={
+        "season_id": Field(Kind.REF, required=True, ref="hof_seasons"),
+        "key": Field(Kind.STR, max_len=64, check=_check_key),
+        "name": Field(Kind.STR, required=True, max_len=120),
+        # crops of one family share a color
+        "family": Field(Kind.STR, max_len=60),
+        "spacing": Field(Kind.STR, max_len=120),
+        "notes": Field(Kind.TEXT, max_len=1000),
+        # what the plan expects: "12 to 18 kg"
+        "yield_min": Field(Kind.NUM, min_value=0, max_value=1_000_000),
+        "yield_max": Field(Kind.NUM, min_value=0, max_value=1_000_000),
+        "yield_unit": Field(Kind.STR, max_len=20),
+        # left out this season: its jobs are not asked for
+        "skipped": Field(Kind.BOOL),
+        "position": Field(Kind.NUM),
+    },
+)
+
+HOF_JOBS = Collection(
+    name="hof_jobs",
+    module="hof",
+    write_roles=PLANNER_ROLES,
+    cascade={"hof_log": "job_id"},
+    fields={
+        "season_id": Field(Kind.REF, required=True, ref="hof_seasons"),
+        # empty: a job around the beds that belongs to no crop
+        "crop_id": Field(Kind.REF, ref="hof_crops"),
+        "key": Field(Kind.STR, max_len=64, check=_check_key),
+        "kind": Field(Kind.ENUM, required=True, choices=("indoors", "outdoors", "harvest", "care")),
+        # a harvest window needs none
+        "title": Field(Kind.STR, max_len=120),
+        # the window, both days included; "to" before "from" runs into the next year
+        "from": Field(Kind.STR, required=True, max_len=5, check=_check_day),
+        "to": Field(Kind.STR, required=True, max_len=5, check=_check_day),
+        "note": Field(Kind.STR, max_len=200),
+        "optional": Field(Kind.BOOL),
+        "after_frost": Field(Kind.BOOL),
+        # [{"name", "quantity"}]: offered for a shopping list when the job is due
+        "shopping": Field(Kind.JSON, max_len=8000),
+        "position": Field(Kind.NUM),
+    },
+)
+
+HOF_LOG = Collection(
+    name="hof_log",
+    module="hof",
+    write_roles=PLANNER_ROLES,
+    author_field="created_by",
+    fields={
+        "season_id": Field(Kind.REF, required=True, ref="hof_seasons"),
+        "day": Field(Kind.DATE, required=True),
+        # done, skipped: a job. harvest: a crop and an amount. note: a text.
+        # plan: a note that came with the plan and stays at the top.
+        "kind": Field(
+            Kind.ENUM, required=True, choices=("done", "skipped", "harvest", "note", "plan")
+        ),
+        "job_id": Field(Kind.REF, ref="hof_jobs"),
+        "crop_id": Field(Kind.REF, ref="hof_crops"),
+        "amount": Field(Kind.NUM, min_value=0, max_value=1_000_000),
+        "unit": Field(Kind.STR, max_len=20),
+        "title": Field(Kind.STR, max_len=120),
+        "text": Field(Kind.TEXT, max_len=1000),
+        "key": Field(Kind.STR, max_len=64, check=_check_key),
+        "created_by": Field(Kind.REF, ref="members", server_only=True),
+    },
+)
+
 # What a server offers, sent with every sync response as "capabilities": an
 # app shows only features its server has (the central app serves every
 # version). Add a name with every new feature; never remove one.
@@ -517,5 +635,14 @@ COLLECTIONS: dict[str, Collection] = {
         WEATHER,
         MEALS,
         NOTES,
+        HOF_SEASONS,
+        HOF_CROPS,
+        HOF_JOBS,
+        HOF_LOG,
     )
 }
+
+# Parts of Hubbub a household switches on (an admin, in the panel). An off
+# module is not among the capabilities, so no app offers it, and writes to
+# its collections are refused. "hof": the garden, season by season.
+MODULES = ("hof",)

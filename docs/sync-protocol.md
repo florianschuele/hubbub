@@ -35,8 +35,14 @@ WebSocket (`hubbub/sync`); phones speak it over the gateway
 
 `members`, `shopping_lists`, `shopping_items`, `tasks`, `completions`,
 `points`, `rewards`, `redemptions`, `events`, `external_calendars`,
-`external_events`, `weather`. Field definitions live in
+`external_events`, `weather`, `meals`, `notes`, and for the Hof module
+`hof_seasons`, `hof_crops`, `hof_jobs`, `hof_log`. Field definitions live in
 `custom_components/hubbub/domain/schema.py`.
+
+A collection can belong to a *module* that a household switches on (an admin,
+with `hubbub/modules/update` over the WebSocket; there is no way to do it
+through the gateway). While its module is off, every operation on it is
+rejected with `module_off`; its records stay where they are.
 
 Some collections have rules beyond field validation
 (`custom_components/hubbub/domain/rules.py`). Clients *ask*, the server
@@ -131,6 +137,10 @@ updated independently, and the protocol is forward-compatible both ways:
   pinboard `pinboard`). The app remembers them for starts without a network.
 - An operation on a collection the server does not know is rejected
   (`unknown_collection`) and reported like any other rejection.
+- A module that is on is among the `capabilities` too (`hof`). Unlike a
+  feature, an app assumes a module is off until the server says otherwise.
+  Switching one gives the household a new sequence number although no record
+  changed, so every client asks again and learns of it.
 - New fields in records are added, never renamed; a record from an older
   version simply lacks them (see `domain/migrations.py` for stored data).
 

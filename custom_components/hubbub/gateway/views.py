@@ -24,7 +24,7 @@ from aiohttp import web
 from cryptography.hazmat.primitives.asymmetric import ec
 
 from ..domain import RequestError
-from .facade import CAPABILITIES, GatewayFacade
+from .facade import GatewayFacade
 from .pairing import Pairing, pairing_key, server_proof
 from .ratelimit import Lockout, RateLimiter
 from .signature import b64url_decode, canonical, check_digits, load_public_key, verify
@@ -242,7 +242,7 @@ class Gateway:
             body |= {
                 "member_id": device.member_id,
                 "household_name": self.facade.household_name,
-                "capabilities": CAPABILITIES,
+                "capabilities": self.facade.capabilities(),
             }
         return self._json(request, body)
 
