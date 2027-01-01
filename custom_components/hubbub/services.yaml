@@ -82,6 +82,7 @@ notify:
             - meals
             - shopping
             - more
+            - hof
           translation_key: view
 
 send_digest:

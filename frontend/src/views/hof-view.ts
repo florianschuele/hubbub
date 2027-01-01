@@ -820,9 +820,16 @@ export class HubbubHofView extends LitElement {
       }
       const [w, h] = roomOf(shape);
       const [cx, cy] = centerOf(shape);
-      const size = area.kind === "bed" ? clamp(Math.min(w, h) * 0.8, 0.35, 1.4) : clamp(Math.min(w, h) * 0.28, 0.45, 1.3);
-      // a name that does not fit is left to the list below
-      const fits = label && !(isCircle(shape) && area.kind === "feature") && [...label].length * size * 0.68 <= w * 0.94 && size <= h;
+      // a name is written as large as its area allows, and left to the list below if that is too small to read
+      const widest = (w * 0.94) / (Math.max(1, [...label].length) * 0.68);
+      const size =
+        area.kind === "bed" ? clamp(Math.min(w, h) * 0.8, 0.35, 1.4) : Math.min(clamp(Math.min(w, h) * 0.28, 0.45, 1.3), widest);
+      const fits =
+        label &&
+        !(isCircle(shape) && area.kind === "feature") &&
+        size >= 0.4 &&
+        [...label].length * size * 0.68 <= w * 0.95 &&
+        size <= h;
       // arranging: a press takes hold of the area instead of opening it
       const click = arranging ? undefined : open;
       const [onDown, onMove, onUp] = arranging ? [down, move, up] : [undefined, undefined, undefined];

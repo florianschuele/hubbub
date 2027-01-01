@@ -28,6 +28,7 @@ describe("places in the phone app", () => {
     expect(placeOf("meals")?.screen).toBe("shopping");
     // "more" was the tab that began with the rewards: a wish to approve says so
     expect(placeOf("more")).toEqual({ screen: "tasks", part: "rewards" });
+    expect(placeOf("hof")).toEqual({ screen: "hof" });
   });
 
   it("knows nothing by a name nobody gave", () => {

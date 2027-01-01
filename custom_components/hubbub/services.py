@@ -28,7 +28,7 @@ SERVICE_NOTIFY = "notify"
 SERVICE_SEND_DIGEST = "send_digest"
 SERVICE_PLAN_MEAL = "plan_meal"
 SERVICE_ADD_INGREDIENTS = "add_ingredients_to_list"
-VIEWS = ("today", "calendar", "tasks", "meals", "shopping", "more")
+VIEWS = ("today", "calendar", "tasks", "meals", "shopping", "more", "hof")
 
 ADD_TASK_SCHEMA = vol.Schema(
     {
