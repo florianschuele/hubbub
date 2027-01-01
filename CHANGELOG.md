@@ -28,6 +28,11 @@ All notable changes are listed here. The project follows semantic versioning.
     free, taken, or still closed to animals; a group can be due to move on
     after a number of days. What comes round each year for a group
     (shearing, a vaccination, the honey) is due like a crop's steps.
+    Feeding and mucking out stay ordinary tasks, with their turns and
+    points: a task can say which animals it is for, and the Hof lists it
+    with the group and ticks it off. What the animals give (eggs, honey)
+    is noted on the group and added up for the season.
+  - **Today** has a card for the Hof when something is due.
   - **Site plan**: a plot's outline and where its beds, runs and landmarks
     lie, drawn from numbers in metres with north at the top; there is no
     picture to upload. Above the beds it shows what grows where on a day,

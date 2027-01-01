@@ -2,7 +2,9 @@ import { css, html, LitElement, nothing, svg, type TemplateResult } from "lit";
 import { define } from "../components/define";
 
 import { avatar } from "../components/avatar";
-import { avatarStyles, sharedStyles } from "../components/styles";
+import { picture } from "../components/pictures";
+import { avatarStyles, pictureStyles, sharedStyles } from "../components/styles";
+import { defaultDoer, describeRepeat, mayCheckOff } from "../data/chores";
 import {
   barsOf,
   cropsOf,
@@ -27,7 +29,10 @@ import {
   yearPosition,
 } from "../data/hof";
 import {
+  choresDue,
+  choresOf,
   daysThere,
+  gathered,
   restDays as restDaysOf,
   groupsOf,
   headcount,
@@ -90,6 +95,7 @@ import type {
   HofPlot,
   HofSeason,
   ShoppingList,
+  Task,
 } from "../data/types";
 import type { Key, Localize } from "../localize";
 
@@ -102,7 +108,7 @@ type Sheet =
   | { type: "group"; id: string; editing?: boolean }
   | { type: "edit-group"; id: string | null }
   | { type: "new-crop" }
-  | { type: "harvest"; cropId: string }
+  | { type: "harvest"; cropId?: string; groupId?: string }
   | { type: "note"; cropId: string | null }
   | { type: "shop"; jobId: string }
   | { type: "season"; rotate?: boolean }
@@ -336,6 +342,7 @@ export class HubbubHofView extends LitElement {
     // tender plants that would be due, were it not for the frost
     const frost = season.last_frost ? dayNumber(season.year, `${season.year}-${season.last_frost}`) : null;
     const toMove = groupsOf(this.replica).filter((group) => moveDue(this.replica, group, this.day));
+    const chores = choresDue(this.replica, this.day);
     const waiting =
       frost !== null && now <= frost
         ? next.filter((v) => v.job.after_frost && windowOf({ ...season, last_frost: null }, v.job).start <= now)
@@ -353,10 +360,18 @@ export class HubbubHofView extends LitElement {
             day: this.fmt(season, frost!),
           })}</p>`
         : nothing}
-      ${toMove.length
+      ${toMove.length || chores.length
         ? html`<section class="card">
             <h2>${t("hof.mode.animals")}</h2>
-            <ul>${toMove.map((group) => {
+            <ul>${chores.length
+              ? html`<li class="slim">
+                  <div class="body tap" @click=${() => this.setMode("animals")}>
+                    <span class="name">${t(chores.length === 1 ? "hof.one_chore" : "hof.n_chores", { n: String(chores.length) })}</span>
+                    <span class="meta">${[...new Set(chores.map((c) => c.group.name))].join(", ")}</span>
+                  </div>
+                  <button class="chip" @click=${() => this.setMode("animals")}>${t("hof.look")}</button>
+                </li>`
+              : nothing}${toMove.map((group) => {
               const stay = stayNow(this.replica, group.id, this.day)!;
               return html`<li>
                 <span class="picture">${group.picture ?? ""}</span>
@@ -881,6 +896,14 @@ export class HubbubHofView extends LitElement {
           <div class="tiles">${areas.map(tile)}</div>
         </section>`,
       )}
+      ${this.replica.list("tasks").some((task) => task.hof_group && !task.done)
+        ? html`<section class="card">
+            <h2>${t("hof.chores_today")}</h2>
+            ${choresDue(this.replica, today).length
+              ? html`<ul>${choresDue(this.replica, today).map(({ task }) => this.renderChore(task))}</ul>`
+              : html`<p class="empty">${t("today.all_done")}</p>`}
+          </section>`
+        : nothing}
       <section class="card">
         <h2>${t("hof.groups")}</h2>
         <ul>${groups.map((group) => {
@@ -908,6 +931,41 @@ export class HubbubHofView extends LitElement {
         ? html`<button class="text" @click=${() => (this.sheet = { type: "edit-group", id: null })}>${t("hof.add_group")}</button>`
         : nothing}
     `;
+  }
+
+  /** A chore for the animals: an ordinary task, ticked off here as under Tasks. */
+  private renderChore(task: Task) {
+    const t = this.localize;
+    const due = !!task.due && task.due <= this.day;
+    const assignees = task.assignment === "rotating" && task.current_assignee ? [task.current_assignee] : (task.assignees ?? []);
+    const meta = [
+      task.due && task.due < this.day ? t("tasks.overdue") : undefined,
+      task.due && !due ? t("hof.next_due", { day: this.shortDay(task.due) }) : undefined,
+      describeRepeat(task.repeat, t),
+    ].filter(Boolean);
+    const tick = () => {
+      if (!mayCheckOff(task, this.me, this.isAdult)) return;
+      // as under Tasks; where that would ask who did it, it was whoever ticks
+      const doer = this.isAdult ? (defaultDoer(task, this.me) ?? this.me) : this.me;
+      if (doer) this.replica.create("completions", { task_id: task.id, member_id: doer, due: task.due });
+    };
+    return html`<li class=${due ? "" : "slim"}>
+      ${due
+        ? html`<button class="check" aria-label=${t("hof.tick", { job: task.title })}
+            ?disabled=${!mayCheckOff(task, this.me, this.isAdult)} @click=${tick}>✓</button>`
+        : nothing}
+      ${picture(task.icon)}
+      <div class="body"><span class="name">${task.title}</span>
+        ${meta.length ? html`<span class="meta">${meta.join(" · ")}</span>` : nothing}</div>
+      <span class="who">${assignees.map((id) => avatar(this.replica.get("members", id)))}</span>
+      ${task.points ? html`<span class="points">★ ${task.points}</span>` : nothing}
+    </li>`;
+  }
+
+  private gatheredText(season: HofSeason, groupId: string): string {
+    return gathered(this.replica, season.id, groupId)
+      .map(({ amount, unit }) => `${formatAmount(amount, undefined)} ${unit}`.trim())
+      .join(", ");
   }
 
   /** An area across the season's year: which group was in it when, up to today. */
@@ -942,6 +1000,7 @@ export class HubbubHofView extends LitElement {
       (a.key ?? "").localeCompare(b.key ?? "", undefined, { numeric: true }),
     );
     const brought = [...crops.values()].filter((crop) => harvested(this.replica, crop.id).length);
+    const gave = groupsOf(this.replica).filter((group) => gathered(this.replica, season.id, group.id).length);
 
     // one entry per note, per day of harvesting, and per half month of ticks
     type Item = { day: string; type: Filter; body: TemplateResult };
@@ -965,6 +1024,7 @@ export class HubbubHofView extends LitElement {
           ${remove(entry)}`,
       });
     }
+    const groupNames = new Map(groupsOf(this.replica).map((g) => [g.id, g.name]));
     const harvestDays = new Map<string, HofLog[]>();
     for (const entry of log.filter((e) => e.kind === "harvest")) {
       harvestDays.set(entry.day, [...(harvestDays.get(entry.day) ?? []), entry]);
@@ -976,7 +1036,7 @@ export class HubbubHofView extends LitElement {
         body: html`<div class="entry">
           <p><span class="tag harvest">${t("hof.kind.harvest")}</span></p>
           <ul class="plain">${entries.map(
-            (entry) => html`<li>${crops.get(entry.crop_id ?? "")?.name ?? "?"}
+            (entry) => html`<li>${crops.get(entry.crop_id ?? "")?.name ?? groupNames.get(entry.group_id ?? "") ?? "?"}
               ${formatAmount(entry.amount ?? 0, undefined)} ${entry.unit ?? ""} ${remove(entry)}</li>`,
           )}</ul>
           <small>${who(entries.map((e) => e.created_by))}</small>
@@ -1036,7 +1096,13 @@ export class HubbubHofView extends LitElement {
 
     return html`
       <section class="card">
-        <h2>${t("hof.harvest_of", { year: String(season.year) })}</h2>
+        <h2>${t(gave.length ? "hof.yield_of" : "hof.harvest_of", { year: String(season.year) })}</h2>
+        ${gave.length
+          ? html`<ul class="yield">${gave.map(
+              (group) => html`<li><span>${group.picture ?? ""} ${group.name}</span>
+                <span class="amount">${this.gatheredText(season, group.id)}</span></li>`,
+            )}</ul>`
+          : nothing}
         ${brought.length
           ? html`<ul class="yield">${brought.map((crop) => {
               const [first] = harvested(this.replica, crop.id);
@@ -1056,7 +1122,9 @@ export class HubbubHofView extends LitElement {
                   : nothing}
               </li>`;
             })}</ul>`
-          : html`<p class="empty">${t("hof.no_harvest")}</p>`}
+          : gave.length
+            ? nothing
+            : html`<p class="empty">${t("hof.no_harvest")}</p>`}
       </section>
       ${planNotes.length
         ? html`<section class="card">
@@ -1196,10 +1264,11 @@ export class HubbubHofView extends LitElement {
       title = t("hof.add_crop");
       body = this.newCropSheet(season);
     } else if (sheet.type === "harvest") {
-      const crop = this.replica.get("hof_crops", sheet.cropId);
-      if (!crop) return nothing;
-      title = t("hof.harvest_title", { crop: crop.name });
-      body = this.harvestSheet(season, crop);
+      const crop = sheet.cropId ? this.replica.get("hof_crops", sheet.cropId) : undefined;
+      const group = sheet.groupId ? this.replica.get("hof_groups", sheet.groupId) : undefined;
+      if (!crop && !group) return nothing;
+      title = crop ? t("hof.harvest_title", { crop: crop.name }) : t("hof.yield_title", { group: group!.name });
+      body = this.harvestSheet(season, crop, group);
     } else if (sheet.type === "note") {
       title = t("hof.add_note");
       body = this.noteSheet(season, sheet.cropId);
@@ -1454,10 +1523,14 @@ export class HubbubHofView extends LitElement {
     </form>`;
   }
 
-  private harvestSheet(season: HofSeason, crop: HofCrop) {
+  /** Note what a crop, or a group of animals, gave. */
+  private harvestSheet(season: HofSeason, crop: HofCrop | undefined, group: HofGroup | undefined) {
     const t = this.localize;
-    const last = logOf(this.replica, season.id).find((e) => e.kind === "harvest" && e.crop_id === crop.id);
-    const unit = last?.unit ?? crop.yield_unit ?? "kg";
+    const last = logOf(this.replica, season.id).find(
+      (e) => e.kind === "harvest" && (crop ? e.crop_id === crop.id : e.group_id === group!.id),
+    );
+    // the unit of the last time; a crop's plan may name one, animals have none to guess
+    const unit = last?.unit ?? (crop ? (crop.yield_unit ?? "kg") : "");
     const save = (event: Event) => {
       event.preventDefault();
       const amount = Number(this.field("amount")!.value.replace(",", "."));
@@ -1467,14 +1540,14 @@ export class HubbubHofView extends LitElement {
         season_id: season.id,
         day,
         kind: "harvest",
-        crop_id: crop.id,
+        ...(crop ? { crop_id: crop.id } : { group_id: group!.id }),
         amount,
         unit: this.field("unit")!.value.trim() || null,
       });
       this.say(t("hof.harvest_noted"));
-      this.sheet = undefined;
+      this.sheet = group ? { type: "group", id: group.id } : undefined;
     };
-    const sum = this.amounts(crop.id);
+    const sum = crop ? this.amounts(crop.id) : this.gatheredText(season, group!.id);
     return html`<form class="form" @submit=${save}>
       <div class="row">
         <label>${t("hof.amount")}<input name="amount" required inputmode="decimal" pattern="[0-9]+([.,][0-9]+)?" /></label>
@@ -1482,7 +1555,7 @@ export class HubbubHofView extends LitElement {
       </div>
       <label>${t("hof.day")}<input name="day" type="date" required .value=${this.day} /></label>
       ${sum ? html`<p class="muted small">${t("hof.so_far", { amount: sum })}</p>` : nothing}
-      <div class="row end"><button class="primary" type="submit">${t("hof.note_harvest")}</button></div>
+      <div class="row end"><button class="primary" type="submit">${t(crop ? "hof.note_harvest" : "hof.note_yield")}</button></div>
     </form>`;
   }
 
@@ -1607,6 +1680,16 @@ export class HubbubHofView extends LitElement {
               </li>`;
             })}</ul>`
         : nothing}
+      <h3>${t("hof.chores")}</h3>
+      ${choresOf(this.replica, group.id).length
+        ? html`<ul>${choresOf(this.replica, group.id).map((task) => this.renderChore(task))}</ul>`
+        : html`<p class="muted small">${t("hof.chores_hint")}</p>`}
+      <div class="row">
+        <button class="chip" @click=${() => (this.sheet = { type: "harvest", groupId: group.id })}>${t("hof.add_yield")}</button>
+        ${this.gatheredText(season, group.id)
+          ? html`<span class="muted">${t("hof.gathered", { amount: this.gatheredText(season, group.id) })}</span>`
+          : nothing}
+      </div>
       ${jobs.length || sheet.editing
         ? html`<h3>${t("hof.in_the_year")}</h3>
             ${jobs.length
@@ -2060,6 +2143,7 @@ export class HubbubHofView extends LitElement {
   static override styles = [
     sharedStyles,
     avatarStyles,
+    pictureStyles,
     css`
       :host {
         display: block;
@@ -2623,6 +2707,14 @@ export class HubbubHofView extends LitElement {
         border-radius: 15px;
         font-size: 0.85rem;
         background: var(--secondary-background-color, #f5f5f5);
+      }
+
+      .who {
+        display: flex;
+        flex: none;
+      }
+      .who .avatar + .avatar {
+        margin-left: -6px;
       }
 
       /* the site plan */

@@ -13,6 +13,8 @@ import type { Replica } from "../data/replica";
 import { partOfDay, todaySummary, weatherIcon, weatherOf } from "../data/today";
 import { hiddenCalendars } from "../data/hidden-calendars";
 import type { Task, Weather } from "../data/types";
+import { harvests, jobViews, seasonOn } from "../data/hof";
+import { groupsOf, moveDue } from "../data/hof-animals";
 import type { Key, Localize } from "../localize";
 import "./pinboard";
 
@@ -205,6 +207,7 @@ export class HubbubTodayView extends LitElement {
             : nothing}
         </section>
         ${this.renderMeals(summary.day)}
+        ${this.renderHof(summary.day)}
         ${this.compact || !this.replica.supports("pinboard")
           ? nothing
           : html`<section class="card notes">
@@ -226,6 +229,37 @@ export class HubbubTodayView extends LitElement {
       </div>
       ${this.isAdmin && this.admin && !this.compact ? this.renderWeatherPicker() : nothing}
     `;
+  }
+
+  /** What the Hof asks for today, where a household has it: the garden's jobs, harvests, animals to move. */
+  private renderHof(day: string) {
+    if (this.compact || !this.replica.offers("hof")) return nothing;
+    const season = seasonOn(this.replica, day);
+    if (!season) return nothing;
+    const t = this.localize;
+    const open = jobViews(this.replica, season, day)
+      .filter((view) => view.state === "now")
+      .sort((a, b) => a.window.end - b.window.end);
+    const ripe = harvests(this.replica, season, day);
+    const toMove = groupsOf(this.replica).filter((group) => moveDue(this.replica, group, day));
+    if (!open.length && !ripe.length && !toMove.length) return nothing;
+    const shown = open.slice(0, 4);
+    return html`<section class="card hof">
+      <h2>${t("tab.hof")}</h2>
+      ${shown.length
+        ? html`<ul>${shown.map(
+            (view) => html`<li><span class="title">${view.job.title ?? t(`hof.kind.${view.job.kind}`)}</span></li>`,
+          )}</ul>`
+        : nothing}
+      ${open.length > shown.length
+        ? html`<p class="meta">${t("today.hof_more", { n: String(open.length - shown.length) })}</p>`
+        : nothing}
+      ${ripe.length ? html`<p class="meta">${t("today.hof_ripe", { crops: ripe.map((r) => r.crop.name).join(", ") })}</p>` : nothing}
+      ${toMove.length ? html`<p class="meta">${t("today.hof_move", { groups: toMove.map((g) => g.name).join(", ") })}</p>` : nothing}
+      <button class="text open" @click=${() =>
+        this.dispatchEvent(new CustomEvent("hubbub-open", { detail: "hof", bubbles: true, composed: true }))}>
+        ${t("today.hof_open")}</button>
+    </section>`;
   }
 
   private renderMeals(day: string) {

@@ -429,3 +429,47 @@ def test_a_site_plan_is_drawn_in_metres() -> None:
     # something to find one's way by is an area too, of a kind of its own
     tree = {"plot_id": where["plot"], "name": "Apfelbaum", "kind": "feature"}
     assert make(hh, "hof_areas", **tree, shape={"cx": 8, "cy": 6, "radius": 1.8})[1] == "applied"
+
+
+def test_chores_and_yields_of_a_group() -> None:
+    hh, ids = farm()
+    plan_ids = plan(hh)
+    season = plan_ids["season"]
+    mia = Principal(Role.MEMBER, ids["mia"])
+    hens, _ = make(hh, "hof_groups", name="Hühner", picture="🐔", count=10)
+
+    # feeding is a chore like any other, and says which animals it is for
+    feed, status = make(
+        hh, "tasks", title="Hühner füttern", assignees=[ids["mia"]], due="2027-05-20",
+        repeat="FREQ=DAILY", points=3, hof_group=hens,
+    )  # fmt: skip
+    assert status == "applied"
+    assert make(hh, "tasks", title="Füttern", hof_group=new_ulid())[1] == "invalid_ref:hof_group"
+    _, status = make(hh, "completions", mia, task_id=feed, member_id=ids["mia"], due="2027-05-20")
+    assert status == "applied"
+    assert hh.get("tasks", feed)["due"] == "2027-05-21"  # type: ignore[index]
+    assert hh.balance(ids["mia"]) == 3  # a chore for the animals earns points like any other
+
+    # what the animals give is noted like a harvest, for the group instead of a crop
+    def log(principal: Principal = mia, **fields: object) -> str:
+        fields = {"season_id": season, "day": "2027-05-20", "kind": "harvest"} | fields
+        return make(hh, "hof_log", principal, **fields)[1]
+
+    assert log(group_id=hens, amount=7, unit="Eier") == "applied"
+    assert log(group_id=hens) == "required:amount"
+    assert log(amount=7) == "required:crop_id"
+    assert log(group_id=hens, crop_id=plan_ids["leek"], amount=1) == "invalid:group_id"
+    assert log(group_id=new_ulid(), amount=1) == "invalid_ref:group_id"
+    assert log(kind="note", text="Fuchs am Zaun", group_id=hens) == "invalid:group_id"
+    eggs = next(e for e in hh.records("hof_log") if e["group_id"] == hens)
+    assert eggs["created_by"] == ids["mia"]
+    other, _ = make(hh, "hof_groups", name="Enten")
+    assert hh.apply([put("hof_log", eggs["id"], group_id=other)], ADMIN)[0].error == (
+        "read_only:group_id"
+    )
+
+    # a group that goes takes what it gave; its chores stay chores, for no group
+    hh.apply([delete("hof_groups", hens)], ADMIN)
+    assert [e for e in hh.records("hof_log") if e["kind"] == "harvest"] == []
+    task = hh.get("tasks", feed)
+    assert task is not None and task["hof_group"] is None and task["title"] == "Hühner füttern"

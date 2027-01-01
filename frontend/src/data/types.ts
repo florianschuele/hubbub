@@ -77,6 +77,8 @@ export interface Task extends BaseRecord {
   points: number | null;
   needs_approval: boolean | null;
   position: number | null;
+  /** the group of animals a chore is for, where the household has the Hof */
+  hof_group: string | null;
   current_assignee: string | null;
   done: boolean | null;
   created_by: string | null;
@@ -268,6 +270,8 @@ export interface HofLog extends BaseRecord {
   kind: HofLogKind;
   job_id: string | null;
   crop_id: string | null;
+  /** what a group of animals gave (eggs, honey) instead of a crop */
+  group_id: string | null;
   amount: number | null;
   unit: string | null;
   title: string | null;

@@ -241,7 +241,7 @@ dog, a cat) has only its steps. `unit` names what is counted when it is
 not animals (`"count": 2, "unit": "Völker"`).
 
 Feeding and mucking out are not in the file. They are chores, and chores
-are Hubbub's tasks.
+are Hubbub's tasks; in the app a task says which group it is for.
 
 ## Keys, and importing a file again
 

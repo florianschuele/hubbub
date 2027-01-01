@@ -3,7 +3,10 @@ import { describe, expect, it } from "vitest";
 import plan from "../../tests/fixtures/hof/gartenplan-2027.hof.json";
 import { groupJobs, jobsOf, jobViews, seasons } from "../src/data/hof";
 import {
+  choresDue,
+  choresOf,
   daysThere,
+  gathered,
   groupsOf,
   headcount,
   moveDue,
@@ -183,5 +186,49 @@ describe("animals in a Hof file", () => {
     const garden = planImport(gardenOnly, replica, "2027-03-01");
     expect([garden.counts.animals.gone, garden.gone.filter((g) => g.collection === "hof_groups")]).toEqual([0, []]);
     expect(garden.gone.some((g) => g.collection === "hof_jobs" && replica.get("hof_jobs", g.id)?.group_id)).toBe(false);
+  });
+});
+
+describe("the animals' chores and what they give", () => {
+  it("lists the chores that say which group they are for", () => {
+    const { replica, group } = farm();
+    const hens = group("huehner").id;
+    const feed = replica.create("tasks", { title: "Hühner füttern", due: "2027-05-20", repeat: "FREQ=DAILY", hof_group: hens });
+    const muck = replica.create("tasks", { title: "Hühnerstall ausmisten", due: "2027-05-22", repeat: "FREQ=WEEKLY;BYDAY=SA", hof_group: hens });
+    replica.create("tasks", { title: "Ziegen tränken", due: "2027-05-19", hof_group: group("ziegen").id });
+    replica.create("tasks", { title: "Müll rausbringen", due: "2027-05-20" }); // no animals' chore
+    expect(choresOf(replica, hens).map((t) => t.id)).toEqual([feed, muck]);
+    // today and what is overdue, group by group in their order
+    expect(choresDue(replica, "2027-05-20").map((c) => [c.group.name, c.task.title])).toEqual([
+      ["Hühner", "Hühner füttern"],
+      ["Ziegen", "Ziegen tränken"],
+    ]);
+    expect(choresDue(replica, "2027-05-22").map((c) => c.task.title)).toContain("Hühnerstall ausmisten");
+    // a one-off chore that is done is no longer a chore; a group that is gone has none
+    replica.put("tasks", feed, { done: true });
+    expect(choresOf(replica, hens).map((t) => t.id)).toEqual([muck]);
+    replica.delete("hof_groups", hens);
+    expect(choresDue(replica, "2027-05-22").map((c) => c.group.name)).toEqual(["Ziegen"]);
+  });
+
+  it("adds up what a group gave in a season, a sum per unit", () => {
+    const { replica, seasonId, group } = farm();
+    const hens = group("huehner").id;
+    const note = (season: string, amount: number, unit: string | null, day = "2027-05-20") =>
+      replica.create("hof_log", { season_id: season, day, kind: "harvest", group_id: hens, amount, unit });
+    expect(gathered(replica, seasonId, hens)).toEqual([]);
+    note(seasonId, 7, "Eier");
+    note(seasonId, 6, "Eier", "2027-05-21");
+    note(seasonId, 0.5, "kg");
+    note(seasonId, 2, null);
+    const next = replica.create("hof_seasons", { year: 2028, name: "2028" });
+    note(next, 5, "Eier", "2028-01-02");
+    expect(gathered(replica, seasonId, hens)).toEqual([
+      { unit: "Eier", amount: 13 },
+      { unit: "kg", amount: 0.5 },
+      { unit: "", amount: 2 },
+    ]);
+    expect(gathered(replica, next, hens)).toEqual([{ unit: "Eier", amount: 5 }]);
+    expect(gathered(replica, seasonId, group("ziegen").id)).toEqual([]);
   });
 });
