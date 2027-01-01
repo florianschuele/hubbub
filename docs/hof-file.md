@@ -4,10 +4,10 @@ A Hof file carries one season's plan into the [Hof](hof.md) and out of it
 again: the plots and their areas, the crops with their windows, what grows
 where, the jobs around the beds and the animal groups.
 
-This version of Hubbub stores the **crops with their steps, the jobs and
-the notes**. Plots, plantings and animals are part of the format and are
-checked, but not stored yet: the import says how many it found, and the
-same file can be imported again when Hubbub has beds and animals.
+This version of Hubbub stores everything but the **animals**. They are part
+of the format and are checked, but not stored yet: the import says how many
+groups it found, and the same file can be imported again when Hubbub has
+them.
 
 - [`hof-file.schema.json`](../frontend/src/data/hof-file.schema.json): the
   format as a JSON Schema. It is the file the app itself checks with.
@@ -166,7 +166,10 @@ when.
 ```
 
 `from_m` and `to_m` are metres from the start of the bed; without them the
-planting takes the whole bed. `label` names the planting on the bed when
+planting takes the whole bed. `notes` is for what is about this planting
+("all under one net"): it is shown with the bed, and moves on with the
+planting when the beds rotate next year. A bed's own `notes` are for what
+is true of the bed every year. `label` names the planting on the bed when
 it differs from the crop ("Winterlauch"), and stands alone for what is no
 crop of the plan (green manure). Two plantings may use the same ground one
 after the other, never at the same time.
@@ -229,8 +232,12 @@ other (`"crop": "lauch"`), and how Hubbub knows a thing again.
   year, a late spring, and everything in the diary (ticks, harvests,
   notes).
 - What was added by hand in the app has no key and is never touched.
+- Plots and areas are the household's, not a season's: a file for another
+  year finds the same beds by their keys.
 - A planting has no key. It is known by its area, its `from_m` and its
-  `from`.
+  `from`; one that changes any of the three is a new planting, and the old
+  one counts as no longer in the file. Only plantings a file of this plan
+  brought can be removed by an import, never one made by hand.
 - The same `id` with another `season` is a new year next to the old one.
 
 So a key must stay the same when the file is corrected. Rename the title,
@@ -244,8 +251,8 @@ not the key.
    time. Anything wrong refuses the whole file, with the place
    (`crops[3].steps[1].from`) and the reason; nothing is dropped silently
    and nothing is half imported.
-2. The app says what would happen: how many crops, steps and notes are
-   new, changed, the same, or no longer in the file.
+2. The app says what would happen: how many crops, steps, notes, areas and
+   plantings are new, changed, the same, or no longer in the file.
 3. Only *Take over* stores it, as ordinary operations through the same
    rules as any other change. The app that imports does the reading; the
    file itself is never sent to Home Assistant.

@@ -5,9 +5,9 @@ plant and harvest when, and a diary of what was done and brought in. It is
 off until an admin turns it on, and then it is a tab in the panel and in the
 phone app.
 
-This is the first stage. It knows crops, their steps through the year and
-the jobs around the beds. Beds, plots, animals and a site plan come later;
-a plan that already has them can be imported now (see below).
+It knows crops, their steps through the year, the jobs around the beds, and
+the beds themselves with what grows where. Animals and a site plan come
+later; a plan that already has animals can be imported now (see below).
 
 ## Switching it on
 
@@ -56,6 +56,23 @@ five weeks: *Done* or *Leave out*. Nothing piles up.
 A job that comes with things to buy (seed, fleece) offers to put them on a
 shopping list; what is already on the list is skipped.
 
+## Beds
+
+A household has **plots**, a plot has **beds**, and a bed can lie in a
+**block** (what one fence encloses). They stay from season to season. A
+**planting** puts a crop into a bed for one season: along a stretch of it
+("from 3.5 m to 5 m") and from when to when.
+
+**Beds** shows each bed as a strip, as it is today: what is planted, what
+still waits under its cover for a planting to come, what is free again. A
+red edge means the harvest has begun. The slider moves through the year, so
+what follows what on the same ground is there to see. Tap a stretch for its
+crop, or the bed's name for everything planned in it. A step in the open
+says which bed it is for.
+
+Adults add plots, beds and plantings by hand (**+ Plot**, **+ Bed or
+area**, and **+ Planting** in a bed) or bring them with a file.
+
 ## The diary
 
 What is stored is what happened:
@@ -71,8 +88,11 @@ Notes that came with the plan are listed under *About the plan*.
 ## Next year
 
 Tap the season's name: *Copy the plan to 2028* makes a new season with the
-same crops and windows and an empty diary. Seasons stay side by side; the
-tab shows this year's.
+same crops and windows and an empty diary. With *Every planting moves one
+bed on*, the crops rotate: within each block everything moves to the next
+bed, and the last bed's plantings come round to the first. What was noted
+about a planting moves with it. Seasons stay side by side; the tab shows
+this year's.
 
 ## Who may do what
 
@@ -80,8 +100,8 @@ tab shows this year's.
 - Everyone ticks steps off, notes harvests and writes notes, and takes back
   what they noted themselves.
 - The plan is an adult's: only adults import and export, add, change,
-  leave out and delete crops, steps and seasons, and take back what someone
-  else noted.
+  leave out and delete crops, steps, seasons, plots, beds and plantings,
+  and take back what someone else noted.
 - The wall tablet and the ESP32 display do not show the Hof yet.
 
 Like all of Hubbub's data, the Hof is stored in Home Assistant and is part

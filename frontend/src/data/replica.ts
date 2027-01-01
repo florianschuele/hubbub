@@ -40,6 +40,9 @@ export const COLLECTIONS: CollectionName[] = [
   "hof_crops",
   "hof_jobs",
   "hof_log",
+  "hof_plots",
+  "hof_areas",
+  "hof_plantings",
 ];
 
 type Table = Record<string, AnyRecord>;
@@ -82,12 +85,19 @@ const CASCADE: Partial<Record<CollectionName, [CollectionName, string][]>> = {
     ["hof_crops", "season_id"],
     ["hof_jobs", "season_id"],
     ["hof_log", "season_id"],
+    ["hof_plantings", "season_id"],
   ],
   hof_crops: [
     ["hof_jobs", "crop_id"],
     ["hof_log", "crop_id"],
+    ["hof_plantings", "crop_id"],
   ],
   hof_jobs: [["hof_log", "job_id"]],
+  hof_plots: [["hof_areas", "plot_id"]],
+  hof_areas: [
+    ["hof_areas", "parent_id"],
+    ["hof_plantings", "area_id"],
+  ],
 };
 
 export interface RejectedOp {

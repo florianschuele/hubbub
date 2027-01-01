@@ -235,3 +235,98 @@ def test_what_goes_takes_what_hangs_on_it() -> None:
     # a season: everything
     assert hh.apply([delete("hof_seasons", season)], ADMIN)[0].status == "applied"
     assert hh.records("hof_log") == []
+
+
+def beds(hh: Household) -> dict[str, str]:
+    """A plot with a block of two beds and a meadow."""
+    plot, _ = make(hh, "hof_plots", key="obstwiese", name="Obstwiese")
+    block, _ = make(hh, "hof_areas", plot_id=plot, key="block-a", name="Block A", kind="block")
+    bed1, _ = make(
+        hh, "hof_areas", plot_id=plot, key="beet-1", name="Beet 1", kind="bed",
+        parent_id=block, length_m=5, width_m=0.75, label="Kohl",
+    )  # fmt: skip
+    bed2, _ = make(
+        hh, "hof_areas", plot_id=plot, key="beet-2", name="Beet 2", kind="bed",
+        parent_id=block, length_m=5,
+    )  # fmt: skip
+    meadow, _ = make(hh, "hof_areas", plot_id=plot, key="wiese", name="Wiese", kind="run")
+    return {"plot": plot, "block": block, "bed1": bed1, "bed2": bed2, "meadow": meadow}
+
+
+def test_plots_areas_and_what_grows_where() -> None:
+    hh, ids = farm()
+    plan_ids = plan(hh)
+    where = beds(hh)
+    season, leek = plan_ids["season"], plan_ids["leek"]
+    mia = Principal(Role.MEMBER, ids["mia"])
+
+    def plant(principal: Principal = ADMIN, **fields: object) -> str:
+        base = {"season_id": season, "area_id": where["bed1"], "crop_id": leek} | fields
+        window = {"from": "05-01", "to": "11-15"} | {
+            k: base.pop(k) for k in ("from", "to") if k in base
+        }
+        return make(hh, "hof_plantings", principal, **base, **window)[1]
+
+    assert plant(from_m=3.5, to_m=5, amount="30 Pflanzen") == "applied"
+    assert plant() == "applied"  # the whole bed (whether two share ground is the app's to say)
+    assert plant(crop_id=None, label="Gründüngung", **{"from": "08-01", "to": "10-31"}) == "applied"
+    assert plant(crop_id=None) == "required:label"
+    assert plant(from_m=1) == "invalid:to_m"  # from and to come together
+    assert plant(from_m=3, to_m=3) == "invalid:to_m"
+    assert plant(from_m=3, to_m=6) == "invalid:to_m"  # the bed is 5 m long
+    assert plant(area_id=where["block"]) == "invalid_ref:area_id"  # not a bed
+    assert plant(area_id=where["meadow"]) == "invalid_ref:area_id"
+    assert plant(**{"to": "02-30"}) == "invalid:to"
+    assert plant(**{"from": "10-01", "to": "03-31"}) == "applied"  # stays over winter
+    assert plant(mia) == "forbidden"
+    other, _ = make(hh, "hof_seasons", year=2028, name="2028")
+    assert plant(season_id=other) == "invalid_ref:crop_id"  # the crop is 2027's
+
+    # areas: on their plot, a bed in a block, never deeper
+    plot2, _ = make(hh, "hof_plots", name="Hangweide")
+    assert make(hh, "hof_plots", mia, name="Mias Beet")[1] == "forbidden"
+    area = {"plot_id": plot2, "name": "Koppel 1", "kind": "run"}
+    assert make(hh, "hof_areas", **area, parent_id=where["block"])[1] == "invalid_ref:parent_id"
+    assert make(hh, "hof_areas", **area)[1] == "applied"
+    bed = {"plot_id": where["plot"], "name": "Beet 9", "kind": "bed"}
+    assert make(hh, "hof_areas", **bed, parent_id=where["bed1"])[1] == "invalid_ref:parent_id"
+    assert make(hh, "hof_areas", **bed, length_m=0)[1] == "out_of_range:length_m"
+    assert make(hh, "hof_areas", **(bed | {"kind": "field"}))[1] == "invalid:kind"
+    assert make(hh, "hof_areas", **bed, animals_from="06-31")[1] == "invalid:animals_from"
+    assert (
+        hh.apply([put("hof_areas", where["block"], parent_id=where["block"])], ADMIN)[0].error
+        == "invalid_ref:parent_id"
+    )
+    assert hh.apply([put("hof_areas", where["bed1"], plot_id=plot2)], ADMIN)[0].error == (
+        "read_only:plot_id"
+    )
+    assert hh.apply([put("hof_areas", where["bed1"], label="Wurzeln")], mia)[0].error == "forbidden"
+
+
+def test_beds_and_plantings_go_with_what_holds_them() -> None:
+    hh, _ = farm()
+    plan_ids = plan(hh)
+    where = beds(hh)
+    season, leek = plan_ids["season"], plan_ids["leek"]
+    window = {"from": "05-01", "to": "11-15"}
+    for bed in ("bed1", "bed2"):
+        make(hh, "hof_plantings", season_id=season, area_id=where[bed], crop_id=leek, **window)
+    make(hh, "hof_plantings", season_id=season, area_id=where["bed2"], label="Phacelia", **window)
+    assert len(hh.records("hof_plantings")) == 3
+
+    # a crop takes its plantings, the beds stay
+    hh.apply([delete("hof_crops", leek)], ADMIN)
+    assert [p["label"] for p in hh.records("hof_plantings")] == ["Phacelia"]
+    assert len(hh.records("hof_areas")) == 4
+    # a block takes its beds, and they theirs
+    hh.apply([delete("hof_areas", where["block"])], ADMIN)
+    assert [a["key"] for a in hh.records("hof_areas")] == ["wiese"]
+    assert hh.records("hof_plantings") == []
+    # a season takes its plantings; a plot its areas
+    make(hh, "hof_areas", plot_id=where["plot"], name="Beet 3", kind="bed")
+    bed3 = hh.records("hof_areas")[-1]["id"]
+    make(hh, "hof_plantings", season_id=season, area_id=bed3, label="Salat", **window)
+    hh.apply([delete("hof_seasons", season)], ADMIN)
+    assert hh.records("hof_plantings") == []
+    hh.apply([delete("hof_plots", where["plot"])], ADMIN)
+    assert hh.records("hof_areas") == []

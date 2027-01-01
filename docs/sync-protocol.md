@@ -36,7 +36,8 @@ WebSocket (`hubbub/sync`); phones speak it over the gateway
 `members`, `shopping_lists`, `shopping_items`, `tasks`, `completions`,
 `points`, `rewards`, `redemptions`, `events`, `external_calendars`,
 `external_events`, `weather`, `meals`, `notes`, and for the Hof module
-`hof_seasons`, `hof_crops`, `hof_jobs`, `hof_log`. Field definitions live in
+`hof_seasons`, `hof_crops`, `hof_jobs`, `hof_log`, `hof_plots`, `hof_areas`,
+`hof_plantings`. Field definitions live in
 `custom_components/hubbub/domain/schema.py`.
 
 A collection can belong to a *module* that a household switches on (an admin,

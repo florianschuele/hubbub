@@ -9,12 +9,13 @@
  * Importing a file again changes what the first import created: a thing
  * is known by its `key`, a plan by the file's `id` and `season`.
  *
- * This version stores the crops with their steps, the jobs and the notes.
- * Plots, plantings and animals are checked and counted, and left for the
- * version that has beds and animals.
+ * This version stores the crops with their steps, the jobs, the notes,
+ * the plots with their areas and what grows where. Animals are checked and
+ * counted, and left for the version that has them.
  */
 
 import { cropsOf, expected, logOf, seasons, slug } from "./hof";
+import { areasOf, plotsOf } from "./hof-beds";
 import schema from "./hof-file.schema.json";
 import { checkJson, type Problem, type ProblemCode } from "./json-check";
 import type { Replica } from "./replica";
@@ -271,7 +272,24 @@ export function readHofFile(text: string): ReadResult {
 
 // ------------------------------------------------------------------ importing
 
-type HofCollection = "hof_seasons" | "hof_crops" | "hof_jobs" | "hof_log";
+type HofCollection =
+  | "hof_seasons"
+  | "hof_crops"
+  | "hof_jobs"
+  | "hof_log"
+  | "hof_plots"
+  | "hof_areas"
+  | "hof_plantings";
+/** The order the server accepts: what is pointed at before what points. */
+const IMPORT_ORDER: HofCollection[] = [
+  "hof_seasons",
+  "hof_crops",
+  "hof_jobs",
+  "hof_log",
+  "hof_plots",
+  "hof_areas",
+  "hof_plantings",
+];
 
 export interface Count {
   added: number;
@@ -290,9 +308,9 @@ export interface ImportPlan {
   puts: { collection: HofCollection; id: string; fields: Fields }[];
   /** what an earlier import of this plan created and the file no longer has */
   gone: { collection: HofCollection; id: string }[];
-  counts: { crops: Count; jobs: Count; notes: Count };
+  counts: { crops: Count; jobs: Count; notes: Count; areas: Count; plantings: Count };
   /** what this version does not store yet */
-  later: { areas: number; plantings: number; animals: number };
+  later: { animals: number };
 }
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
@@ -304,7 +322,7 @@ export function planImport(file: HofFile, replica: Replica): ImportPlan {
   const puts: ImportPlan["puts"] = [];
   const gone: ImportPlan["gone"] = [];
   const count = (): Count => ({ added: 0, changed: 0, same: 0, gone: 0 });
-  const counts = { crops: count(), jobs: count(), notes: count() };
+  const counts = { crops: count(), jobs: count(), notes: count(), areas: count(), plantings: count() };
 
   /** Write what differs; returns the record's id. */
   const put = (
@@ -341,6 +359,7 @@ export function planImport(file: HofFile, replica: Replica): ImportPlan {
 
   const crops = known ? cropsOf(replica, known.id) : [];
   const seenCrops = new Set<string>();
+  const cropIds = new Map<string, string>();
   const seenJobs = new Set<string>();
   const allJobs = known ? replica.list("hof_jobs").filter((j) => j.season_id === known.id) : [];
 
@@ -364,6 +383,7 @@ export function planImport(file: HofFile, replica: Replica): ImportPlan {
       counts.crops,
     );
     seenCrops.add(cropId);
+    cropIds.set(crop.key, cropId);
     const jobs = existing ? allJobs.filter((j) => j.crop_id === existing.id) : [];
     (crop.steps ?? []).forEach((step, index) => {
       const jobId = put(
@@ -434,6 +454,92 @@ export function planImport(file: HofFile, replica: Replica): ImportPlan {
     );
   });
 
+  // Plots and their areas are the household's, not a season's: they are
+  // found by their key whatever season a file is for. An area is looked for
+  // on its plot (the server keeps it there).
+  const plots = plotsOf(replica);
+  const areaIds = new Map<string, string>();
+  const seenAreas = new Set<string>();
+  const filePlots = new Set<string>();
+  (file.plots ?? []).forEach((plot, position) => {
+    const existing = plots.find((p) => p.key === plot.key);
+    const plotId = put("hof_plots", existing, { key: plot.key, name: plot.name, notes: plot.notes ?? null, position });
+    filePlots.add(plotId);
+    const known = existing ? areasOf(replica, existing.id) : [];
+    const areas = (plot.areas ?? []).map((area, index) => ({ area, index }));
+    // a block before the beds in it
+    for (const { area, index } of [...areas.filter((a) => !a.area.parent), ...areas.filter((a) => a.area.parent)]) {
+      const areaId = put(
+        "hof_areas",
+        known.find((a) => a.key === area.key),
+        {
+          plot_id: plotId,
+          key: area.key,
+          name: area.name,
+          kind: area.kind,
+          parent_id: area.parent ? (areaIds.get(area.parent) ?? null) : null,
+          label: area.label ?? null,
+          length_m: area.length_m ?? null,
+          width_m: area.width_m ?? null,
+          animals_from: area.animals_from ?? null,
+          notes: area.notes ?? null,
+          position: index,
+        },
+        counts.areas,
+      );
+      areaIds.set(area.key, areaId);
+      seenAreas.add(areaId);
+    }
+    for (const area of known) {
+      if (area.key && !seenAreas.has(area.id)) {
+        counts.areas.gone++;
+        // a bed of a block that goes is deleted with it
+        if (!area.parent_id || seenAreas.has(area.parent_id)) gone.push({ collection: "hof_areas", id: area.id });
+      }
+    }
+  });
+
+  // A planting has no key: it is known by its bed, where it starts along it and when.
+  const planted = known ? replica.list("hof_plantings").filter((p) => p.season_id === known.id) : [];
+  const seenPlantings = new Set<string>();
+  for (const planting of file.plantings ?? []) {
+    const areaId = areaIds.get(planting.area)!;
+    seenPlantings.add(
+      put(
+        "hof_plantings",
+        planted.find(
+          (p) =>
+            p.area_id === areaId &&
+            (p.from_m ?? null) === (planting.from_m ?? null) &&
+            p.from === planting.from &&
+            !seenPlantings.has(p.id),
+        ),
+        {
+          season_id: seasonId,
+          area_id: areaId,
+          crop_id: planting.crop ? (cropIds.get(planting.crop) ?? null) : null,
+          label: planting.label ?? null,
+          from_m: planting.from_m ?? null,
+          to_m: planting.to_m ?? null,
+          from: planting.from,
+          to: planting.to,
+          harvest_from: planting.harvest_from ?? null,
+          amount: planting.amount ?? null,
+          notes: planting.notes ?? null,
+          plan: file.id,
+        },
+        counts.plantings,
+      ),
+    );
+  }
+  for (const planting of planted) {
+    // only what an import of this plan put there; a planting made by hand stays
+    if (planting.plan === file.id && !seenPlantings.has(planting.id)) {
+      counts.plantings.gone++;
+      gone.push({ collection: "hof_plantings", id: planting.id });
+    }
+  }
+
   // Only what came from a file (it has a key) can be missing from one:
   // what was added by hand in the app is the household's own.
   for (const crop of crops) {
@@ -462,11 +568,29 @@ export function planImport(file: HofFile, replica: Replica): ImportPlan {
     puts,
     gone,
     counts,
-    later: {
-      areas: (file.plots ?? []).reduce((sum, plot) => sum + (plot.areas?.length ?? 0), 0),
-      plantings: file.plantings?.length ?? 0,
-      animals: file.animals?.length ?? 0,
-    },
+    later: { animals: file.animals?.length ?? 0 },
+  };
+}
+
+/**
+ * Crop rotation in a file: within each block (or among the beds of a plot
+ * that lie in none) every planting moves one bed on, and the last bed's
+ * come round to the first.
+ */
+export function rotateBeds(file: HofFile): HofFile {
+  const next = new Map<string, string>();
+  for (const plot of file.plots ?? []) {
+    const groups = new Map<string, string[]>();
+    for (const area of plot.areas ?? []) {
+      if (area.kind !== "bed") continue;
+      const group = area.parent ?? "";
+      groups.set(group, [...(groups.get(group) ?? []), area.key]);
+    }
+    for (const beds of groups.values()) beds.forEach((bed, index) => next.set(bed, beds[(index + 1) % beds.length]));
+  }
+  return {
+    ...file,
+    plantings: file.plantings?.map((planting) => ({ ...planting, area: next.get(planting.area) ?? planting.area })),
   };
 }
 
@@ -475,7 +599,7 @@ export const changesAnything = (plan: ImportPlan) => plan.puts.length > 0 || pla
 
 /** Do what `planImport` said; returns the season's id. */
 export function applyImport(plan: ImportPlan, replica: Replica, removeGone: boolean): string {
-  for (const collection of ["hof_seasons", "hof_crops", "hof_jobs", "hof_log"] as HofCollection[]) {
+  for (const collection of IMPORT_ORDER) {
     replica.putMany(
       collection,
       plan.puts.filter((p) => p.collection === collection).map((p) => [p.id, p.fields]),
@@ -519,6 +643,7 @@ const compact = <T extends object>(value: T): T =>
 /** A season as a file: what `planImport` reads back to the same records. */
 export function exportHofFile(replica: Replica, season: HofSeason): HofFile {
   const cropKey = keyer();
+  const cropKeys = new Map<string, string>();
   const crops: FileCrop[] = cropsOf(replica, season.id).map((crop) => {
     const stepKey = keyer();
     const steps: FileStep[] = planJobs(replica, season.id, crop.id).map((job) =>
@@ -533,8 +658,10 @@ export function exportHofFile(replica: Replica, season: HofSeason): HofFile {
         after_frost: job.after_frost ?? undefined,
       }),
     );
+    const key = cropKey(crop.key, crop.name);
+    cropKeys.set(crop.id, key);
     return compact({
-      key: cropKey(crop.key, crop.name),
+      key,
       name: crop.name,
       family: crop.family ?? undefined,
       spacing: crop.spacing ?? undefined,
@@ -560,6 +687,57 @@ export function exportHofFile(replica: Replica, season: HofSeason): HofFile {
     .filter((entry) => entry.kind === "plan" && entry.text)
     .sort((a, b) => (a.key ?? "").localeCompare(b.key ?? "", undefined, { numeric: true }))
     .map((entry) => compact({ title: entry.title ?? undefined, text: entry.text as string }));
+  // the plots with all their areas (they are the household's), and this season's plantings
+  const plotKey = keyer();
+  const areaKey = keyer();
+  const areaKeys = new Map<string, string>();
+  const plots = plotsOf(replica).map((plot) => {
+    const areas = areasOf(replica, plot.id);
+    for (const area of areas) areaKeys.set(area.id, areaKey(area.key, area.name));
+    return compact({
+      key: plotKey(plot.key, plot.name),
+      name: plot.name,
+      notes: plot.notes ?? undefined,
+      areas: areas.length
+        ? areas.map((area): FileArea =>
+            compact({
+              key: areaKeys.get(area.id)!,
+              name: area.name,
+              kind: area.kind,
+              parent: area.parent_id ? areaKeys.get(area.parent_id) : undefined,
+              label: area.label ?? undefined,
+              length_m: area.length_m ?? undefined,
+              width_m: area.width_m ?? undefined,
+              notes: area.notes ?? undefined,
+              animals_from: area.animals_from ?? undefined,
+            }),
+          )
+        : undefined,
+    });
+  });
+  const plantings: FilePlanting[] = replica
+    .list("hof_plantings")
+    .filter((p) => p.season_id === season.id && areaKeys.has(p.area_id))
+    .sort(
+      (a, b) =>
+        [...areaKeys.keys()].indexOf(a.area_id) - [...areaKeys.keys()].indexOf(b.area_id) ||
+        a.from.localeCompare(b.from) ||
+        (a.from_m ?? 0) - (b.from_m ?? 0),
+    )
+    .map((p) =>
+      compact({
+        crop: p.crop_id ? cropKeys.get(p.crop_id) : undefined,
+        label: p.label ?? (p.crop_id ? undefined : "?"),
+        area: areaKeys.get(p.area_id)!,
+        from_m: p.from_m ?? undefined,
+        to_m: p.to_m ?? undefined,
+        from: p.from,
+        to: p.to,
+        harvest_from: p.harvest_from ?? undefined,
+        amount: p.amount ?? undefined,
+        notes: p.notes ?? undefined,
+      }),
+    );
   return compact({
     format: "hubbub-hof" as const,
     version: 1 as const,
@@ -568,7 +746,9 @@ export function exportHofFile(replica: Replica, season: HofSeason): HofFile {
     season: season.year,
     last_frost: season.last_frost ?? undefined,
     notes: notes.length ? notes : undefined,
+    plots: plots.length ? plots : undefined,
     crops: crops.length ? crops : undefined,
+    plantings: plantings.length ? plantings : undefined,
     jobs: jobs.length ? jobs : undefined,
   });
 }

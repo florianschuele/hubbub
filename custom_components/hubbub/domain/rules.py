@@ -583,6 +583,82 @@ class HofPlanRules(Rules):
             raise Rejected("forbidden")
 
 
+class HofAreaRules(Rules):
+    """Plots and their areas are part of the plan: an adult's."""
+
+    def check_put(
+        self,
+        household: Household,
+        existing: Mapping[str, Any] | None,
+        values: dict[str, Any],
+        principal: Principal,
+    ) -> dict[str, Any]:
+        if not is_adult(household, principal):
+            raise Rejected("forbidden")
+        plot_id = _merged(existing, values, "plot_id")
+        if existing is not None and plot_id != existing.get("plot_id"):
+            raise Rejected("read_only:plot_id")  # an area stays on its plot
+        parent_id = _merged(existing, values, "parent_id")
+        if parent_id is not None:
+            parent = household.get("hof_areas", parent_id)
+            # one level: a bed in a block, never a block in a block (and so no circles)
+            if (
+                parent is None
+                or parent["plot_id"] != plot_id
+                or parent["parent_id"] is not None
+                or (existing is not None and parent["id"] == existing["id"])
+            ):
+                raise Rejected("invalid_ref:parent_id")
+        return values
+
+    def check_delete(
+        self, household: Household, record: Mapping[str, Any], principal: Principal
+    ) -> None:
+        if not is_adult(household, principal):
+            raise Rejected("forbidden")
+
+
+class HofPlantingRules(Rules):
+    """What is in a bed: a crop of the same season or a label, within the bed's length."""
+
+    def check_put(
+        self,
+        household: Household,
+        existing: Mapping[str, Any] | None,
+        values: dict[str, Any],
+        principal: Principal,
+    ) -> dict[str, Any]:
+        if not is_adult(household, principal):
+            raise Rejected("forbidden")
+        season_id = _merged(existing, values, "season_id")
+        if existing is not None and season_id != existing["season_id"]:
+            raise Rejected("read_only:season_id")
+        crop_id = _merged(existing, values, "crop_id")
+        if crop_id is not None:
+            crop = household.get("hof_crops", crop_id)
+            if crop is None or crop["season_id"] != season_id:
+                raise Rejected("invalid_ref:crop_id")
+        elif not (_merged(existing, values, "label") or "").strip():
+            raise Rejected("required:label")
+        area = household.get("hof_areas", _merged(existing, values, "area_id"))
+        if area is None or area["kind"] != "bed":
+            raise Rejected("invalid_ref:area_id")
+        start, end = _merged(existing, values, "from_m"), _merged(existing, values, "to_m")
+        if (start is None) != (end is None):
+            raise Rejected("invalid:to_m")
+        if start is not None and end is not None:
+            length = area["length_m"]
+            if start >= end or length is None or end > length:
+                raise Rejected("invalid:to_m")
+        return values
+
+    def check_delete(
+        self, household: Household, record: Mapping[str, Any], principal: Principal
+    ) -> None:
+        if not is_adult(household, principal):
+            raise Rejected("forbidden")
+
+
 def _is_shopping(value: Any) -> bool:
     """[{"name": "Vlies", "quantity": "10 m"}]: names up to 120, quantities up to 60 characters."""
     if not isinstance(value, list) or len(value) > 60:
@@ -658,6 +734,9 @@ RULES: dict[str, Rules] = {
     "hof_crops": HofPlanRules(),
     "hof_jobs": HofPlanRules(),
     "hof_log": HofLogRules(),
+    "hof_plots": HofAreaRules(),
+    "hof_areas": HofAreaRules(),
+    "hof_plantings": HofPlantingRules(),
     "members": MemberRules(),
     "rewards": RewardRules(),
     "shopping_items": ShoppingItemRules(),

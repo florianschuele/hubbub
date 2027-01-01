@@ -513,7 +513,12 @@ HOF_SEASONS = Collection(
     module="hof",
     write_roles=PLANNER_ROLES,
     author_field="created_by",
-    cascade={"hof_crops": "season_id", "hof_jobs": "season_id", "hof_log": "season_id"},
+    cascade={
+        "hof_crops": "season_id",
+        "hof_jobs": "season_id",
+        "hof_log": "season_id",
+        "hof_plantings": "season_id",
+    },
     fields={
         "year": Field(Kind.INT, required=True, min_value=2000, max_value=2100),
         "name": Field(Kind.STR, required=True, max_len=120),
@@ -531,7 +536,7 @@ HOF_CROPS = Collection(
     name="hof_crops",
     module="hof",
     write_roles=PLANNER_ROLES,
-    cascade={"hof_jobs": "crop_id", "hof_log": "crop_id"},
+    cascade={"hof_jobs": "crop_id", "hof_log": "crop_id", "hof_plantings": "crop_id"},
     fields={
         "season_id": Field(Kind.REF, required=True, ref="hof_seasons"),
         "key": Field(Kind.STR, max_len=64, check=_check_key),
@@ -599,6 +604,72 @@ HOF_LOG = Collection(
     },
 )
 
+# Where things grow. A household has plots, a plot has areas, and both stay
+# from season to season: a bed is the same bed next year. A bed can lie in
+# a block (what one fence encloses). A planting says what is in a bed in one
+# season: where along it, and from when to when.
+HOF_PLOTS = Collection(
+    name="hof_plots",
+    module="hof",
+    write_roles=PLANNER_ROLES,
+    cascade={"hof_areas": "plot_id"},
+    fields={
+        "key": Field(Kind.STR, max_len=64, check=_check_key),
+        "name": Field(Kind.STR, required=True, max_len=120),
+        "notes": Field(Kind.TEXT, max_len=1000),
+        "position": Field(Kind.NUM),
+    },
+)
+
+HOF_AREAS = Collection(
+    name="hof_areas",
+    module="hof",
+    write_roles=PLANNER_ROLES,
+    cascade={"hof_areas": "parent_id", "hof_plantings": "area_id"},
+    fields={
+        "plot_id": Field(Kind.REF, required=True, ref="hof_plots"),
+        "key": Field(Kind.STR, max_len=64, check=_check_key),
+        "name": Field(Kind.STR, required=True, max_len=120),
+        # bed: takes plantings. block: a group of beds. run, stall: for animals.
+        "kind": Field(Kind.ENUM, required=True, choices=("bed", "block", "run", "stall", "other")),
+        # the block a bed lies in, on the same plot
+        "parent_id": Field(Kind.REF, ref="hof_areas"),
+        # what the area is for this season, such as a bed's theme
+        "label": Field(Kind.STR, max_len=120),
+        "length_m": Field(Kind.NUM, min_value=0.01, max_value=1000),
+        "width_m": Field(Kind.NUM, min_value=0.01, max_value=1000),
+        # animals may enter from this day on
+        "animals_from": Field(Kind.STR, max_len=5, check=_check_day),
+        "notes": Field(Kind.TEXT, max_len=1000),
+        "position": Field(Kind.NUM),
+    },
+)
+
+HOF_PLANTINGS = Collection(
+    name="hof_plantings",
+    module="hof",
+    write_roles=PLANNER_ROLES,
+    fields={
+        "season_id": Field(Kind.REF, required=True, ref="hof_seasons"),
+        "area_id": Field(Kind.REF, required=True, ref="hof_areas"),
+        # empty: something that is no crop of the plan (green manure); then the label says what
+        "crop_id": Field(Kind.REF, ref="hof_crops"),
+        "label": Field(Kind.STR, max_len=120),
+        # metres from the start of the bed; both empty: the whole bed
+        "from_m": Field(Kind.NUM, min_value=0, max_value=1000),
+        "to_m": Field(Kind.NUM, min_value=0.01, max_value=1000),
+        # in the ground, both days included; "to" before "from" stays into the next year
+        "from": Field(Kind.STR, required=True, max_len=5, check=_check_day),
+        "to": Field(Kind.STR, required=True, max_len=5, check=_check_day),
+        "harvest_from": Field(Kind.STR, max_len=5, check=_check_day),
+        "amount": Field(Kind.STR, max_len=120),
+        "notes": Field(Kind.TEXT, max_len=1000),
+        # the id of the Hof file it came from (a planting has no key of its
+        # own); empty: made by hand, and no import removes it
+        "plan": Field(Kind.STR, max_len=64, check=_check_key),
+    },
+)
+
 # What a server offers, sent with every sync response as "capabilities": an
 # app shows only features its server has (the central app serves every
 # version). Add a name with every new feature; never remove one.
@@ -639,6 +710,9 @@ COLLECTIONS: dict[str, Collection] = {
         HOF_CROPS,
         HOF_JOBS,
         HOF_LOG,
+        HOF_PLOTS,
+        HOF_AREAS,
+        HOF_PLANTINGS,
     )
 }
 

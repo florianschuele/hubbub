@@ -18,8 +18,14 @@ All notable changes are listed here. The project follows semantic versioning.
     whose window passed is asked about once: done, or left out.
   - **Year**: every crop's windows across the year, today and the last
     frost.
+  - **Beds**: plots, beds and what grows where, along which stretch of a
+    bed and when. Each bed is a strip as it is today (planted, still
+    covered, free again, harvest begun), and a slider moves through the
+    year. A step in the open says which bed it is for.
   - **Diary**: ticks, harvests (set against what the plan expected) and
     notes.
+  - **Next year**: the plan is copied to a new season, and if you like
+    every planting moves one bed on within its block.
   - Everyone ticks off, harvests and notes; the plan is an adult's.
   - A job can bring things to buy and puts them on a shopping list.
   - In the panel and the phone app, in English and German. See
@@ -28,8 +34,8 @@ All notable changes are listed here. The project follows semantic versioning.
   type an existing plan into a phone. The app checks a file in full, says
   what is wrong and where, or what it would change, and only then takes it
   over. Importing a file again changes what the first import created. The
-  format also has plots, beds, what grows where and animals; those are
-  checked and counted now and stored in a later version. See
+  format also has animals; those are checked and counted now and stored in
+  a later version. See
   [docs/hof-file.md](docs/hof-file.md).
 
 ### Changed

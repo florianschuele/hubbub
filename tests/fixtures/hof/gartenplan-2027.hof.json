@@ -58,8 +58,7 @@
           "parent": "block-a",
           "label": "Kohl",
           "length_m": 5,
-          "width_m": 0.75,
-          "notes": "Alles unter einem Netz. Die Fläche für Lager- und Rosenkohl bleibt bis Juni abgedeckt."
+          "width_m": 0.75
         },
         {
           "key": "beet-2",
@@ -68,8 +67,7 @@
           "parent": "block-a",
           "label": "Wurzeln",
           "length_m": 5,
-          "width_m": 0.75,
-          "notes": "Karotten in 3 Reihen, Sellerie in 2 Reihen."
+          "width_m": 0.75
         },
         {
           "key": "beet-3",
@@ -78,8 +76,7 @@
           "parent": "block-a",
           "label": "Lauchgewächse",
           "length_m": 5,
-          "width_m": 0.75,
-          "notes": "Je 3 Reihen."
+          "width_m": 0.75
         },
         {
           "key": "beet-4",
@@ -88,8 +85,7 @@
           "parent": "block-a",
           "label": "Frühe Hülsenfrüchte",
           "length_m": 5,
-          "width_m": 0.75,
-          "notes": "Ab Juli: Winterlauch und Spätsommersalat."
+          "width_m": 0.75
         },
         {
           "key": "beet-5",
@@ -98,8 +94,7 @@
           "parent": "block-a",
           "label": "Salat und Frühkartoffeln",
           "length_m": 5,
-          "width_m": 0.75,
-          "notes": "Ab Juli auf der Kartoffelhälfte: Gründüngung."
+          "width_m": 0.75
         },
         {
           "key": "block-b",
@@ -115,8 +110,7 @@
           "parent": "block-b",
           "label": "Kartoffeln",
           "length_m": 5,
-          "width_m": 0.75,
-          "notes": "1 Reihe."
+          "width_m": 0.75
         },
         {
           "key": "beet-7",
@@ -125,8 +119,7 @@
           "parent": "block-b",
           "label": "Sommerbeet",
           "length_m": 5,
-          "width_m": 0.75,
-          "notes": "Mais und Bohnen am Nordende, damit sie nichts beschatten."
+          "width_m": 0.75
         },
         {
           "key": "beet-8",
@@ -135,8 +128,7 @@
           "parent": "block-b",
           "label": "Sommerbeet Ost",
           "length_m": 5,
-          "width_m": 0.75,
-          "notes": "Mit Beet 7 ein Maisblock. Der Kürbis darf nach Osten ins Gras ranken."
+          "width_m": 0.75
         }
       ]
     }
@@ -760,7 +752,8 @@
       "to_m": 1,
       "from": "04-01",
       "to": "07-31",
-      "amount": "5 Pflanzen"
+      "amount": "5 Pflanzen",
+      "notes": "Alles unter einem Netz. Die Fläche für Lager- und Rosenkohl bleibt bis Juni abgedeckt."
     },
     {
       "crop": "lagerkohl",
@@ -790,7 +783,8 @@
       "to_m": 1.5,
       "from": "03-16",
       "to": "08-15",
-      "amount": "3 Reihen"
+      "amount": "3 Reihen",
+      "notes": "Karotten in 3 Reihen, Sellerie in 2 Reihen."
     },
     {
       "crop": "karotten",
@@ -821,7 +815,8 @@
       "to_m": 2.5,
       "from": "03-16",
       "to": "08-31",
-      "amount": "ca. 75 Steckzwiebeln"
+      "amount": "ca. 75 Steckzwiebeln",
+      "notes": "Je 3 Reihen."
     },
     {
       "crop": "knoblauch",
@@ -851,7 +846,8 @@
       "to_m": 2.5,
       "from": "02-16",
       "to": "07-15",
-      "amount": "ca. 40 Korn"
+      "amount": "ca. 40 Korn",
+      "notes": "Ab Juli: Winterlauch und Spätsommersalat."
     },
     {
       "crop": "zuckerschoten",
@@ -893,7 +889,8 @@
       "to_m": 2.5,
       "from": "03-16",
       "to": "10-31",
-      "amount": "alle 3–4 Wochen 6 Pflanzen"
+      "amount": "alle 3–4 Wochen 6 Pflanzen",
+      "notes": "Ab Juli auf der Kartoffelhälfte: Gründüngung."
     },
     {
       "crop": "kartoffeln",
@@ -923,7 +920,8 @@
       "from": "04-16",
       "to": "09-30",
       "harvest_from": "09-01",
-      "amount": "15 Knollen"
+      "amount": "15 Knollen",
+      "notes": "1 Reihe."
     },
     {
       "crop": "mais",
@@ -933,7 +931,8 @@
       "to_m": 2,
       "from": "05-16",
       "to": "09-30",
-      "amount": "2 Reihen"
+      "amount": "2 Reihen",
+      "notes": "Mais und Bohnen am Nordende, damit sie nichts beschatten."
     },
     {
       "crop": "stangenbohnen",
@@ -963,7 +962,8 @@
       "to_m": 2,
       "from": "05-16",
       "to": "09-30",
-      "amount": "2 Reihen"
+      "amount": "2 Reihen",
+      "notes": "Mit Beet 7 ein Maisblock. Der Kürbis darf nach Osten ins Gras ranken."
     },
     {
       "crop": "kuerbis",
