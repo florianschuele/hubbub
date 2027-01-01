@@ -18,6 +18,7 @@ import {
   harvests,
   jobsOf,
   type JobView,
+  carriedJobs,
   jobViews,
   logOf,
   monthDay,
@@ -229,6 +230,11 @@ export class HubbubHofView extends LitElement {
     return picked ?? seasonOn(this.replica, this.day);
   }
 
+  /** A crop's own season: last year's, for what it left standing over the new year. */
+  private seasonOf(crop: HofCrop | undefined, shown: HofSeason): HofSeason {
+    return (crop && crop.season_id !== shown.id ? this.replica.get("hof_seasons", crop.season_id) : undefined) ?? shown;
+  }
+
   private say(text: string) {
     this.message = text;
     clearTimeout(this.messageTimer);
@@ -338,11 +344,13 @@ export class HubbubHofView extends LitElement {
     const t = this.localize;
     const now = dayNumber(season.year, this.day);
     const views = jobViews(this.replica, season, this.day);
-    const open = views.filter((v) => v.state === "now").sort((a, b) => a.window.end - b.window.end);
-    const missed = views.filter((v) => v.state === "missed" && now - v.window.end <= MISSED_DAYS);
+    // with what last year's plan left open over the new year
+    const all = [...carriedJobs(this.replica, season, this.day, MISSED_DAYS), ...views];
+    const open = all.filter((v) => v.state === "now").sort((a, b) => a.window.end - b.window.end);
+    const missed = all.filter((v) => v.state === "missed" && now - v.window.end <= MISSED_DAYS);
     const next = views.filter((v) => v.state === "next");
     const starts = [...new Set(next.map((v) => v.window.start))].slice(0, 2);
-    const recent = views
+    const recent = all
       .filter((v) => v.entry && now - dayNumber(season.year, v.entry.day) <= RECENT_DAYS)
       .sort((a, b) => b.entry!.day.localeCompare(a.entry!.day));
     const ripe = harvests(this.replica, season, this.day);
@@ -403,7 +411,7 @@ export class HubbubHofView extends LitElement {
               const rows = open.filter((v) => (v.group ? "animals" : v.job.kind) === kind);
               return rows.length
                 ? html`<p class="group ${kind}">${t(kind === "animals" ? "hof.mode.animals" : `hof.kind.${kind}`)}</p>
-                    <ul>${rows.map((v) => this.renderDue(season, v, now))}</ul>`
+                    <ul>${rows.map((v) => this.renderDue(v, now))}</ul>`
                 : nothing;
             })
           : html`<p class="empty">${next.length
@@ -418,8 +426,8 @@ export class HubbubHofView extends LitElement {
                 <span class="kind ${v.group ? "animals" : v.job.kind}"></span>
                 ${this.renderBody(v, t("hof.was_until", { day: this.fmt(season, v.window.end) }))}
                 <span class="actions">
-                  <button class="text" @click=${() => this.mark(season, v.job, "done")}>${t("hof.done")}</button>
-                  <button class="text" @click=${() => this.mark(season, v.job, "skipped")}>${t("hof.skip")}</button>
+                  <button class="text" @click=${() => this.mark(v.job, "done")}>${t("hof.done")}</button>
+                  <button class="text" @click=${() => this.mark(v.job, "skipped")}>${t("hof.skip")}</button>
                 </span>
               </li>`,
             )}</ul>
@@ -508,7 +516,7 @@ export class HubbubHofView extends LitElement {
     </div>`;
   }
 
-  private renderDue(season: HofSeason, view: JobView, now: number) {
+  private renderDue(view: JobView, now: number) {
     const t = this.localize;
     const { job, window } = view;
     const left = window.end - now;
@@ -521,7 +529,7 @@ export class HubbubHofView extends LitElement {
     const gone = Math.max(0.06, Math.min(1, (now - window.start + 1) / (window.end - window.start + 1)));
     return html`<li>
       <button class="check" aria-label=${t("hof.tick", { job: this.jobTitle(job) })}
-        @click=${() => this.mark(season, job, "done")}>✓</button>
+        @click=${() => this.mark(job, "done")}>✓</button>
       <span class="kind ${view.group ? "animals" : job.kind}"></span>
       <div class="stack">
         ${this.renderBody(view)}
@@ -1228,8 +1236,9 @@ export class HubbubHofView extends LitElement {
 
   // ------------------------------------------------------------------ doing
 
-  private mark(season: HofSeason, job: HofJob, kind: "done" | "skipped") {
-    this.replica.create("hof_log", { season_id: season.id, day: this.day, kind, job_id: job.id });
+  /** A tick is its job's season's: also for a job last year left open over the new year. */
+  private mark(job: HofJob, kind: "done" | "skipped") {
+    this.replica.create("hof_log", { season_id: job.season_id, day: this.day, kind, job_id: job.id });
   }
 
   private newSeason(year: number) {
@@ -1315,7 +1324,7 @@ export class HubbubHofView extends LitElement {
       const crop = sheet.id ? this.replica.get("hof_crops", sheet.id) : undefined;
       if (sheet.id && !crop) return nothing;
       title = crop?.name ?? t("hof.around");
-      body = this.cropSheet(season, crop, sheet);
+      body = this.cropSheet(this.seasonOf(crop, season), crop, sheet);
     } else if (sheet.type === "job") {
       title = t(sheet.id ? "hof.edit_step" : "hof.add_step");
       body = this.jobSheet(season, sheet);
@@ -1337,7 +1346,7 @@ export class HubbubHofView extends LitElement {
       const group = sheet.groupId ? this.replica.get("hof_groups", sheet.groupId) : undefined;
       if (!crop && !group) return nothing;
       title = crop ? t("hof.harvest_title", { crop: crop.name }) : t("hof.yield_title", { group: group!.name });
-      body = this.harvestSheet(season, crop, group);
+      body = this.harvestSheet(this.seasonOf(crop, season), crop, group);
     } else if (sheet.type === "note") {
       title = t("hof.add_note");
       body = this.noteSheet(season, sheet.cropId);
@@ -1408,10 +1417,10 @@ export class HubbubHofView extends LitElement {
           ${this.fmt(season, dayNumber(season.year, view.entry.day))}</span>${by ? avatar(by) : nothing}`;
     } else if (view?.state === "now") {
       state = html`<button class="check" aria-label=${t("hof.tick", { job: this.jobTitle(job) })}
-        @click=${() => this.mark(season, job, "done")}>✓</button>`;
+        @click=${() => this.mark(job, "done")}>✓</button>`;
     } else if (view?.state === "missed") {
       state = html`<span class="state missed">${t("hof.window_gone")}</span>
-        <button class="text" @click=${() => this.mark(season, job, "done")}>${t("hof.done")}</button>`;
+        <button class="text" @click=${() => this.mark(job, "done")}>${t("hof.done")}</button>`;
     } else if (view?.state === "next" && start > now) {
       state = html`<span class="state">${t("hof.from_day", { day: this.fmt(season, start) })}</span>`;
     }

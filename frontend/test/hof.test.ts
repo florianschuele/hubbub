@@ -4,6 +4,7 @@ import cases from "../../tests/fixtures/hof/due.json";
 import plan from "../../tests/fixtures/hof/gartenplan-2027.hof.json";
 import {
   barsOf,
+  carriedJobs,
   cropsOf,
   dateOf,
   dayNumber,
@@ -14,6 +15,7 @@ import {
   harvests,
   jobsOf,
   jobViews,
+  seasonBefore,
   seasonOn,
   slotOf,
   slug,
@@ -223,6 +225,63 @@ describe("words", () => {
   });
 });
 
+describe("what last year's plan left open over the new year", () => {
+  function twoYears() {
+    const { replica, seasonId, season, crop } = garden();
+    const cover = replica.create("hof_jobs", {
+      season_id: seasonId, kind: "care", title: "Winterschutz prüfen", from: "12-01", to: "01-31",
+    });
+    const late = replica.create("hof_jobs", {
+      season_id: seasonId, kind: "care", title: "Laub rechen", from: "12-01", to: "12-28",
+    });
+    const next = replica.create("hof_seasons", { year: 2028, name: "2028" });
+    return { replica, seasonId, season, crop, cover, late, next: () => replica.get("hof_seasons", next)! };
+  }
+
+  it("is last year's season only while this year's is shown", () => {
+    const { replica, seasonId, season, next } = twoYears();
+    expect(seasonBefore(replica, next(), "2028-01-10")?.id).toBe(seasonId);
+    expect(seasonBefore(replica, season(), "2028-01-10")).toBeUndefined(); // picked by hand: it is the one shown
+    expect(seasonBefore(replica, next(), "2027-12-20")).toBeUndefined(); // planning ahead
+    expect(carriedJobs(replica, season(), "2027-06-01")).toEqual([]);
+  });
+
+  it("keeps its jobs open, in the new season's days", () => {
+    const { replica, seasonId, cover, next } = twoYears();
+    const carried = carriedJobs(replica, next(), "2028-01-10");
+    expect(carried.map((v) => [v.job.title, v.state])).toEqual([["Winterschutz prüfen", "now"]]);
+    // 1 December 2027 is 31 days before 1 January 2028, and 31 January is day 30
+    expect(carried[0].window).toEqual({ start: -31, end: 30 });
+    expect(formatDay(2028, carried[0].window.start, "en-GB")).toBe("1 Dec");
+    expect(carriedJobs(replica, next(), "2028-01-31")).toHaveLength(1);
+    expect(carriedJobs(replica, next(), "2028-02-01")).toEqual([]);
+    // a tick in the new year is the old season's, like its job, and counts
+    replica.create("hof_log", { season_id: seasonId, day: "2028-01-10", kind: "done", job_id: cover });
+    expect(carriedJobs(replica, next(), "2028-01-12").map((v) => v.state)).toEqual(["done"]);
+  });
+
+  it("still shows for a few days what December missed", () => {
+    const { replica, next } = twoYears();
+    const titles = (slack: number) => carriedJobs(replica, next(), "2028-01-03", slack).map((v) => `${v.job.title}: ${v.state}`);
+    expect(titles(0)).toEqual(["Winterschutz prüfen: now"]);
+    // "Laub rechen" ended six days ago, the plan's own "Rückblick schreiben" on 31 December
+    expect(titles(10)).toEqual(["Rückblick schreiben: missed", "Laub rechen: missed", "Winterschutz prüfen: now"]);
+    expect(titles(5)).toEqual(["Rückblick schreiben: missed", "Winterschutz prüfen: now"]);
+    expect(titles(2)).toEqual(["Winterschutz prüfen: now"]);
+  });
+
+  it("keeps last year's harvests first, until their windows close", () => {
+    const { replica, next } = twoYears();
+    const salad = replica.create("hof_crops", { season_id: next().id, name: "Feldsalat", position: 0 });
+    replica.create("hof_jobs", { season_id: next().id, crop_id: salad, kind: "harvest", from: "01-01", to: "02-28" });
+    const ripe = harvests(replica, next(), "2028-01-10");
+    expect(ripe.map((h) => h.crop.name)).toEqual(["Lauch", "Rosenkohl", "Feldsalat"]);
+    expect(ripe[0].window.end).toBe(dayNumber(2028, "2028-03-31"));
+    expect(harvests(replica, next(), "2028-03-15").map((h) => h.crop.name)).toEqual(["Lauch"]);
+    expect(harvests(replica, next(), "2028-04-01")).toEqual([]);
+  });
+});
+
 describe("a record made on this device, before the server answered", () => {
   it("has no fields it was not given, and still reads as having none", () => {
     const replica = new Replica();
@@ -243,14 +302,24 @@ describe("a record made on this device, before the server answered", () => {
 describe("the cases the server shares (tests/fixtures/hof/due.json)", () => {
   it.each(cases.cases)("$name", (c) => {
     const { replica, seasonId, crop } = garden();
+    // more jobs around the beds, in the plan's year
+    for (const step of c.added ?? []) replica.create("hof_jobs", { season_id: seasonId, kind: "care", ...step });
+    if (c.next_year) {
+      // the plan once more, as the season after
+      const again = { ...(plan as HofFile), id: "gartenplan-2028", season: plan.season + 1, name: "Gartenplan 2028" };
+      applyImport(planImport(again, replica), replica, false);
+    }
     if (c.season) replica.put("hof_seasons", seasonId, c.season);
     for (const key of c.skipped ?? []) replica.put("hof_crops", crop(key).id, { skipped: true });
     const job = ([cropKey, key]: (string | null)[]) =>
       replica.list("hof_jobs").find((j) => (j.crop_id ?? null) === (cropKey ? crop(cropKey).id : null) && j.key === key)!.id;
     for (const ref of c.done ?? []) replica.create("hof_log", { season_id: seasonId, day: c.today, kind: "done", job_id: job(ref) });
     for (const ref of c.left_out ?? []) replica.create("hof_log", { season_id: seasonId, day: c.today, kind: "skipped", job_id: job(ref) });
-    const season = replica.get("hof_seasons", seasonId)!;
-    const open = jobViews(replica, season, c.today).filter((v) => v.state === "now").map((v) => v.job.title);
+    const season = seasonOn(replica, c.today)!;
+    expect(season.name).toBe(c.next_year ? "Gartenplan 2028" : "Gartenplan 2027");
+    const open = [...carriedJobs(replica, season, c.today), ...jobViews(replica, season, c.today)]
+      .filter((v) => v.state === "now")
+      .map((v) => v.job.title);
     expect(open.sort()).toEqual(c.jobs);
     expect(harvests(replica, season, c.today).map((h) => h.crop.name)).toEqual(c.harvest);
   });

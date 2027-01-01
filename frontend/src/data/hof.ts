@@ -10,6 +10,11 @@
  *
  * Days are counted within a season: 0 is 1 January of its year. A window
  * that runs into the next year simply ends after day 364.
+ *
+ * A year's plan does not end its work on 31 December. While this year's
+ * season is shown, what last year's left open over the new year (leeks to
+ * harvest until March) is still asked for: see `carriedJobs` and `harvests`.
+ * The server reckons the same way (domain/hof.py).
  */
 
 import type { Replica } from "./replica";
@@ -74,6 +79,21 @@ export function seasonOn(replica: Replica, today: string): HofSeason | undefined
   const year = Number(today.slice(0, 4));
   const all = seasons(replica);
   return all.find((s) => s.year === year) ?? all.find((s) => s.year < year) ?? all[all.length - 1];
+}
+
+/**
+ * Last year's season, while `season` is this year's: its windows that ran
+ * over the new year are still open.
+ */
+export function seasonBefore(replica: Replica, season: HofSeason, today: string): HofSeason | undefined {
+  if (season.year !== Number(today.slice(0, 4))) return undefined;
+  return seasons(replica).find((s) => s.year === season.year - 1);
+}
+
+/** A window of the season before, counted in the days of `year`: it starts before day 0. */
+function carriedWindow(before: HofSeason, year: number, window: Window): Window {
+  const shift = dayNumber(before.year, `${year}-01-01`);
+  return { start: window.start - shift, end: window.end - shift };
 }
 
 const byPosition = <T extends { position: number | null; created_at: string; id: string }>(a: T, b: T) =>
@@ -169,26 +189,53 @@ export function jobViews(replica: Replica, season: HofSeason, today: string): Jo
   );
 }
 
+/**
+ * What the season before still asks for: its jobs whose windows ran over
+ * the new year and are not over today, with where they stand (open, done,
+ * left out). With `slack`, also those that ended so many days ago, which
+ * at the turn of the year are December's. The windows are counted in the
+ * days of `season`, like its own, so one that began last December starts
+ * before day 0. Their ticks belong to the season before, like the jobs.
+ */
+export function carriedJobs(replica: Replica, season: HofSeason, today: string, slack = 0): JobView[] {
+  const before = seasonBefore(replica, season, today);
+  if (!before) return [];
+  const now = dayNumber(season.year, today);
+  return jobViews(replica, before, today)
+    .map((view) => ({ ...view, window: carriedWindow(before, season.year, view.window) }))
+    .filter((view) => view.window.end >= now - slack);
+}
+
 export interface HarvestView {
   job: HofJob;
   crop: HofCrop;
   window: Window;
 }
 
-/** The crops whose harvest window is open today. */
+/**
+ * The crops whose harvest window is open today: first what the season
+ * before left standing over the new year, then this season's. All windows
+ * are counted in the days of `season`.
+ */
 export function harvests(replica: Replica, season: HofSeason, today: string): HarvestView[] {
   const now = dayNumber(season.year, today);
-  const crops = new Map(cropsOf(replica, season.id).map((c) => [c.id, c]));
+  const before = seasonBefore(replica, season, today);
   const open: HarvestView[] = [];
-  for (const job of replica.list("hof_jobs")) {
-    if (job.season_id !== season.id || job.kind !== "harvest" || !job.crop_id) continue;
-    const crop = crops.get(job.crop_id);
-    if (!crop || crop.skipped) continue;
-    const window = windowOf(season, job);
-    if (window.start <= now && now <= window.end) open.push({ job, crop, window });
+  for (const of of before ? [before, season] : [season]) {
+    const crops = new Map(cropsOf(replica, of.id).map((c) => [c.id, c]));
+    const order = [...crops.keys()];
+    const ripe: HarvestView[] = [];
+    for (const job of replica.list("hof_jobs")) {
+      if (job.season_id !== of.id || job.kind !== "harvest" || !job.crop_id) continue;
+      const crop = crops.get(job.crop_id);
+      if (!crop || crop.skipped) continue;
+      const own = windowOf(of, job);
+      const window = of === season ? own : carriedWindow(of, season.year, own);
+      if (window.start <= now && now <= window.end) ripe.push({ job, crop, window });
+    }
+    open.push(...ripe.sort((a, b) => order.indexOf(a.crop.id) - order.indexOf(b.crop.id)));
   }
-  const order = [...crops.keys()];
-  return open.sort((a, b) => order.indexOf(a.crop.id) - order.indexOf(b.crop.id));
+  return open;
 }
 
 export interface Amount {

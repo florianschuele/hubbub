@@ -120,6 +120,7 @@ def test_windows_keys_and_amounts_are_checked() -> None:
     assert job(**{"to": "02-30"}) == "invalid:to"
     assert job(**{"from": "13-01"}) == "invalid:from"
     assert job(**{"from": "3-1"}) == "invalid:from"
+    assert job(**{"from": "03-1\u0665"}) == "invalid:from"  # a digit, but not one of ours
     assert job(**{"from": "11-01", "to": "02-28"}) == "applied"  # into the next year
     assert job(kind="watering") == "invalid:kind"
     assert job(key="Kohl früh") == "invalid:key"
@@ -213,6 +214,67 @@ def test_everyone_keeps_the_diary() -> None:
     assert hh.apply([delete("hof_log", note["id"])], ADMIN)[0].status == "applied"
 
 
+def test_nobodys_entries_are_not_everybodys() -> None:
+    """A login that is no member made nothing, so it undoes nothing (unless it is an admin)."""
+    hh, ids = farm()
+    plan_ids = plan(hh)
+    season = plan_ids["season"]
+    plot, _ = make(hh, "hof_plots", name="Hangweide")
+    run, _ = make(hh, "hof_areas", plot_id=plot, name="Koppel 1", kind="run")
+    goats, _ = make(hh, "hof_groups", name="Ziegen", areas=[run])
+    # made by an admin who is no member: nobody's
+    tick, _ = make(
+        hh, "hof_log", season_id=season, day="2027-02-20", kind="done", job_id=plan_ids["sow"]
+    )
+    move, _ = make(hh, "hof_moves", group_id=goats, day="2027-05-01", areas=[run])
+    assert hh.get("hof_log", tick)["created_by"] is None  # type: ignore[index]
+    assert hh.get("hof_moves", move)["created_by"] is None  # type: ignore[index]
+
+    guest = Principal(Role.MEMBER, member_id=None)  # a Home Assistant login linked to no member
+    assert hh.apply([put("hof_log", tick, day="2027-02-21")], guest)[0].error == "forbidden"
+    assert hh.apply([delete("hof_log", tick)], guest)[0].error == "forbidden"
+    assert hh.apply([delete("hof_moves", move)], guest)[0].error == "forbidden"
+    # its own entries are nobody's either: it notes, and an adult tidies up
+    note, status = make(
+        hh, "hof_log", guest, season_id=season, day="2027-02-20", kind="note", text="x"
+    )
+    assert status == "applied"
+    assert hh.apply([delete("hof_log", note)], guest)[0].error == "forbidden"
+    assert hh.apply([delete("hof_log", note)], Principal(Role.MEMBER, ids["tom"]))[0].error is None
+
+    # the wall tablet and an ESP32 display write nothing of the Hof
+    for screen in (WALL, Principal(Role.DISPLAY, ids["mia"]), Principal(Role.SCREEN)):
+        assert (
+            make(hh, "hof_log", screen, season_id=season, day="2027-02-20", kind="note", text="x")[
+                1
+            ]
+            == "forbidden"
+        )
+        assert make(hh, "hof_moves", screen, group_id=goats, day="2027-06-01", areas=[run])[1] == (
+            "forbidden"
+        )
+        assert hh.apply([delete("hof_log", tick)], screen)[0].error == "forbidden"
+
+
+def test_a_tick_follows_its_job_to_another_crop() -> None:
+    hh, _ = farm()
+    ids = plan(hh)
+    season = ids["season"]
+    tick, _ = make(
+        hh, "hof_log", season_id=season, day="2027-02-20", kind="done", job_id=ids["sow"]
+    )
+    kale, _ = make(hh, "hof_crops", season_id=season, key="kohl", name="Grünkohl")
+    assert hh.apply([put("hof_jobs", ids["sow"], crop_id=kale)], ADMIN)[0].error is None
+    assert hh.get("hof_log", tick)["crop_id"] == kale  # type: ignore[index]
+    # so the crop it left takes nothing of the job along
+    hh.apply([delete("hof_crops", ids["leek"])], ADMIN)
+    assert hh.get("hof_jobs", ids["sow"]) is not None
+    assert hh.get("hof_log", tick) is not None
+    # a job around the beds is about no crop, and neither is its tick
+    assert hh.apply([put("hof_jobs", ids["sow"], crop_id=None)], ADMIN)[0].error is None
+    assert hh.get("hof_log", tick)["crop_id"] is None  # type: ignore[index]
+
+
 def test_what_goes_takes_what_hangs_on_it() -> None:
     hh, _ = farm()
     ids = plan(hh)
@@ -303,6 +365,62 @@ def test_plots_areas_and_what_grows_where() -> None:
     assert hh.apply([put("hof_areas", where["bed1"], label="Wurzeln")], mia)[0].error == "forbidden"
 
 
+def test_areas_nest_one_level_and_no_deeper() -> None:
+    hh, _ = farm()
+    where = beds(hh)
+    plot = where["plot"]
+
+    def change(area: str, **fields: object) -> str | None:
+        return hh.apply([put("hof_areas", area, **fields)], ADMIN)[0].error
+
+    other, _ = make(hh, "hof_areas", plot_id=plot, name="Block B", kind="block")
+    # a block lies in nothing: not in a block, and not by becoming one later
+    assert change(where["block"], parent_id=other) == "invalid_ref:parent_id"
+    assert make(hh, "hof_areas", plot_id=plot, name="Block C", kind="block", parent_id=other)[
+        1
+    ] == ("invalid_ref:parent_id")
+    assert change(where["bed1"], kind="block") == "invalid_ref:parent_id"
+    # only a block holds anything
+    assert change(where["bed2"], parent_id=where["meadow"]) == "invalid_ref:parent_id"
+    assert change(where["meadow"], parent_id=other) is None  # a run inside a fence
+    # and what holds something stays a block
+    assert change(where["block"], kind="run") == "invalid:kind"
+    assert change(where["block"], name="Block A, am Zaun") is None
+    assert change(where["bed1"], parent_id=other) is None  # a bed moves to another block
+    assert change(where["bed2"], parent_id=None) is None
+    assert change(where["block"], kind="other") is None  # empty now
+    # however it is tried, deleting never goes deeper than a block and its beds
+    assert all(
+        hh.get("hof_areas", a["parent_id"])["parent_id"] is None  # type: ignore[index]
+        for a in hh.records("hof_areas")
+        if a["parent_id"]
+    )
+
+
+def test_a_shorter_bed_leaves_its_plantings_editable() -> None:
+    hh, _ = farm()
+    plan_ids = plan(hh)
+    where = beds(hh)
+    planting, status = make(
+        hh, "hof_plantings", season_id=plan_ids["season"], area_id=where["bed1"],
+        crop_id=plan_ids["leek"], from_m=3.5, to_m=5, **{"from": "05-01", "to": "11-15"},
+    )  # fmt: skip
+    assert status == "applied"
+
+    def change(**fields: object) -> str | None:
+        return hh.apply([put("hof_plantings", planting, **fields)], ADMIN)[0].error
+
+    assert hh.apply([put("hof_areas", where["bed1"], length_m=4)], ADMIN)[0].error is None
+    assert change(notes="Spät gepflanzt") is None
+    assert change(notes="Spät gepflanzt", area_id=where["bed1"], from_m=3.5, to_m=5) is None
+    assert change(to_m=4.5) == "invalid:to_m"  # moved, it has to fit
+    assert change(from_m=2.5, to_m=4) is None
+    # a bed that is no bed any more: its plantings wait, and cannot be moved there
+    assert hh.apply([put("hof_areas", where["bed1"], kind="other")], ADMIN)[0].error is None
+    assert change(amount="30 Pflanzen") is None
+    assert change(to_m=3.5) == "invalid_ref:area_id"
+
+
 def test_beds_and_plantings_go_with_what_holds_them() -> None:
     hh, _ = farm()
     plan_ids = plan(hh)
@@ -383,6 +501,10 @@ def test_animals_and_where_they_are() -> None:
     hh.apply([delete("hof_areas", east)], ADMIN)
     assert hh.get("hof_groups", hens)["areas"] == [north]  # type: ignore[index]
     assert hh.get("hof_moves", second)["areas"] == []  # type: ignore[index]
+    # the move happened all the same: its day can still be corrected, to nowhere it cannot be set
+    assert hh.apply([put("hof_moves", second, day="2027-06-19")], tom)[0].error is None
+    third, _ = make(hh, "hof_moves", mia, group_id=hens, day="2027-07-30", areas=[north])
+    assert hh.apply([put("hof_moves", third, areas=[])], tom)[0].error == "required:areas"
     hh.apply([delete("hof_groups", hens)], ADMIN)
     assert hh.records("hof_moves") == []
     assert hh.get("hof_jobs", lime) is None
@@ -467,6 +589,18 @@ def test_chores_and_yields_of_a_group() -> None:
     assert hh.apply([put("hof_log", eggs["id"], group_id=other)], ADMIN)[0].error == (
         "read_only:group_id"
     )
+
+    # with the Hof switched off a chore keeps its animals, but gets none
+    hh.set_modules([])
+    assert make(hh, "tasks", title="Enten füttern", hof_group=other)[1] == "module_off"
+    assert hh.apply([put("tasks", feed, hof_group=other)], ADMIN)[0].error == "module_off"
+    assert (
+        hh.apply([put("tasks", feed, title="Hühner füttern", hof_group=hens)], ADMIN)[0].error
+        is None
+    )
+    assert hh.apply([put("tasks", feed, hof_group=None)], ADMIN)[0].error is None
+    hh.set_modules(["hof"])
+    assert hh.apply([put("tasks", feed, hof_group=hens)], ADMIN)[0].error is None
 
     # a group that goes takes what it gave; its chores stay chores, for no group
     hh.apply([delete("hof_groups", hens)], ADMIN)

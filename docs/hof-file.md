@@ -106,7 +106,8 @@ A household can have several plots. Each area belongs to one plot.
 | `feature` | A landmark on the site plan: a tree, a shed. |
 | `other` | Anything else worth naming. |
 
-`parent` puts an area inside another one on the same plot. `label` is what
+`parent` puts an area inside a block on the same plot; a block itself lies
+in nothing. `label` is what
 the area is for this season (a bed's theme). `animals_from` closes an area
 to animals until that day: the ducks stay out of the beds while the plants
 are small.

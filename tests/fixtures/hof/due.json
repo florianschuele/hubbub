@@ -1,5 +1,5 @@
 {
-  "about": "What is due on a day of the plan gartenplan-2027.hof.json, after the changes each case names. Run by frontend/test/hof.test.ts and tests/domain/test_hof_due.py.",
+  "about": "What is due on a day of the plan gartenplan-2027.hof.json, after the changes each case names (season: the season's fields; skipped: crops left out; done, left_out: jobs marked; added: more jobs around the beds; next_year: the same plan once more as the season after). Run by frontend/test/hof.test.ts and tests/domain/test_hof_due.py.",
   "cases": [
     {
       "name": "new year: only the jobs around the beds",
@@ -152,6 +152,85 @@
         "Lauch",
         "Rosenkohl"
       ]
+    },
+    {
+      "name": "January with a plan for the new year: last year's winter windows stay open",
+      "today": "2028-01-10",
+      "next_year": true,
+      "added": [
+        {
+          "key": "winterschutz",
+          "title": "Winterschutz prüfen",
+          "from": "12-01",
+          "to": "01-31"
+        }
+      ],
+      "jobs": [
+        "Beete abstecken",
+        "Material besorgen",
+        "Saatgut und Pflanzgut bestellen",
+        "Wiese abdecken",
+        "Winterschutz prüfen",
+        "Wühlmausfallen stellen"
+      ],
+      "harvest": [
+        "Lauch",
+        "Rosenkohl"
+      ]
+    },
+    {
+      "name": "January with a plan for the new year, last year's job ticked off",
+      "today": "2028-01-10",
+      "next_year": true,
+      "added": [
+        {
+          "key": "winterschutz",
+          "title": "Winterschutz prüfen",
+          "from": "12-01",
+          "to": "01-31"
+        }
+      ],
+      "done": [
+        [
+          null,
+          "winterschutz"
+        ]
+      ],
+      "jobs": [
+        "Beete abstecken",
+        "Material besorgen",
+        "Saatgut und Pflanzgut bestellen",
+        "Wiese abdecken",
+        "Wühlmausfallen stellen"
+      ],
+      "harvest": [
+        "Lauch",
+        "Rosenkohl"
+      ]
+    },
+    {
+      "name": "April with a plan for the new year: last year's is over",
+      "today": "2028-04-10",
+      "next_year": true,
+      "added": [
+        {
+          "key": "winterschutz",
+          "title": "Winterschutz prüfen",
+          "from": "12-01",
+          "to": "01-31"
+        }
+      ],
+      "jobs": [
+        "Frühe Karotten säen",
+        "Frühkohl pflanzen",
+        "Kartoffeln vorkeimen",
+        "Salat Satz 1 pflanzen",
+        "Salat Satz 2 säen",
+        "Steckzwiebeln stecken",
+        "Winterlauch vorziehen",
+        "Zuckerschoten Satz 1 säen"
+      ],
+      "harvest": []
     }
   ]
 }

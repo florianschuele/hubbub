@@ -55,6 +55,12 @@ def load(hh: Household, plan: dict[str, Any]) -> dict[str, Any]:
 def test_the_cases_shared_with_the_app(case: dict[str, Any]) -> None:
     hh, _ = farm()
     ids = load(hh, PLAN)
+    for step in case.get("added", []):  # more jobs around the beds, in the plan's year
+        job_id, status = make(hh, "hof_jobs", season_id=ids["season"], kind="care", **step)
+        assert status == "applied"
+        ids["jobs"][(None, step["key"])] = job_id
+    if case.get("next_year"):  # the plan once more, as the season after
+        load(hh, PLAN | {"season": PLAN["season"] + 1, "name": "Gartenplan 2028"})
     if case.get("season"):
         assert (
             hh.apply([put("hof_seasons", ids["season"], **case["season"])], ADMIN)[0].error is None
@@ -71,7 +77,7 @@ def test_the_cases_shared_with_the_app(case: dict[str, Any]) -> None:
     result = hof.due(hh, date.fromisoformat(case["today"]))
     assert sorted(result.jobs) == case["jobs"]
     assert result.harvest == case["harvest"]
-    assert result.season == "Gartenplan 2027"
+    assert result.season == ("Gartenplan 2028" if case.get("next_year") else "Gartenplan 2027")
 
 
 def test_the_job_that_runs_out_first_comes_first() -> None:
@@ -107,6 +113,67 @@ def test_nothing_without_a_season_and_the_season_to_go_by() -> None:
     assert hof.season_on(hh, date(2027, 6, 1))["id"] == old  # type: ignore[index]
     assert hof.season_on(hh, date(2028, 1, 1))["id"] == new  # type: ignore[index]
     assert hof.season_on(hh, date(2025, 1, 1))["id"] == old  # type: ignore[index]
+
+
+def test_what_last_season_left_open_over_the_new_year() -> None:
+    hh, _ = farm()
+    old, _ = make(hh, "hof_seasons", year=2027, name="2027")
+    leek, _ = make(hh, "hof_crops", season_id=old, name="Lauch")
+    make(
+        hh,
+        "hof_jobs",
+        season_id=old,
+        crop_id=leek,
+        kind="harvest",
+        **{"from": "09-01", "to": "03-31"},
+    )
+    cover, _ = make(
+        hh, "hof_jobs", season_id=old, kind="care", title="Winterschutz prüfen",
+        **{"from": "12-01", "to": "01-31"},
+    )  # fmt: skip
+    make(
+        hh,
+        "hof_jobs",
+        season_id=old,
+        kind="care",
+        title="Bestellen",
+        **{"from": "01-01", "to": "02-15"},
+    )
+    assert hof.due(hh, date(2028, 1, 10)).jobs == ["Winterschutz prüfen"]  # 2027 still goes
+
+    new, _ = make(hh, "hof_seasons", year=2028, name="2028")
+    salad, _ = make(hh, "hof_crops", season_id=new, name="Feldsalat")
+    make(
+        hh,
+        "hof_jobs",
+        season_id=new,
+        crop_id=salad,
+        kind="harvest",
+        **{"from": "01-01", "to": "02-28"},
+    )
+    make(
+        hh,
+        "hof_jobs",
+        season_id=new,
+        kind="care",
+        title="Bestellen",
+        **{"from": "01-01", "to": "02-15"},
+    )
+    assert hof.season_before(hh, hh.get("hof_seasons", new), date(2028, 1, 10))["id"] == old  # type: ignore[arg-type,index]
+    assert hof.season_before(hh, hh.get("hof_seasons", old), date(2028, 1, 10)) is None  # type: ignore[arg-type]
+    now = hof.due(hh, date(2028, 1, 10))
+    assert now.season == "2028"
+    assert now.jobs == ["Winterschutz prüfen", "Bestellen"]  # until 31 January, until 15 February
+    assert now.harvest == ["Lauch", "Feldsalat"]  # last season's first
+    assert hof.due(hh, date(2028, 2, 1)).jobs == ["Bestellen"]
+    assert hof.due(hh, date(2028, 4, 1)).harvest == []
+    # ticked off in the new year, it is done: the tick is the old season's, like the job
+    _, status = make(hh, "hof_log", season_id=old, day="2028-01-10", kind="done", job_id=cover)
+    assert status == "applied"
+    assert hof.due(hh, date(2028, 1, 10)).jobs == ["Bestellen"]
+    # the year after, 2027 is long over
+    make(hh, "hof_seasons", year=2029, name="2029")
+    assert hof.due(hh, date(2029, 1, 10)) == hof.Due(season="2029")
 
 
 def test_animals_that_are_due_to_move() -> None:

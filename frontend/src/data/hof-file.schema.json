@@ -180,7 +180,7 @@
         },
         "parent": {
           "$ref": "#/$defs/key",
-          "description": "The area this one lies in, on the same plot."
+          "description": "The block this area lies in, on the same plot. A block lies in nothing."
         },
         "label": {
           "type": "string",
