@@ -11,6 +11,7 @@ import {
   expected,
   formatAmount,
   formatDay,
+  groupJobs,
   harvested,
   harvests,
   jobsOf,
@@ -25,6 +26,18 @@ import {
   workload,
   yearPosition,
 } from "../data/hof";
+import {
+  daysThere,
+  restDays as restDaysOf,
+  groupsOf,
+  headcount,
+  moveDue,
+  occupants,
+  stayNow,
+  staysOf,
+  type Target,
+  targetsOf,
+} from "../data/hof-animals";
 import {
   bedGroups,
   bedsFor,
@@ -56,6 +69,7 @@ import type {
   HofArea,
   HofAreaKind,
   HofCrop,
+  HofGroup,
   HofJob,
   HofJobKind,
   HofLog,
@@ -65,12 +79,14 @@ import type {
 } from "../data/types";
 import type { Key, Localize } from "../localize";
 
-type Mode = "now" | "year" | "beds" | "diary";
-type Filter = "all" | "harvest" | "note" | "done";
+type Mode = "now" | "year" | "beds" | "animals" | "diary";
+type Filter = "all" | "harvest" | "note" | "done" | "move";
 
 type Sheet =
   | { type: "crop"; id: string | null; editing?: boolean }
-  | { type: "job"; id: string | null; cropId: string | null }
+  | { type: "job"; id: string | null; cropId: string | null; groupId?: string | null }
+  | { type: "group"; id: string; editing?: boolean }
+  | { type: "edit-group"; id: string | null }
   | { type: "new-crop" }
   | { type: "harvest"; cropId: string }
   | { type: "note"; cropId: string | null }
@@ -88,6 +104,8 @@ const MISSED_DAYS = 35;
 const RECENT_DAYS = 14;
 const LIST_KEY = "hubbub.selectedList";
 const AREA_KINDS: HofAreaKind[] = ["bed", "block", "run", "stall", "other"];
+/** A color for each group of animals, in their order. */
+const GROUP_COLORS = ["#9a7440", "#7d8a96", "#d9772a", "#8576b5", "#4a90c2", "#d1a91f", "#2f8f86", "#b5482f"];
 /** Colors for what grows in a bed, one per family; [background, text]. */
 const BED_COLORS: [string, string][] = [
   ["#2f7266", "#fff"],
@@ -155,7 +173,7 @@ export class HubbubHofView extends LitElement {
     this.me = null;
     this.isAdult = false;
     this.mode = (localStorage.getItem("hubbub.hof.mode") as Mode | null) ?? "now";
-    if (!["now", "year", "beds", "diary"].includes(this.mode)) this.mode = "now";
+    if (!["now", "year", "beds", "animals", "diary"].includes(this.mode)) this.mode = "now";
     this.kinds = new Set(KINDS);
     this.filter = "all";
   }
@@ -218,10 +236,10 @@ export class HubbubHofView extends LitElement {
         </button>
       </div>
       <div class="modes" role="tablist">
-        ${(this.hasBeds() || this.isAdult ? ["now", "year", "beds", "diary"] : ["now", "year", "diary"] as Mode[]).map(
+        ${this.modes().map(
           (mode) => html`<button role="tab" class="chip ${this.mode === mode ? "active" : ""}"
-            aria-selected=${this.mode === mode} @click=${() => this.setMode(mode as Mode)}>
-            ${t(`hof.mode.${mode as Mode}`)}</button>`,
+            aria-selected=${this.mode === mode} @click=${() => this.setMode(mode)}>
+            ${t(`hof.mode.${mode}`)}</button>`,
         )}
       </div>
       ${this.message ? html`<p class="message" role="status">${this.message}</p>` : nothing}
@@ -229,7 +247,9 @@ export class HubbubHofView extends LitElement {
         ? this.renderYear(season)
         : this.mode === "beds"
           ? this.renderBeds(season)
-          : this.mode === "diary"
+          : this.mode === "animals"
+            ? this.renderAnimals(season)
+            : this.mode === "diary"
           ? this.renderDiary(season)
           : this.renderNow(season)}
       ${this.mode === "diary"
@@ -242,6 +262,22 @@ export class HubbubHofView extends LitElement {
 
   private hasBeds(): boolean {
     return this.replica.list("hof_areas").some((area) => area.kind === "bed");
+  }
+
+  /** Beds and animals have a view once there are some, and for an adult to begin with. */
+  private modes(): Mode[] {
+    const modes: Mode[] = ["now", "year"];
+    if (this.hasBeds() || this.isAdult) modes.push("beds");
+    if (this.replica.list("hof_groups").length || this.isAdult) modes.push("animals");
+    return [...modes, "diary"];
+  }
+
+  private shortDay(iso: string): string {
+    return new Date(`${iso}T12:00:00Z`).toLocaleDateString(undefined, { day: "numeric", month: "short", timeZone: "UTC" });
+  }
+
+  private areaNames(ids: string[]): string {
+    return ids.map((id) => this.replica.get("hof_areas", id)?.name).filter(Boolean).join(", ");
   }
 
   private renderEmpty() {
@@ -282,6 +318,7 @@ export class HubbubHofView extends LitElement {
     if (ripe.length) bits.push(t(ripe.length === 1 ? "hof.one_ripe" : "hof.n_ripe", { n: String(ripe.length) }));
     // tender plants that would be due, were it not for the frost
     const frost = season.last_frost ? dayNumber(season.year, `${season.year}-${season.last_frost}`) : null;
+    const toMove = groupsOf(this.replica).filter((group) => moveDue(this.replica, group, this.day));
     const waiting =
       frost !== null && now <= frost
         ? next.filter((v) => v.job.after_frost && windowOf({ ...season, last_frost: null }, v.job).start <= now)
@@ -299,13 +336,29 @@ export class HubbubHofView extends LitElement {
             day: this.fmt(season, frost!),
           })}</p>`
         : nothing}
+      ${toMove.length
+        ? html`<section class="card">
+            <h2>${t("hof.mode.animals")}</h2>
+            <ul>${toMove.map((group) => {
+              const stay = stayNow(this.replica, group.id, this.day)!;
+              return html`<li>
+                <span class="picture">${group.picture ?? ""}</span>
+                <div class="body tap" @click=${() => (this.sheet = { type: "group", id: group.id })}>
+                  <span class="name">${t("hof.move_group", { group: group.name })}</span>
+                  <span class="meta">${t("hof.there_for", { area: this.areaNames(stay.areas), n: String(daysThere(stay, this.day)) })}</span>
+                </div>
+                <button class="chip" @click=${() => (this.sheet = { type: "group", id: group.id })}>${t("hof.move")}</button>
+              </li>`;
+            })}</ul>
+          </section>`
+        : nothing}
       <section class="card">
         <h2>${t("hof.due")}</h2>
         ${open.length
-          ? (["indoors", "outdoors", "care"] as const).map((kind) => {
-              const rows = open.filter((v) => v.job.kind === kind);
+          ? (["animals", "indoors", "outdoors", "care"] as const).map((kind) => {
+              const rows = open.filter((v) => (v.group ? "animals" : v.job.kind) === kind);
               return rows.length
-                ? html`<p class="group ${kind}">${t(`hof.kind.${kind}`)}</p>
+                ? html`<p class="group ${kind}">${t(kind === "animals" ? "hof.mode.animals" : `hof.kind.${kind}`)}</p>
                     <ul>${rows.map((v) => this.renderDue(season, v, now))}</ul>`
                 : nothing;
             })
@@ -318,7 +371,7 @@ export class HubbubHofView extends LitElement {
             <h2>${t("hof.missed")}</h2>
             <ul>${missed.map(
               (v) => html`<li>
-                <span class="kind ${v.job.kind}"></span>
+                <span class="kind ${v.group ? "animals" : v.job.kind}"></span>
                 ${this.renderBody(v, t("hof.was_until", { day: this.fmt(season, v.window.end) }))}
                 <span class="actions">
                   <button class="text" @click=${() => this.mark(season, v.job, "done")}>${t("hof.done")}</button>
@@ -353,7 +406,7 @@ export class HubbubHofView extends LitElement {
               (start) => html`<p class="when">${t("hof.from_day", { day: this.fmt(season, start) })}</p>
                 <ul>${next
                   .filter((v) => v.window.start === start)
-                  .map((v) => html`<li class="slim"><span class="kind ${v.job.kind}"></span>${this.renderBody(v)}</li>`)}</ul>`,
+                  .map((v) => html`<li class="slim"><span class="kind ${v.group ? "animals" : v.job.kind}"></span>${this.renderBody(v)}</li>`)}</ul>`,
             )}
           </section>`
         : nothing}
@@ -399,10 +452,13 @@ export class HubbubHofView extends LitElement {
   }
 
   private renderBody(view: JobView, meta?: string) {
-    const { job, crop } = view;
-    const parts = [meta, this.whereOf(view), job.note, job.optional ? this.localize("hof.optional") : undefined].filter(Boolean);
-    return html`<div class="body ${crop ? "tap" : ""}"
-      @click=${() => crop && (this.sheet = { type: "crop", id: crop.id })}>
+    const { job, crop, group } = view;
+    const parts = [meta, group?.name, this.whereOf(view), job.note, job.optional ? this.localize("hof.optional") : undefined].filter(Boolean);
+    const open = () => {
+      if (crop) this.sheet = { type: "crop", id: crop.id };
+      else if (group) this.sheet = { type: "group", id: group.id };
+    };
+    return html`<div class="body ${crop || group ? "tap" : ""}" @click=${open}>
       <span class="name">${this.jobTitle(job)}</span>
       ${parts.length ? html`<span class="meta">${parts.join(" · ")}</span>` : nothing}
     </div>`;
@@ -422,7 +478,7 @@ export class HubbubHofView extends LitElement {
     return html`<li>
       <button class="check" aria-label=${t("hof.tick", { job: this.jobTitle(job) })}
         @click=${() => this.mark(season, job, "done")}>✓</button>
-      <span class="kind ${job.kind}"></span>
+      <span class="kind ${view.group ? "animals" : job.kind}"></span>
       <div class="stack">
         ${this.renderBody(view)}
         ${job.shopping?.length
@@ -430,7 +486,7 @@ export class HubbubHofView extends LitElement {
               ${t("hof.to_list")}</button>`
           : nothing}
       </div>
-      <div class="left ${job.kind} ${left <= 7 ? "soon" : ""}">
+      <div class="left ${view.group ? "animals" : job.kind} ${left <= 7 ? "soon" : ""}">
         <span class="track"><span class="fill" style="width:${(gone * 100).toFixed(0)}%"></span></span>
         <small>${leftText}</small>
       </div>
@@ -454,7 +510,7 @@ export class HubbubHofView extends LitElement {
 
   // ------------------------------------------------------------------ year
 
-  private renderTrack(season: HofSeason, jobs: HofJob[], kinds: ReadonlySet<HofJobKind>) {
+  private renderTrack(season: HofSeason, jobs: HofJob[], kinds: ReadonlySet<HofJobKind>, animals = false) {
     const now = dayNumber(season.year, this.day);
     const frost = season.last_frost ? dayNumber(season.year, `${season.year}-${season.last_frost}`) + 1 : null;
     const inYear = now >= 0 && now <= dayNumber(season.year, `${season.year}-12-31`);
@@ -462,7 +518,7 @@ export class HubbubHofView extends LitElement {
       ${barsOf(season, jobs)
         .filter((bar) => kinds.has(bar.kind))
         .map(
-          (bar) => html`<i class="bar ${bar.kind}"
+          (bar) => html`<i class="bar ${bar.kind} ${animals ? "animals" : ""}"
             style="left:${(bar.left * 100).toFixed(2)}%;width:${(bar.width * 100).toFixed(2)}%"></i>`,
         )}
       ${frost !== null
@@ -510,6 +566,16 @@ export class HubbubHofView extends LitElement {
               ${this.renderTrack(season, around, this.kinds)}
             </button>`
           : nothing}
+        ${groupsOf(this.replica)
+          .map((group) => ({ group, jobs: groupJobs(this.replica, season.id, group.id) }))
+          .filter(({ jobs }) => jobs.length)
+          .map(
+            ({ group, jobs }, index) => html`${index === 0 ? html`<p class="sect">${t("hof.mode.animals")}</p>` : nothing}
+              <button class="crow" @click=${() => (this.sheet = { type: "group", id: group.id })}>
+                <span class="cname">${group.picture ?? ""} ${group.name}</span>
+                ${this.renderTrack(season, jobs, new Set(KINDS), true)}
+              </button>`,
+          )}
       </section>
       <p class="keyline">
         <span><i class="l-today"></i>${t("hof.today")}</span>
@@ -645,6 +711,123 @@ export class HubbubHofView extends LitElement {
     </div>`;
   }
 
+  // ------------------------------------------------------------------ animals
+
+  private groupColor(group: HofGroup): string {
+    const index = groupsOf(this.replica).findIndex((g) => g.id === group.id);
+    return GROUP_COLORS[Math.max(0, index) % GROUP_COLORS.length];
+  }
+
+  /** "resting for 12 days", "not before 25 June", "taken: hens". */
+  private targetState(target: Pick<Target, "area" | "closed" | "taken" | "rest">, season: HofSeason): string {
+    const t = this.localize;
+    if (target.closed) {
+      return t("hof.closed_until", { day: this.fmt(season, dayNumber(season.year, `${season.year}-${target.area.animals_from}`)) });
+    }
+    if (target.taken.length) return t("hof.taken_by", { names: target.taken.map((g) => g.name).join(", ") });
+    if (target.rest === undefined || target.rest === null) return t("hof.never_used");
+    return target.rest < 1 ? t("hof.rests_today") : t(target.rest === 1 ? "hof.rests_one" : "hof.rests", { n: String(target.rest) });
+  }
+
+  private renderAnimals(season: HofSeason) {
+    const t = this.localize;
+    const groups = groupsOf(this.replica);
+    if (!groups.length) {
+      return html`<section class="card">
+        <h2>${t("hof.no_animals")}</h2>
+        <p class="muted small">${t(this.isAdult ? "hof.no_animals_adult" : "hof.empty_child")}</p>
+        ${this.isAdult
+          ? html`<button class="primary" @click=${() => (this.sheet = { type: "edit-group", id: null })}>${t("hof.add_group")}</button>`
+          : nothing}
+      </section>`;
+    }
+    const today = this.day;
+    const theirs = new Set(groups.flatMap((group) => [...(group.areas ?? []), ...(stayNow(this.replica, group.id, today)?.areas ?? [])]));
+    const plots = plotsOf(this.replica)
+      .map((plot) => ({ plot, areas: this.replica.list("hof_areas").filter((a) => a.plot_id === plot.id && theirs.has(a.id)) }))
+      .filter(({ areas }) => areas.length);
+    const tile = (area: HofArea) => {
+      const here = occupants(this.replica, area.id, today);
+      if (!here.length) {
+        const state = this.targetState(
+          { area, closed: !!area.animals_from && today.slice(5) < area.animals_from, taken: [], rest: restDaysOf(this.replica, area.id, today) },
+          season,
+        );
+        return html`<div class="tile idle"><b>${area.name}</b><small>${state}</small></div>`;
+      }
+      const [first] = here;
+      const due = here.some((group) => moveDue(this.replica, group, today));
+      const stay = stayNow(this.replica, first.id, today)!;
+      return html`<button class="tile" style="--g:${this.groupColor(first)}"
+        @click=${() => (this.sheet = { type: "group", id: first.id })}>
+        <b>${area.name}</b>
+        ${here.map((group) => html`<span>${group.picture ?? ""} ${headcount(group)}</span>`)}
+        <small class=${due ? "due" : ""}>${due ? t("hof.move_due") : t("hof.since", { day: this.shortDay(stay.from) })}</small>
+      </button>`;
+    };
+    const rows = plots.flatMap(({ plot, areas }) => [
+      plots.length > 1 ? html`<p class="sect">${plot.name}</p>` : nothing,
+      ...areas.map(
+        (area) => html`<div class="crow"><span class="cname">${area.name}</span>${this.renderStays(season, area, groups)}</div>`,
+      ),
+    ]);
+    return html`
+      ${plots.map(
+        ({ plot, areas }) => html`<section class="card block">
+          <h3>${plot.name}</h3>
+          <div class="tiles">${areas.map(tile)}</div>
+        </section>`,
+      )}
+      <section class="card">
+        <h2>${t("hof.groups")}</h2>
+        <ul>${groups.map((group) => {
+          const stay = stayNow(this.replica, group.id, today);
+          const due = moveDue(this.replica, group, today);
+          const where = stay?.areas.length ? this.areaNames(stay.areas) : t("hof.nowhere");
+          return html`<li class="slim" style="--g:${this.groupColor(group)}">
+            <span class="badge">${group.picture ?? ""}</span>
+            <div class="body tap" @click=${() => (this.sheet = { type: "group", id: group.id })}>
+              <span class="name">${headcount(group)}</span>
+              <span class="meta ${due ? "due" : ""}">${[where, due ? t("hof.move_due") : stay && group.rotate_days ? t("hof.since", { day: this.shortDay(stay.from) }) : undefined].filter(Boolean).join(" · ")}</span>
+            </div>
+            <span class="muted" aria-hidden="true">›</span>
+          </li>`;
+        })}</ul>
+      </section>
+      ${rows.length
+        ? html`<section class="card chart">
+            <h2 class="chart-title">${t("hof.where_they_were")}</h2>
+            <div class="crow head"><span></span>${this.renderMonths()}</div>
+            ${rows}
+          </section>`
+        : nothing}
+      ${this.isAdult
+        ? html`<button class="text" @click=${() => (this.sheet = { type: "edit-group", id: null })}>${t("hof.add_group")}</button>`
+        : nothing}
+    `;
+  }
+
+  /** An area across the season's year: which group was in it when, up to today. */
+  private renderStays(season: HofSeason, area: HofArea, groups: HofGroup[]) {
+    const now = dayNumber(season.year, this.day);
+    const last = dayNumber(season.year, `${season.year}-12-31`);
+    const bars: TemplateResult[] = [];
+    for (const group of groups) {
+      for (const stay of staysOf(this.replica, group.id, this.day)) {
+        if (!stay.areas.includes(area.id)) continue;
+        const from = Math.max(0, dayNumber(season.year, stay.from));
+        const to = Math.min(last, now, stay.to ? dayNumber(season.year, stay.to) : now);
+        if (to < from) continue;
+        const left = yearPosition(season.year, from);
+        bars.push(html`<i class="bar stay" title=${group.name}
+          style="--g:${this.groupColor(group)};left:${(left * 100).toFixed(2)}%;width:${((yearPosition(season.year, to + 1) - left) * 100).toFixed(2)}%"></i>`);
+      }
+    }
+    return html`<span class="track">${bars}
+      ${now >= 0 && now <= last ? html`<b class="today" style="left:${(yearPosition(season.year, now + 0.5) * 100).toFixed(2)}%"></b>` : nothing}
+    </span>`;
+  }
+
   // ------------------------------------------------------------------ diary
 
   private renderDiary(season: HofSeason) {
@@ -721,6 +904,30 @@ export class HubbubHofView extends LitElement {
         </details>`,
       });
     }
+    const groups = groupsOf(this.replica);
+    const moveSlots = new Map<number, { day: string; text: string }[]>();
+    const first = `${season.year}-01-01`;
+    const lastDay = `${season.year}-12-31`;
+    for (const group of groups) {
+      for (const stay of staysOf(this.replica, group.id, this.day)) {
+        if (stay.from < first || stay.from > lastDay || !stay.areas.length) continue;
+        const slot = slotOf(season.year, dayNumber(season.year, stay.from));
+        const text = `${t("hof.move_entry", { group: group.name, area: this.areaNames(stay.areas) })}, ${this.shortDay(stay.from)}`;
+        moveSlots.set(slot, [...(moveSlots.get(slot) ?? []), { day: stay.from, text }]);
+      }
+    }
+    for (const moves of moveSlots.values()) {
+      moves.sort((a, b) => b.day.localeCompare(a.day));
+      items.push({
+        day: moves[0].day,
+        type: "move",
+        body: html`<details class="entry">
+          <summary><span class="tag animals">${t("hof.mode.animals")}</span>
+            ${t(moves.length === 1 ? "hof.one_move" : "hof.n_moves", { n: String(moves.length) })}</summary>
+          <ul class="plain">${[...moves].reverse().map((move) => html`<li>${move.text}</li>`)}</ul>
+        </details>`,
+      });
+    }
     items.sort((a, b) => b.day.localeCompare(a.day));
     const shown = items.filter((item) => this.filter === "all" || item.type === this.filter);
 
@@ -759,7 +966,7 @@ export class HubbubHofView extends LitElement {
           </section>`
         : nothing}
       <div class="chips filters">
-        ${(["all", "harvest", "note", "done"] as Filter[]).map(
+        ${((groups.length ? ["all", "harvest", "note", "done", "move"] : ["all", "harvest", "note", "done"]) as Filter[]).map(
           (filter) => html`<button class="chip ${this.filter === filter ? "active" : ""}"
             @click=${() => (this.filter = filter)}>${t(`hof.filter.${filter}`)}</button>`,
         )}
@@ -798,12 +1005,12 @@ export class HubbubHofView extends LitElement {
    * the diary. With `rotate`, every planting moves one bed on.
    */
   private copySeason(season: HofSeason, rotate: boolean) {
-    const exported = exportHofFile(this.replica, season);
+    const exported = exportHofFile(this.replica, season, this.day);
     const file = { ...(rotate ? rotateBeds(exported) : exported), season: season.year + 1 };
     file.name = season.name.includes(String(season.year))
       ? season.name.replace(String(season.year), String(season.year + 1))
       : `${season.name} ${season.year + 1}`;
-    this.seasonId = applyImport(planImport(file, this.replica), this.replica, false);
+    this.seasonId = applyImport(planImport(file, this.replica, this.day), this.replica, false);
     this.sheet = undefined;
   }
 
@@ -826,12 +1033,12 @@ export class HubbubHofView extends LitElement {
     }
     const result = readHofFile(await file.text());
     this.sheet = result.file
-      ? { type: "import", plan: planImport(result.file, this.replica), removeGone: false }
+      ? { type: "import", plan: planImport(result.file, this.replica, this.day), removeGone: false }
       : { type: "import", problems: result.problems, removeGone: false };
   }
 
   private download(season: HofSeason) {
-    const file = exportHofFile(this.replica, season);
+    const file = exportHofFile(this.replica, season, this.day);
     const url = URL.createObjectURL(new Blob([`${JSON.stringify(file, null, 2)}\n`], { type: "application/json" }));
     const link = document.createElement("a");
     link.href = url;
@@ -872,6 +1079,16 @@ export class HubbubHofView extends LitElement {
     } else if (sheet.type === "job") {
       title = t(sheet.id ? "hof.edit_step" : "hof.add_step");
       body = this.jobSheet(season, sheet);
+    } else if (sheet.type === "group") {
+      const group = this.replica.get("hof_groups", sheet.id);
+      if (!group) return nothing;
+      title = `${group.picture ?? ""} ${headcount(group)}`.trim();
+      body = this.groupSheet(season, group, sheet);
+    } else if (sheet.type === "edit-group") {
+      const group = sheet.id ? this.replica.get("hof_groups", sheet.id) : undefined;
+      if (sheet.id && !group) return nothing;
+      title = t(group ? "hof.edit_group" : "hof.add_group");
+      body = this.editGroupSheet(group);
     } else if (sheet.type === "new-crop") {
       title = t("hof.add_crop");
       body = this.newCropSheet(season);
@@ -919,17 +1136,55 @@ export class HubbubHofView extends LitElement {
     </div>`;
   }
 
+  /** A step in a crop's or a group's sheet: what, when, and where it stands. */
+  private renderStep(season: HofSeason, job: HofJob, view: JobView | undefined, editing: boolean, crop?: HofCrop) {
+    const t = this.localize;
+    const now = dayNumber(season.year, this.day);
+    const { start } = windowOf(season, job);
+    const shift = (days: number) => {
+      const move = (md: string) => monthDay(dateOf(season.year, dayNumber(season.year, `${season.year}-${md}`) + days));
+      this.replica.put("hof_jobs", job.id, { from: move(job.from), to: move(job.to) });
+    };
+    let state: unknown = nothing;
+    if (editing) {
+      state = html`<span class="move">
+        <button aria-label=${t("hof.earlier")} title=${t("hof.earlier")} @click=${() => shift(-7)}>‹</button>
+        <button aria-label=${t("hof.later")} title=${t("hof.later")} @click=${() => shift(7)}>›</button>
+        <button aria-label=${t("hof.edit_step")} title=${t("hof.edit_step")}
+          @click=${() => (this.sheet = { type: "job", id: job.id, cropId: job.crop_id ?? null, groupId: job.group_id ?? null })}>✎</button>
+      </span>`;
+    } else if (job.kind === "harvest" && crop) {
+      state = html`<button class="chip" @click=${() => (this.sheet = { type: "harvest", cropId: crop.id })}>
+        ${t("hof.add_harvest")}</button>`;
+    } else if (view?.entry) {
+      const by = view.entry.created_by ? this.replica.get("members", view.entry.created_by) : undefined;
+      state = html`<span class="state ${view.entry.kind}">${view.entry.kind === "done" ? "✓" : t("hof.skipped")}
+          ${this.fmt(season, dayNumber(season.year, view.entry.day))}</span>${by ? avatar(by) : nothing}`;
+    } else if (view?.state === "now") {
+      state = html`<button class="check" aria-label=${t("hof.tick", { job: this.jobTitle(job) })}
+        @click=${() => this.mark(season, job, "done")}>✓</button>`;
+    } else if (view?.state === "missed") {
+      state = html`<span class="state missed">${t("hof.window_gone")}</span>
+        <button class="text" @click=${() => this.mark(season, job, "done")}>${t("hof.done")}</button>`;
+    } else if (view?.state === "next" && start > now) {
+      state = html`<span class="state">${t("hof.from_day", { day: this.fmt(season, start) })}</span>`;
+    }
+    const meta = [this.span(season, job), job.note, job.optional ? t("hof.optional") : undefined];
+    if (job.kind === "harvest" && crop && this.amounts(crop.id)) meta.push(t("hof.so_far", { amount: this.amounts(crop.id) }));
+    return html`<li>
+      <span class="kind ${job.group_id ? "animals" : job.kind}"></span>
+      <div class="body"><span class="name">${this.jobTitle(job)}</span>
+        <span class="meta">${meta.filter(Boolean).join(" · ")}</span></div>
+      ${state}
+    </li>`;
+  }
+
   private cropSheet(season: HofSeason, crop: HofCrop | undefined, sheet: Extract<Sheet, { type: "crop" }>) {
     const t = this.localize;
     const cropId = crop?.id ?? null;
     const jobs = jobsOf(this.replica, season.id, cropId);
     const views = new Map(jobViews(this.replica, season, this.day).map((v) => [v.job.id, v]));
-    const now = dayNumber(season.year, this.day);
     const notes = crop ? logOf(this.replica, season.id).filter((e) => e.kind === "note" && e.crop_id === crop.id) : [];
-    const shift = (job: HofJob, days: number) => {
-      const move = (md: string) => monthDay(dateOf(season.year, dayNumber(season.year, `${season.year}-${md}`) + days));
-      this.replica.put("hof_jobs", job.id, { from: move(job.from), to: move(job.to) });
-    };
     const plan = crop ? expected(crop) : undefined;
     const planned = plan
       ? `${
@@ -954,42 +1209,7 @@ export class HubbubHofView extends LitElement {
       <div class="mini">${this.renderMonths()}${this.renderTrack(season, jobs, new Set(KINDS))}</div>
       <h3>${t("hof.steps")}</h3>
       ${jobs.length
-        ? html`<ul>${jobs.map((job) => {
-            const view = views.get(job.id);
-            const { start } = windowOf(season, job);
-            let state: unknown = nothing;
-            if (sheet.editing) {
-              state = html`<span class="move">
-                <button aria-label=${t("hof.earlier")} title=${t("hof.earlier")} @click=${() => shift(job, -7)}>‹</button>
-                <button aria-label=${t("hof.later")} title=${t("hof.later")} @click=${() => shift(job, 7)}>›</button>
-                <button aria-label=${t("hof.edit_step")} title=${t("hof.edit_step")}
-                  @click=${() => (this.sheet = { type: "job", id: job.id, cropId })}>✎</button>
-              </span>`;
-            } else if (job.kind === "harvest" && crop) {
-              state = html`<button class="chip" @click=${() => (this.sheet = { type: "harvest", cropId: crop.id })}>
-                ${t("hof.add_harvest")}</button>`;
-            } else if (view?.entry) {
-              const by = view.entry.created_by ? this.replica.get("members", view.entry.created_by) : undefined;
-              state = html`<span class="state ${view.entry.kind}">${view.entry.kind === "done" ? "✓" : t("hof.skipped")}
-                  ${this.fmt(season, dayNumber(season.year, view.entry.day))}</span>${by ? avatar(by) : nothing}`;
-            } else if (view?.state === "now") {
-              state = html`<button class="check" aria-label=${t("hof.tick", { job: this.jobTitle(job) })}
-                @click=${() => this.mark(season, job, "done")}>✓</button>`;
-            } else if (view?.state === "missed") {
-              state = html`<span class="state missed">${t("hof.window_gone")}</span>
-                <button class="text" @click=${() => this.mark(season, job, "done")}>${t("hof.done")}</button>`;
-            } else if (view?.state === "next" && start > now) {
-              state = html`<span class="state">${t("hof.from_day", { day: this.fmt(season, start) })}</span>`;
-            }
-            const meta = [this.span(season, job), job.note, job.optional ? t("hof.optional") : undefined];
-            if (job.kind === "harvest" && crop && this.amounts(crop.id)) meta.push(t("hof.so_far", { amount: this.amounts(crop.id) }));
-            return html`<li>
-              <span class="kind ${job.kind}"></span>
-              <div class="body"><span class="name">${this.jobTitle(job)}</span>
-                <span class="meta">${meta.filter(Boolean).join(" · ")}</span></div>
-              ${state}
-            </li>`;
-          })}</ul>`
+        ? html`<ul>${jobs.map((job) => this.renderStep(season, job, views.get(job.id), !!sheet.editing, crop))}</ul>`
         : html`<p class="empty">${t("hof.no_steps")}</p>`}
       ${crop && (crop.spacing || crop.notes || crop.family || planned)
         ? html`<h3>${t("hof.good_to_know")}</h3>
@@ -1037,7 +1257,8 @@ export class HubbubHofView extends LitElement {
   private jobSheet(season: HofSeason, sheet: Extract<Sheet, { type: "job" }>) {
     const t = this.localize;
     const job = sheet.id ? this.replica.get("hof_jobs", sheet.id) : undefined;
-    const back = (): Sheet => ({ type: "crop", id: sheet.cropId, editing: true });
+    const back = (): Sheet =>
+      sheet.groupId ? { type: "group", id: sheet.groupId, editing: true } : { type: "crop", id: sheet.cropId, editing: true };
     const { year } = season;
     const from = job?.from ?? monthDay(this.day);
     const to = job?.to ?? monthDay(this.day);
@@ -1060,10 +1281,18 @@ export class HubbubHofView extends LitElement {
         after_frost: this.field("after_frost")!.checked || null,
       };
       if (job) this.replica.put("hof_jobs", job.id, fields);
-      else this.replica.create("hof_jobs", { season_id: season.id, crop_id: sheet.cropId, ...fields });
+      else {
+        this.replica.create("hof_jobs", {
+          season_id: season.id,
+          crop_id: sheet.cropId,
+          group_id: sheet.groupId ?? null,
+          ...fields,
+        });
+      }
       this.sheet = back();
     };
-    const kinds: HofJobKind[] = sheet.cropId ? KINDS : ["care", "indoors", "outdoors"];
+    // what comes round for animals has its time, and no other kind
+    const kinds: HofJobKind[] = sheet.groupId ? ["care"] : sheet.cropId ? KINDS : ["care", "indoors", "outdoors"];
     return html`<form class="form" @submit=${save}>
       <label>${t("hof.what")}
         <select name="kind">${kinds.map(
@@ -1218,6 +1447,139 @@ export class HubbubHofView extends LitElement {
           (list) => html`<option value=${list.id} ?selected=${list.id === preferred?.id}>${list.name}</option>`,
         )}</select></label>
       <div class="row end"><button class="primary" type="submit">${t("hof.put_on_list")}</button></div>
+    </form>`;
+  }
+
+  private groupSheet(season: HofSeason, group: HofGroup, sheet: Extract<Sheet, { type: "group" }>) {
+    const t = this.localize;
+    const today = this.day;
+    const stay = stayNow(this.replica, group.id, today);
+    const targets = targetsOf(this.replica, group, today);
+    const jobs = groupJobs(this.replica, season.id, group.id);
+    const views = new Map(jobViews(this.replica, season, today).map((v) => [v.job.id, v]));
+    const plots = new Map(this.replica.list("hof_plots").map((p) => [p.id, p.name]));
+    const severalPlots = plots.size > 1;
+    const put = (areas: string[], name: string) => {
+      this.replica.create("hof_moves", { group_id: group.id, day: today, areas });
+      this.say(t("hof.moved", { group: group.name, area: name }));
+      this.sheet = undefined;
+    };
+    const remove = () => {
+      if (!confirm(t("hof.confirm_delete_group", { name: group.name }))) return;
+      this.replica.delete("hof_groups", group.id);
+      this.sheet = undefined;
+    };
+    const chips = [
+      stay?.areas.length
+        ? `${this.areaNames(stay.areas)} · ${t("hof.since", { day: this.shortDay(stay.from) })}`
+        : undefined,
+      group.rotate_days ? t("hof.rotate_every", { n: String(group.rotate_days) }) : undefined,
+    ].filter(Boolean);
+    return html`
+      ${chips.length ? html`<div class="places">${chips.map((chip) => html`<span class="place">${chip}</span>`)}</div>` : nothing}
+      ${group.notes ? html`<p class="muted small">${group.notes}</p>` : nothing}
+      ${stay && moveDue(this.replica, group, today)
+        ? html`<p class="hint">${t("hof.there_for", { area: this.areaNames(stay.areas), n: String(daysThere(stay, today)) })}.
+            ${t("hof.move_due")}.</p>`
+        : nothing}
+      ${targets.length
+        ? html`<h3>${t("hof.move_to")}</h3>
+            <ul>${targets.map((target) => {
+              const state = this.targetState(target, season);
+              const blocked = target.closed || target.taken.length > 0;
+              return html`<li class="slim">
+                <div class="body"><span class="name">${target.area.name}</span>
+                  <span class="meta">${[severalPlots ? plots.get(target.area.plot_id) : undefined, state].filter(Boolean).join(" · ")}</span></div>
+                ${blocked
+                  ? nothing
+                  : html`${stay?.areas.length
+                        ? html`<button class="text" @click=${() => put([...stay.areas, target.area.id], target.area.name)}>${t("hof.also_here")}</button>`
+                        : nothing}
+                      <button class="chip" @click=${() => put([target.area.id], target.area.name)}>${t("hof.here")}</button>`}
+              </li>`;
+            })}</ul>`
+        : nothing}
+      ${jobs.length || sheet.editing
+        ? html`<h3>${t("hof.in_the_year")}</h3>
+            ${jobs.length
+              ? html`<div class="mini">${this.renderMonths()}${this.renderTrack(season, jobs, new Set(KINDS), true)}</div>
+                  <ul>${jobs.map((job) => this.renderStep(season, job, views.get(job.id), !!sheet.editing))}</ul>`
+              : html`<p class="empty">${t("hof.no_steps")}</p>`}`
+        : nothing}
+      ${this.isAdult
+        ? html`<div class="foot">
+            <button class="text" @click=${() => (this.sheet = { ...sheet, editing: !sheet.editing })}>
+              ${t(sheet.editing ? "hof.finish" : "hof.change_times")}</button>
+            <button class="text" @click=${() => (this.sheet = { type: "job", id: null, cropId: null, groupId: group.id })}>
+              ${t("hof.add_step")}</button>
+            <button class="text" @click=${() => (this.sheet = { type: "edit-group", id: group.id })}>${t("hof.edit_group")}</button>
+            <button class="text danger" @click=${remove}>${t("hof.delete_group")}</button>
+          </div>`
+        : nothing}
+    `;
+  }
+
+  private editGroupSheet(group: HofGroup | undefined) {
+    const t = this.localize;
+    const plots = plotsOf(this.replica);
+    const areas = this.replica.list("hof_areas").filter((a) => a.kind !== "bed");
+    const chosen = new Set(group?.areas ?? []);
+    const save = (event: Event) => {
+      event.preventDefault();
+      const name = this.field("name")!.value.trim();
+      if (!name) return;
+      const whole = (field: string) => {
+        const value = Math.round(Number(this.field(field)!.value));
+        return value > 0 ? value : null;
+      };
+      const picked = [...this.renderRoot.querySelectorAll<HTMLInputElement>(".sheet input[name=area]:checked")].map((box) => box.value);
+      // the order it moves on in: as it was, then what is new
+      const order = [...(group?.areas ?? []).filter((id) => picked.includes(id)), ...picked.filter((id) => !chosen.has(id))];
+      const fields = {
+        name,
+        picture: this.field("picture")!.value.trim() || null,
+        count: whole("count"),
+        unit: this.field("unit")!.value.trim() || null,
+        rotate_days: order.length >= 2 ? whole("rotate_days") : null,
+        areas: order.length ? order : null,
+      };
+      if (group) {
+        this.replica.put("hof_groups", group.id, fields);
+        this.sheet = { type: "group", id: group.id };
+      } else {
+        const position = Math.max(-1, ...groupsOf(this.replica).map((g) => g.position ?? 0)) + 1;
+        this.sheet = { type: "group", id: this.replica.create("hof_groups", { ...fields, position }) };
+      }
+    };
+    return html`<form class="form" @submit=${save}>
+      <div class="row">
+        <label>${t("hof.group_name")}<input name="name" required maxlength="120" .value=${group?.name ?? ""} /></label>
+        <label class="narrow">${t("hof.picture")}<input name="picture" maxlength="16" .value=${group?.picture ?? ""} /></label>
+      </div>
+      <div class="row">
+        <label>${t("hof.count")}<input name="count" inputmode="numeric" pattern="[0-9]*" .value=${group?.count ? String(group.count) : ""} /></label>
+        <label>${t("hof.count_unit")}<input name="unit" maxlength="30" .value=${group?.unit ?? ""} /></label>
+      </div>
+      <h3>${t("hof.group_areas")}</h3>
+      ${areas.length
+        ? plots.map((plot) => {
+            const here = areas.filter((a) => a.plot_id === plot.id);
+            return here.length
+              ? html`${plots.length > 1 ? html`<p class="when">${plot.name}</p>` : nothing}
+                  ${here.map(
+                    (area) => html`<label class="tick"><input type="checkbox" name="area" value=${area.id}
+                      .checked=${chosen.has(area.id)} />${area.name}</label>`,
+                  )}`
+              : nothing;
+          })
+        : html`<p class="empty">${t("hof.no_areas_yet")}</p>`}
+      <label>${t("hof.rotate_days")}<input name="rotate_days" inputmode="numeric" pattern="[0-9]*"
+        .value=${group?.rotate_days ? String(group.rotate_days) : ""} /></label>
+      <div class="row end">
+        <button type="button" class="text"
+          @click=${() => (this.sheet = group ? { type: "group", id: group.id } : undefined)}>${t("hof.cancel")}</button>
+        <button class="primary" type="submit">${t("hof.save")}</button>
+      </div>
     </form>`;
   }
 
@@ -1471,7 +1833,6 @@ export class HubbubHofView extends LitElement {
       <th>${label}</th><td>${count.added}</td><td>${count.changed}</td><td>${count.same}</td><td>${count.gone}</td>
     </tr>`;
     const gone = plan.gone.length;
-    const later = plan.later.animals;
     const changes = changesAnything(plan) && (plan.puts.length > 0 || sheet.removeGone);
     const apply = () => {
       this.seasonId = applyImport(plan, this.replica, sheet.removeGone);
@@ -1487,16 +1848,13 @@ export class HubbubHofView extends LitElement {
         <tbody>
           ${row(t("hof.crops"), plan.counts.crops)} ${row(t("hof.steps"), plan.counts.jobs)}
           ${row(t("hof.filter.note"), plan.counts.notes)} ${row(t("hof.areas"), plan.counts.areas)}
-          ${row(t("hof.plantings"), plan.counts.plantings)}
+          ${row(t("hof.plantings"), plan.counts.plantings)} ${row(t("hof.mode.animals"), plan.counts.animals)}
         </tbody>
       </table>
       ${gone
         ? html`<label class="tick"><input type="checkbox" .checked=${sheet.removeGone}
             @change=${(e: Event) => (this.sheet = { ...sheet, removeGone: (e.target as HTMLInputElement).checked })} />
             ${t("hof.remove_gone")}</label>`
-        : nothing}
-      ${later
-        ? html`<p class="hint">${t("hof.later", { animals: String(plan.later.animals) })}</p>`
         : nothing}
       <div class="row end">
         ${changes
@@ -1516,6 +1874,7 @@ export class HubbubHofView extends LitElement {
         --hof-outdoors: #5a9a45;
         --hof-harvest: #c9593d;
         --hof-care: var(--secondary-text-color, #727272);
+        --hof-animals: #2f9c91;
       }
       .indoors {
         --k: var(--hof-indoors);
@@ -1528,6 +1887,9 @@ export class HubbubHofView extends LitElement {
       }
       .care {
         --k: var(--hof-care);
+      }
+      .animals {
+        --k: var(--hof-animals);
       }
       .top {
         display: flex;
@@ -2068,6 +2430,87 @@ export class HubbubHofView extends LitElement {
         border-radius: 15px;
         font-size: 0.85rem;
         background: var(--secondary-background-color, #f5f5f5);
+      }
+
+      /* the animals */
+      .tiles {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+        gap: 8px;
+        margin-top: 8px;
+      }
+      .tile {
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        justify-content: flex-start;
+        gap: 2px;
+        min-height: 84px;
+        padding: 8px;
+        border-radius: 10px;
+        text-align: left;
+        background: color-mix(in srgb, var(--g) 22%, transparent);
+        box-shadow: inset 0 0 0 1.5px var(--g);
+      }
+      .tile.idle {
+        background: none;
+        box-shadow: none;
+        border: 1.5px dashed var(--divider-color, #e0e0e0);
+      }
+      .tile b {
+        font-size: 0.85rem;
+        font-weight: 600;
+      }
+      .tile span {
+        font-size: 0.85rem;
+      }
+      .tile small {
+        font-size: 0.72rem;
+        color: var(--secondary-text-color, #727272);
+      }
+      .due {
+        color: var(--warning-color, #e59400) !important;
+        font-weight: 600;
+      }
+      .badge {
+        flex: none;
+        width: 30px;
+        height: 30px;
+        border-radius: 8px;
+        font-size: 1.1rem;
+        line-height: 30px;
+        text-align: center;
+        background: color-mix(in srgb, var(--g) 28%, transparent);
+        box-shadow: inset 0 0 0 1.5px var(--g);
+      }
+      .picture {
+        flex: none;
+        width: 1.3em;
+        font-size: 1.3em;
+        line-height: 1;
+        text-align: center;
+      }
+      .bar.stay {
+        top: 12px;
+        height: 10px;
+        background: var(--g);
+      }
+      .bar.animals {
+        opacity: 1;
+      }
+      .chart-title {
+        padding: 4px 2px 0;
+      }
+      .chart .sect {
+        margin: 0;
+        padding: 10px 0 4px;
+        border-top: 1px solid var(--divider-color, #e0e0e0);
+        font-size: 0.8rem;
+        font-weight: 600;
+        color: var(--secondary-text-color, #727272);
+      }
+      .form label.narrow {
+        flex: 0 0 34%;
       }
 
       /* the diary */

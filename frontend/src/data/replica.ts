@@ -43,6 +43,8 @@ export const COLLECTIONS: CollectionName[] = [
   "hof_plots",
   "hof_areas",
   "hof_plantings",
+  "hof_groups",
+  "hof_moves",
 ];
 
 type Table = Record<string, AnyRecord>;
@@ -97,6 +99,10 @@ const CASCADE: Partial<Record<CollectionName, [CollectionName, string][]>> = {
   hof_areas: [
     ["hof_areas", "parent_id"],
     ["hof_plantings", "area_id"],
+  ],
+  hof_groups: [
+    ["hof_moves", "group_id"],
+    ["hof_jobs", "group_id"],
   ],
 };
 

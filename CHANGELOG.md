@@ -22,8 +22,14 @@ All notable changes are listed here. The project follows semantic versioning.
     bed and when. Each bed is a strip as it is today (planted, still
     covered, free again, harvest begun), and a slider moves through the
     year. A step in the open says which bed it is for.
-  - **Diary**: ticks, harvests (set against what the plan expected) and
-    notes.
+  - **Animals**: the groups kept and moved together, and where each is.
+    Plot by plot, who is in which run or paddock and since when, and how
+    long an empty one has rested. Moving a group shows which areas are
+    free, taken, or still closed to animals; a group can be due to move on
+    after a number of days. What comes round each year for a group
+    (shearing, a vaccination, the honey) is due like a crop's steps.
+  - **Diary**: ticks, harvests (set against what the plan expected), notes
+    and where the animals were moved.
   - **Next year**: the plan is copied to a new season, and if you like
     every planting moves one bed on within its block.
   - Everyone ticks off, harvests and notes; the plan is an adult's.
@@ -33,9 +39,8 @@ All notable changes are listed here. The project follows semantic versioning.
 - **Hof files**: a plan comes in, and goes out, as a file, so nobody has to
   type an existing plan into a phone. The app checks a file in full, says
   what is wrong and where, or what it would change, and only then takes it
-  over. Importing a file again changes what the first import created. The
-  format also has animals; those are checked and counted now and stored in
-  a later version. See
+  over. Importing a file again changes what the first import created; where
+  the animals are stays a matter of what was done, not of the file. See
   [docs/hof-file.md](docs/hof-file.md).
 
 ### Changed

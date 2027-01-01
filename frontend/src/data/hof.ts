@@ -13,7 +13,7 @@
  */
 
 import type { Replica } from "./replica";
-import type { HofCrop, HofJob, HofJobKind, HofLog, HofSeason } from "./types";
+import type { HofCrop, HofGroup, HofJob, HofJobKind, HofLog, HofSeason } from "./types";
 
 const DAY_MS = 86_400_000;
 
@@ -87,11 +87,22 @@ export function cropsOf(replica: Replica, seasonId: string): HofCrop[] {
     .sort(byPosition);
 }
 
-/** A crop's jobs (or, without a crop, the jobs around the beds), by their window. */
+/**
+ * A crop's jobs, by their window; without a crop the jobs around the beds,
+ * which are about no crop and no animals either.
+ */
 export function jobsOf(replica: Replica, seasonId: string, cropId: string | null): HofJob[] {
   return replica
     .list("hof_jobs")
-    .filter((j) => j.season_id === seasonId && (j.crop_id ?? null) === cropId)
+    .filter((j) => j.season_id === seasonId && (j.crop_id ?? null) === cropId && !j.group_id)
+    .sort((a, b) => a.from.localeCompare(b.from) || byPosition(a, b));
+}
+
+/** What comes round this season for a group of animals, by its window. */
+export function groupJobs(replica: Replica, seasonId: string, groupId: string): HofJob[] {
+  return replica
+    .list("hof_jobs")
+    .filter((j) => j.season_id === seasonId && j.group_id === groupId)
     .sort((a, b) => a.from.localeCompare(b.from) || byPosition(a, b));
 }
 
@@ -99,8 +110,10 @@ export type JobState = "done" | "skipped" | "now" | "next" | "missed";
 
 export interface JobView {
   job: HofJob;
-  /** undefined: a job around the beds */
+  /** undefined: a job around the beds, or about animals */
   crop: HofCrop | undefined;
+  /** the animals the job is about, if it is */
+  group: HofGroup | undefined;
   window: Window;
   state: JobState;
   /** the tick or the "left out", if there is one */
@@ -116,6 +129,7 @@ export interface JobView {
 export function jobViews(replica: Replica, season: HofSeason, today: string): JobView[] {
   const now = dayNumber(season.year, today);
   const crops = new Map(replica.list("hof_crops").map((c) => [c.id, c]));
+  const groups = new Map(replica.list("hof_groups").map((g) => [g.id, g]));
   const marks = new Map<string, HofLog>();
   for (const entry of replica.list("hof_log")) {
     if (entry.season_id !== season.id || !entry.job_id) continue;
@@ -131,6 +145,8 @@ export function jobViews(replica: Replica, season: HofSeason, today: string): Jo
     if (job.season_id !== season.id || job.kind === "harvest") continue;
     const crop = job.crop_id ? crops.get(job.crop_id) : undefined;
     if (job.crop_id && (!crop || crop.skipped)) continue;
+    const group = job.group_id ? groups.get(job.group_id) : undefined;
+    if (job.group_id && !group) continue;
     const window = windowOf(season, job);
     const entry = marks.get(job.id);
     const state: JobState = entry
@@ -140,7 +156,7 @@ export function jobViews(replica: Replica, season: HofSeason, today: string): Jo
         : now <= window.end
           ? "now"
           : "missed";
-    views.push({ job, crop, window, state, entry });
+    views.push({ job, crop, group, window, state, entry });
   }
   // by window, and within one window in the plan's order: its crops first, then the jobs around
   const place = (view: JobView) => view.crop?.position ?? Number.MAX_SAFE_INTEGER;

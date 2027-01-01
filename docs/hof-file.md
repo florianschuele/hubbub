@@ -4,11 +4,6 @@ A Hof file carries one season's plan into the [Hof](hof.md) and out of it
 again: the plots and their areas, the crops with their windows, what grows
 where, the jobs around the beds and the animal groups.
 
-This version of Hubbub stores everything but the **animals**. They are part
-of the format and are checked, but not stored yet: the import says how many
-groups it found, and the same file can be imported again when Hubbub has
-them.
-
 - [`hof-file.schema.json`](../frontend/src/data/hof-file.schema.json): the
   format as a JSON Schema. It is the file the app itself checks with.
 - [`gartenplan-2027.hof.json`](../tests/fixtures/hof/gartenplan-2027.hof.json):
@@ -206,7 +201,10 @@ A group is the animals that are kept and moved together.
 
 `areas` is where the group may be put, on any plot, in the order it moves
 on. `at` is where it is when the file is imported; a group can be in
-several areas at once (the ducks on the meadow and in Block B). With
+several areas at once (the ducks on the meadow and in Block B). A group
+that is nowhere yet is put there on the day of the import. One that
+already is somewhere stays where it is, whatever the file says: where the
+animals are is a matter of record in the app, not of the plan. With
 `rotate_days` the app says when a move is due. A group without areas (a
 dog, a cat) has only its steps. `unit` names what is counted when it is
 not animals (`"count": 2, "unit": "Völker"`).
@@ -232,8 +230,10 @@ other (`"crop": "lauch"`), and how Hubbub knows a thing again.
   year, a late spring, and everything in the diary (ticks, harvests,
   notes).
 - What was added by hand in the app has no key and is never touched.
-- Plots and areas are the household's, not a season's: a file for another
-  year finds the same beds by their keys.
+- Plots, areas and groups of animals are the household's, not a season's:
+  a file for another year finds the same beds and the same hens by their
+  keys. A file without an `animals` list says nothing about the animals,
+  and none count as missing.
 - A planting has no key. It is known by its area, its `from_m` and its
   `from`; one that changes any of the three is a new planting, and the old
   one counts as no longer in the file. Only plantings a file of this plan
@@ -251,8 +251,9 @@ not the key.
    time. Anything wrong refuses the whole file, with the place
    (`crops[3].steps[1].from`) and the reason; nothing is dropped silently
    and nothing is half imported.
-2. The app says what would happen: how many crops, steps, notes, areas and
-   plantings are new, changed, the same, or no longer in the file.
+2. The app says what would happen: how many crops, steps, notes, areas,
+   plantings and groups of animals are new, changed, the same, or no longer
+   in the file.
 3. Only *Take over* stores it, as ordinary operations through the same
    rules as any other change. The app that imports does the reading; the
    file itself is never sent to Home Assistant.

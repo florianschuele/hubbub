@@ -14,7 +14,10 @@ import {
 } from "../src/data/hof-file";
 import schema from "../src/data/hof-file.schema.json";
 import { checkJson } from "../src/data/json-check";
+import { groupsOf, stayNow } from "../src/data/hof-animals";
 import { Replica } from "../src/data/replica";
+
+const areaKeys = (replica: Replica, ids: string[] | null) => (ids ?? []).map((id) => replica.get("hof_areas", id)?.key);
 
 const text = (change?: (file: HofFile) => void): string => {
   const file = structuredClone(plan) as HofFile;
@@ -90,7 +93,7 @@ describe("reading a Hof file", () => {
 describe("importing a Hof file", () => {
   const imported = () => {
     const replica = new Replica();
-    const first = planImport(read(), replica);
+    const first = planImport(read(), replica, "2027-01-01");
     const seasonId = applyImport(first, replica, false);
     return { replica, first, seasonId };
   };
@@ -104,8 +107,15 @@ describe("importing a Hof file", () => {
       notes: { added: 6, changed: 0, same: 0, gone: 0 },
       areas: { added: 11, changed: 0, same: 0, gone: 0 },
       plantings: { added: 22, changed: 0, same: 0, gone: 0 },
+      animals: { added: 2, changed: 0, same: 0, gone: 0 },
     });
-    expect(first.later).toEqual({ animals: 2 });
+    // the ducks are where the file says, from the day of the import; the hens are nowhere yet
+    const [ducks, hens] = groupsOf(replica);
+    expect([ducks.name, hens.name, hens.count]).toEqual(["Laufenten", "Hühner", 10]);
+    expect(areaKeys(replica, ducks.areas)).toEqual(["wiese", "block-b", "block-a"]);
+    const stay = stayNow(replica, ducks.id, "2027-01-01")!;
+    expect([stay.from, areaKeys(replica, stay.areas)]).toEqual(["2027-01-01", ["wiese"]]);
+    expect(stayNow(replica, hens.id, "2027-01-01")).toBeUndefined();
     const [plot] = replica.list("hof_plots");
     expect([plot.key, plot.name]).toEqual(["obstwiese", "Obstwiese"]);
     const areas = replica.list("hof_areas");
@@ -277,8 +287,7 @@ describe("exporting a season", () => {
     const result = readHofFile(JSON.stringify(exported));
     expect(result.problems).toEqual([]);
     expect(changesAnything(planImport(result.file!, replica))).toBe(false);
-    // what this version does not store is not in the file either
-    expect(exported.animals).toBeUndefined();
+    expect(exported.animals).toEqual((plan as HofFile).animals);
     expect(exported.plots).toEqual((plan as HofFile).plots);
     const sorted = (list: unknown[] | undefined) => (list ?? []).map((item) => JSON.stringify(item, Object.keys(item as object).sort())).sort();
     expect(sorted(exported.plantings)).toEqual(sorted((plan as HofFile).plantings));

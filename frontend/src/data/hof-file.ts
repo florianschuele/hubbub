@@ -9,13 +9,15 @@
  * Importing a file again changes what the first import created: a thing
  * is known by its `key`, a plan by the file's `id` and `season`.
  *
- * This version stores the crops with their steps, the jobs, the notes,
- * the plots with their areas and what grows where. Animals are checked and
- * counted, and left for the version that has them.
+ * Everything in a file is stored: the crops with their steps, the jobs,
+ * the notes, the plots with their areas, what grows where, and the groups
+ * of animals with what comes round for them each year.
  */
 
-import { cropsOf, expected, logOf, seasons, slug } from "./hof";
+import { cropsOf, expected, groupJobs, logOf, seasons, slug } from "./hof";
+import { groupsOf, stayNow } from "./hof-animals";
 import { areasOf, plotsOf } from "./hof-beds";
+import { localToday } from "./recurrence";
 import schema from "./hof-file.schema.json";
 import { checkJson, type Problem, type ProblemCode } from "./json-check";
 import type { Replica } from "./replica";
@@ -279,16 +281,20 @@ type HofCollection =
   | "hof_log"
   | "hof_plots"
   | "hof_areas"
-  | "hof_plantings";
+  | "hof_plantings"
+  | "hof_groups"
+  | "hof_moves";
 /** The order the server accepts: what is pointed at before what points. */
 const IMPORT_ORDER: HofCollection[] = [
   "hof_seasons",
   "hof_crops",
-  "hof_jobs",
-  "hof_log",
   "hof_plots",
   "hof_areas",
   "hof_plantings",
+  "hof_groups",
+  "hof_jobs",
+  "hof_log",
+  "hof_moves",
 ];
 
 export interface Count {
@@ -308,21 +314,23 @@ export interface ImportPlan {
   puts: { collection: HofCollection; id: string; fields: Fields }[];
   /** what an earlier import of this plan created and the file no longer has */
   gone: { collection: HofCollection; id: string }[];
-  counts: { crops: Count; jobs: Count; notes: Count; areas: Count; plantings: Count };
-  /** what this version does not store yet */
-  later: { animals: number };
+  counts: { crops: Count; jobs: Count; notes: Count; areas: Count; plantings: Count; animals: Count };
 }
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
-/** What importing the file would do to what is there; nothing is written. */
-export function planImport(file: HofFile, replica: Replica): ImportPlan {
+/**
+ * What importing the file would do to what is there; nothing is written.
+ * `today` is the day a group new to the household is put where the file
+ * says it is.
+ */
+export function planImport(file: HofFile, replica: Replica, today: string = localToday()): ImportPlan {
   const known = seasons(replica).find((s) => s.plan === file.id && s.year === file.season);
   const seasonId = known?.id ?? ulid();
   const puts: ImportPlan["puts"] = [];
   const gone: ImportPlan["gone"] = [];
   const count = (): Count => ({ added: 0, changed: 0, same: 0, gone: 0 });
-  const counts = { crops: count(), jobs: count(), notes: count(), areas: count(), plantings: count() };
+  const counts = { crops: count(), jobs: count(), notes: count(), areas: count(), plantings: count(), animals: count() };
 
   /** Write what differs; returns the record's id. */
   const put = (
@@ -409,7 +417,7 @@ export function planImport(file: HofFile, replica: Replica): ImportPlan {
     });
   });
 
-  const around = allJobs.filter((j) => !j.crop_id);
+  const around = allJobs.filter((j) => !j.crop_id && !j.group_id);
   (file.jobs ?? []).forEach((job, position) => {
     const jobId = put(
       "hof_jobs",
@@ -540,6 +548,69 @@ export function planImport(file: HofFile, replica: Replica): ImportPlan {
     }
   }
 
+  // Groups of animals are the household's too. What comes round for a group
+  // each year is a job of this season about it. A group that is nowhere yet
+  // is put where the file says it is; one that is somewhere stays there.
+  const groups = groupsOf(replica);
+  const seenGroups = new Set<string>();
+  (file.animals ?? []).forEach((animals, position) => {
+    const existing = groups.find((g) => g.key === animals.key);
+    const areas = (keys: string[] | undefined) => (keys ?? []).map((key) => areaIds.get(key)!).filter(Boolean);
+    const groupId = put(
+      "hof_groups",
+      existing,
+      {
+        key: animals.key,
+        name: animals.name,
+        picture: animals.picture ?? null,
+        count: animals.count ?? null,
+        unit: animals.unit ?? null,
+        areas: animals.areas?.length ? areas(animals.areas) : null,
+        rotate_days: animals.rotate_days ?? null,
+        notes: animals.notes ?? null,
+        position,
+      },
+      counts.animals,
+    );
+    seenGroups.add(groupId);
+    const jobs = existing ? allJobs.filter((j) => j.group_id === existing.id) : [];
+    (animals.steps ?? []).forEach((step, index) => {
+      seenJobs.add(
+        put(
+          "hof_jobs",
+          jobs.find((j) => j.key === step.key),
+          {
+            season_id: seasonId,
+            crop_id: null,
+            group_id: groupId,
+            key: step.key,
+            kind: step.kind,
+            title: step.title ?? null,
+            from: step.from,
+            to: step.to,
+            note: step.note ?? null,
+            optional: step.optional ?? null,
+            after_frost: step.after_frost ?? null,
+            shopping: null,
+            position: index,
+          },
+          counts.jobs,
+        ),
+      );
+    });
+    if (animals.at?.length && !(existing && stayNow(replica, existing.id, today))) {
+      puts.push({ collection: "hof_moves", id: ulid(), fields: { group_id: groupId, day: today, areas: areas(animals.at) } });
+    }
+  });
+  if (file.animals) {
+    for (const group of groups) {
+      if (group.key && !seenGroups.has(group.id)) {
+        gone.push({ collection: "hof_groups", id: group.id });
+        counts.animals.gone++;
+      }
+    }
+  }
+
   // Only what came from a file (it has a key) can be missing from one:
   // what was added by hand in the app is the household's own.
   for (const crop of crops) {
@@ -550,9 +621,12 @@ export function planImport(file: HofFile, replica: Replica): ImportPlan {
   }
   for (const job of allJobs) {
     if (!job.key || seenJobs.has(job.id)) continue;
+    // a file that says nothing about animals says nothing about their jobs
+    if (job.group_id && !file.animals) continue;
     counts.jobs.gone++;
-    // a job of a crop that goes is deleted with it
-    if (!job.crop_id || seenCrops.has(job.crop_id)) gone.push({ collection: "hof_jobs", id: job.id });
+    // a job of a crop or a group that goes is deleted with it
+    const holder = job.crop_id ? seenCrops.has(job.crop_id) : job.group_id ? seenGroups.has(job.group_id) : true;
+    if (holder) gone.push({ collection: "hof_jobs", id: job.id });
   }
   for (const note of notes) {
     if (note.key && !seenNotes.has(note.id)) {
@@ -568,7 +642,6 @@ export function planImport(file: HofFile, replica: Replica): ImportPlan {
     puts,
     gone,
     counts,
-    later: { animals: file.animals?.length ?? 0 },
   };
 }
 
@@ -626,7 +699,7 @@ function keyer() {
 function planJobs(replica: Replica, seasonId: string, cropId: string | null): HofJob[] {
   return replica
     .list("hof_jobs")
-    .filter((j) => j.season_id === seasonId && (j.crop_id ?? null) === cropId)
+    .filter((j) => j.season_id === seasonId && (j.crop_id ?? null) === cropId && !j.group_id)
     .sort((a, b) => (a.position ?? 0) - (b.position ?? 0) || a.from.localeCompare(b.from) || a.id.localeCompare(b.id));
 }
 
@@ -640,8 +713,11 @@ function plannedYield(crop: HofCrop): FileCrop["yield"] {
 const compact = <T extends object>(value: T): T =>
   Object.fromEntries(Object.entries(value).filter(([, v]) => v !== null && v !== undefined && v !== false)) as T;
 
-/** A season as a file: what `planImport` reads back to the same records. */
-export function exportHofFile(replica: Replica, season: HofSeason): HofFile {
+/**
+ * A season as a file: what `planImport` reads back to the same records.
+ * `today` decides where each group of animals "is".
+ */
+export function exportHofFile(replica: Replica, season: HofSeason, today: string = localToday()): HofFile {
   const cropKey = keyer();
   const cropKeys = new Map<string, string>();
   const crops: FileCrop[] = cropsOf(replica, season.id).map((crop) => {
@@ -738,6 +814,39 @@ export function exportHofFile(replica: Replica, season: HofSeason): HofFile {
         notes: p.notes ?? undefined,
       }),
     );
+  const groupKey = keyer();
+  const keysOf = (ids: string[] | null | undefined) => (ids ?? []).map((id) => areaKeys.get(id)).filter((key): key is string => !!key);
+  const animals: FileAnimals[] = groupsOf(replica).map((group) => {
+    const stepKey = keyer();
+    const steps: FileStep[] = groupJobs(replica, season.id, group.id)
+      .sort((a, b) => (a.position ?? 0) - (b.position ?? 0) || a.from.localeCompare(b.from))
+      .map((job) =>
+        compact({
+          key: stepKey(job.key, job.title ?? job.kind),
+          kind: job.kind,
+          title: job.title ?? (job.kind === "harvest" ? undefined : job.kind),
+          from: job.from,
+          to: job.to,
+          note: job.note ?? undefined,
+          optional: job.optional ?? undefined,
+          after_frost: job.after_frost ?? undefined,
+        }),
+      );
+    const areas = keysOf(group.areas);
+    const at = keysOf(stayNow(replica, group.id, today)?.areas).filter((key) => !areas.length || areas.includes(key));
+    return compact({
+      key: groupKey(group.key, group.name),
+      name: group.name,
+      picture: group.picture ?? undefined,
+      count: group.count ?? undefined,
+      unit: group.unit ?? undefined,
+      areas: areas.length ? areas : undefined,
+      at: at.length ? at : undefined,
+      rotate_days: areas.length >= 2 ? (group.rotate_days ?? undefined) : undefined,
+      notes: group.notes ?? undefined,
+      steps: steps.length ? steps : undefined,
+    });
+  });
   return compact({
     format: "hubbub-hof" as const,
     version: 1 as const,
@@ -750,5 +859,6 @@ export function exportHofFile(replica: Replica, season: HofSeason): HofFile {
     crops: crops.length ? crops : undefined,
     plantings: plantings.length ? plantings : undefined,
     jobs: jobs.length ? jobs : undefined,
+    animals: animals.length ? animals : undefined,
   });
 }
