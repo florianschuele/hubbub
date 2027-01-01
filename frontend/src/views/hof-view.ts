@@ -1,4 +1,4 @@
-import { css, html, LitElement, nothing, type TemplateResult } from "lit";
+import { css, html, LitElement, nothing, svg, type TemplateResult } from "lit";
 import { define } from "../components/define";
 
 import { avatar } from "../components/avatar";
@@ -52,6 +52,20 @@ import {
   themeOf,
 } from "../data/hof-beds";
 import {
+  boundsOf,
+  centerOf,
+  type HofShape,
+  isCircle,
+  isRect,
+  outlineOf,
+  pointsAttr,
+  rectOf,
+  rectOutline,
+  roomOf,
+  shapeOf,
+  shortLabel,
+} from "../data/hof-plan";
+import {
   applyImport,
   changesAnything,
   type Count,
@@ -95,6 +109,7 @@ type Sheet =
   | { type: "bed"; id: string }
   | { type: "planting"; areaId: string }
   | { type: "new-plot" }
+  | { type: "plot"; id: string }
   | { type: "new-area"; plotId: string }
   | { type: "import"; plan?: ImportPlan; problems?: FileProblem[]; removeGone: boolean };
 
@@ -103,7 +118,9 @@ const KINDS: HofJobKind[] = ["indoors", "outdoors", "care", "harvest"];
 const MISSED_DAYS = 35;
 const RECENT_DAYS = 14;
 const LIST_KEY = "hubbub.selectedList";
-const AREA_KINDS: HofAreaKind[] = ["bed", "block", "run", "stall", "other"];
+const AREA_KINDS: HofAreaKind[] = ["bed", "block", "run", "stall", "feature", "other"];
+/** What lies above what on a site plan. */
+const PLAN_ORDER: Record<HofAreaKind, number> = { feature: 0, other: 1, run: 2, stall: 3, block: 4, bed: 5 };
 /** A color for each group of animals, in their order. */
 const GROUP_COLORS = ["#9a7440", "#7d8a96", "#d9772a", "#8576b5", "#4a90c2", "#d1a91f", "#2f8f86", "#b5482f"];
 /** Colors for what grows in a bed, one per family; [background, text]. */
@@ -629,6 +646,11 @@ export class HubbubHofView extends LitElement {
     const month = new Date(Date.UTC(2001, slot >> 1, 1)).toLocaleDateString(undefined, { month: "long", timeZone: "UTC" });
     const groups = bedGroups(this.replica, plot.id);
     const colors = this.familyColors(season);
+    const others = this.replica
+      .list("hof_areas")
+      .filter((a) => a.plot_id === plot.id && a.kind !== "bed")
+      .sort((a, b) => (a.position ?? 0) - (b.position ?? 0) || a.name.localeCompare(b.name));
+    const plan = this.renderPlan(season, plot, "beds", day, colors);
     return html`
       ${plots.length > 1
         ? html`<div class="modes" role="tablist">${plots.map(
@@ -646,6 +668,7 @@ export class HubbubHofView extends LitElement {
           ? nothing
           : html`<button class="text inline" @click=${() => (this.bedSlot = undefined)}>${t("hof.back_to_today")}</button>`}
       </section>
+      ${plan === nothing ? nothing : html`<section class="card plan-card">${plan}</section>`}
       ${groups.length
         ? groups.map(
             ({ block, beds }) => html`<section class="card block">
@@ -660,13 +683,92 @@ export class HubbubHofView extends LitElement {
             </section>`,
           )
         : html`<section class="card"><p class="empty">${t("hof.no_beds_here")}</p></section>`}
+      ${others.length
+        ? html`<section class="card">
+            <h3 class="plain-title">${t("hof.other_areas")}</h3>
+            <div class="chips">${others.map(
+              (area) => html`<button class="chip" @click=${() => (this.sheet = { type: "bed", id: area.id })}>${area.name}</button>`,
+            )}</div>
+          </section>`
+        : nothing}
       ${this.isAdult
         ? html`<div class="row">
             <button class="text" @click=${() => (this.sheet = { type: "new-area", plotId: plot.id })}>${t("hof.add_area")}</button>
+            <button class="text" @click=${() => (this.sheet = { type: "plot", id: plot.id })}>${t("hof.edit_plot")}</button>
             <button class="text" @click=${() => (this.sheet = { type: "new-plot" })}>${t("hof.add_plot")}</button>
           </div>`
         : nothing}
     `;
+  }
+
+  /**
+   * A plot's site plan, north up: its outline and every area that has a
+   * place. Among the beds, a bed shows what is in it on `day`; among the
+   * animals, an area shows who is in it. Nothing if nothing is drawn.
+   */
+  private renderPlan(
+    season: HofSeason,
+    plot: HofPlot,
+    mode: "beds" | "animals",
+    day: string,
+    colors?: (name: string) => [string, string],
+  ): TemplateResult | typeof nothing {
+    const areas = this.replica.list("hof_areas").filter((a) => a.plot_id === plot.id);
+    const box = boundsOf(plot, areas);
+    if (!box) return nothing;
+    const pad = Math.max(box.w, box.h) * 0.02 + 0.4;
+    const outline = outlineOf(plot);
+    const drawn = areas
+      .map((area) => ({ area, shape: shapeOf(area) }))
+      .filter((a): a is { area: HofArea; shape: HofShape } => !!a.shape)
+      .sort((a, b) => PLAN_ORDER[a.area.kind] - PLAN_ORDER[b.area.kind]);
+    const clamp = (value: number, low: number, high: number) => Math.max(low, Math.min(high, value));
+    const one = ({ area, shape }: { area: HofArea; shape: HofShape }) => {
+      let classes = `a ${area.kind}`;
+      let style = "";
+      let label = area.kind === "bed" ? shortLabel(area.name) : area.kind === "block" ? "" : area.name;
+      let ink = "";
+      let open: () => void = () => (this.sheet = { type: "bed", id: area.id });
+      if (mode === "beds" && area.kind === "bed") {
+        const segments = segmentsOf(this.replica, season, area, day);
+        const [planted] = segments.filter((s) => s.planting).sort((a, b) => b.to - b.from - (a.to - a.from));
+        if (planted) {
+          const [background, color] = colors!(planted.crop?.family ?? planted.crop?.name ?? planted.planting!.label ?? "");
+          style = `fill:${background}`;
+          ink = color;
+        } else if (segments.some((s) => s.state === "covered")) classes += " covered";
+      }
+      if (mode === "animals" && area.kind !== "feature") {
+        const here = occupants(this.replica, area.id, day);
+        if (here.length) {
+          classes += " taken";
+          style = `--g:${this.groupColor(here[0])}`;
+          label = here.map((group) => group.picture ?? "").join("") || label;
+          open = () => (this.sheet = { type: "group", id: here[0].id });
+        }
+      }
+      const [w, h] = roomOf(shape);
+      const [cx, cy] = centerOf(shape);
+      const size = area.kind === "bed" ? clamp(Math.min(w, h) * 0.8, 0.35, 1.4) : clamp(Math.min(w, h) * 0.28, 0.45, 1.3);
+      // a name that does not fit is left to the list below
+      const fits = label && !(isCircle(shape) && area.kind === "feature") && [...label].length * size * 0.68 <= w * 0.94 && size <= h;
+      const body = isRect(shape)
+        ? svg`<rect class=${classes} style=${style} x=${shape.x} y=${shape.y} width=${shape.w} height=${shape.h}
+            rx=${Math.min(shape.w, shape.h) * 0.12} @click=${open}><title>${area.name}</title></rect>`
+        : isCircle(shape)
+          ? svg`<circle class=${classes} style=${style} cx=${shape.cx} cy=${shape.cy} r=${shape.radius}
+              @click=${open}><title>${area.name}</title></circle>`
+          : svg`<polygon class=${classes} style=${style} points=${pointsAttr(shape.points)}
+              @click=${open}><title>${area.name}</title></polygon>`;
+      return svg`${body}${fits
+        ? svg`<text x=${cx} y=${cy} font-size=${size} style=${ink ? `fill:${ink}` : ""}>${label}</text>`
+        : nothing}`;
+    };
+    return html`<svg class="plan ${mode}" role="img" aria-label=${this.localize("hof.plan_of", { plot: plot.name })}
+      viewBox="${box.x - pad} ${box.y - pad} ${box.w + 2 * pad} ${box.h + 2 * pad}">
+      ${outline ? svg`<polygon class="outline" points=${pointsAttr(outline)} />` : nothing}
+      ${drawn.map(one)}
+    </svg>`;
   }
 
   private metres(value: number): string {
@@ -775,6 +877,7 @@ export class HubbubHofView extends LitElement {
       ${plots.map(
         ({ plot, areas }) => html`<section class="card block">
           <h3>${plot.name}</h3>
+          ${this.renderPlan(season, plot, "animals", today)}
           <div class="tiles">${areas.map(tile)}</div>
         </section>`,
       )}
@@ -1118,6 +1221,11 @@ export class HubbubHofView extends LitElement {
     } else if (sheet.type === "new-plot") {
       title = t("hof.add_plot");
       body = this.newPlotSheet();
+    } else if (sheet.type === "plot") {
+      const plot = this.replica.get("hof_plots", sheet.id);
+      if (!plot) return nothing;
+      title = plot.name;
+      body = this.plotSheet(plot);
     } else if (sheet.type === "new-area") {
       const plot = this.replica.get("hof_plots", sheet.plotId);
       if (!plot) return nothing;
@@ -1522,7 +1630,7 @@ export class HubbubHofView extends LitElement {
   private editGroupSheet(group: HofGroup | undefined) {
     const t = this.localize;
     const plots = plotsOf(this.replica);
-    const areas = this.replica.list("hof_areas").filter((a) => a.kind !== "bed");
+    const areas = this.replica.list("hof_areas").filter((a) => a.kind !== "bed" && a.kind !== "feature");
     const chosen = new Set(group?.areas ?? []);
     const save = (event: Event) => {
       event.preventDefault();
@@ -1595,6 +1703,50 @@ export class HubbubHofView extends LitElement {
       this.replica.delete("hof_areas", bed.id);
       this.sheet = undefined;
     };
+    const shape = shapeOf(bed);
+    const rect = shape && isRect(shape) ? shape : undefined;
+    const amount = (name: string) => {
+      const raw = this.field(name)!.value.trim().replace(",", ".");
+      return raw === "" ? NaN : Number(raw);
+    };
+    const place = (event: Event) => {
+      event.preventDefault();
+      const [x, y, w, h] = ["x", "y", "w", "h"].map(amount);
+      if (![x, y, w, h].every(Number.isFinite) || w <= 0 || h <= 0) return;
+      this.replica.put("hof_areas", bed.id, { shape: { x, y, w, h } });
+      this.say(t("hof.placed", { name: bed.name }));
+    };
+    const position = this.isAdult
+      ? html`<h3>${t("hof.position")}</h3>
+          ${shape && !rect
+            ? html`<p class="muted small">${t("hof.shape_from_file")}</p>`
+            : html`<form class="form" @submit=${place}>
+                <div class="row">
+                  <label>${t("hof.pos_x")}<input name="x" inputmode="decimal" required .value=${rect ? formatAmount(rect.x, undefined) : ""} /></label>
+                  <label>${t("hof.pos_y")}<input name="y" inputmode="decimal" required .value=${rect ? formatAmount(rect.y, undefined) : ""} /></label>
+                </div>
+                <div class="row">
+                  <label>${t("hof.pos_w")}<input name="w" inputmode="decimal" required
+                    .value=${formatAmount(rect?.w ?? bed.width_m ?? 1, undefined)} /></label>
+                  <label>${t("hof.pos_h")}<input name="h" inputmode="decimal" required
+                    .value=${formatAmount(rect?.h ?? bed.length_m ?? 1, undefined)} /></label>
+                </div>
+                <div class="row end"><button class="chip" type="submit">${t("hof.save_position")}</button></div>
+              </form>`}
+          ${shape
+            ? html`<button class="text inline" @click=${() => this.replica.put("hof_areas", bed.id, { shape: null })}>
+                ${t("hof.remove_position")}</button>`
+            : nothing}`
+      : nothing;
+    if (bed.kind !== "bed") {
+      return html`
+        <p class="muted small">${[t(`hof.area.${bed.kind}`), size, bed.notes].filter(Boolean).join(" · ")}</p>
+        ${position}
+        ${this.isAdult
+          ? html`<div class="foot"><button class="text danger" @click=${remove}>${t("hof.delete_area")}</button></div>`
+          : nothing}
+      `;
+    }
     return html`
       ${size || bed.notes ? html`<p class="muted small">${[size, bed.notes].filter(Boolean).join(" · ")}</p>` : nothing}
       <h3>${t("hof.in_the_bed", { year: String(season.year) })}</h3>
@@ -1624,7 +1776,48 @@ export class HubbubHofView extends LitElement {
             <button class="text danger" @click=${remove}>${t("hof.delete_area")}</button>
           </div>`
         : nothing}
+      ${position}
     `;
+  }
+
+  private plotSheet(plot: HofPlot) {
+    const t = this.localize;
+    const outline = outlineOf(plot);
+    const rect = rectOf(outline);
+    const save = (event: Event) => {
+      event.preventDefault();
+      const name = this.field("name")!.value.trim();
+      if (!name) return;
+      const size = (field: string) => Number(this.field(field)?.value.trim().replace(",", ".") ?? "");
+      const [width, length] = [size("width"), size("length")];
+      const fields: Record<string, unknown> = { name };
+      if (!outline || rect) fields.outline = width > 0 && length > 0 ? rectOutline(width, length) : null;
+      this.replica.put("hof_plots", plot.id, fields);
+      this.sheet = undefined;
+    };
+    const remove = () => {
+      if (!confirm(t("hof.confirm_delete_plot", { name: plot.name }))) return;
+      this.replica.delete("hof_plots", plot.id);
+      this.plotId = undefined;
+      this.sheet = undefined;
+    };
+    return html`<form class="form" @submit=${save}>
+        <label>${t("hof.plot_name")}<input name="name" required maxlength="120" .value=${plot.name} /></label>
+        ${outline && !rect
+          ? html`<p class="muted small">${t("hof.outline_from_file")}</p>`
+          : html`<p class="muted small">${t("hof.plot_outline_text")}</p>
+              <div class="row">
+                <label>${t("hof.pos_w")}<input name="width" inputmode="decimal" .value=${rect ? formatAmount(rect.width, undefined) : ""} /></label>
+                <label>${t("hof.pos_h")}<input name="length" inputmode="decimal" .value=${rect ? formatAmount(rect.length, undefined) : ""} /></label>
+              </div>`}
+        <div class="row end"><button class="primary" type="submit">${t("hof.save")}</button></div>
+      </form>
+      <div class="foot">
+        ${outline && !rect
+          ? html`<button class="text" @click=${() => this.replica.put("hof_plots", plot.id, { outline: null })}>${t("hof.remove_outline")}</button>`
+          : nothing}
+        <button class="text danger" @click=${remove}>${t("hof.delete_plot")}</button>
+      </div>`;
   }
 
   private plantingSheet(season: HofSeason, bed: HofArea) {
@@ -2430,6 +2623,74 @@ export class HubbubHofView extends LitElement {
         border-radius: 15px;
         font-size: 0.85rem;
         background: var(--secondary-background-color, #f5f5f5);
+      }
+
+      /* the site plan */
+      .plan-card {
+        padding: 10px;
+      }
+      .plan {
+        display: block;
+        width: 100%;
+        max-height: 70vh;
+        border-radius: 8px;
+        background: color-mix(in srgb, var(--hof-outdoors) 9%, transparent);
+      }
+      .block .plan {
+        margin-top: 8px;
+      }
+      .plan .outline {
+        fill: var(--ha-card-background, var(--card-background-color, #fff));
+        stroke: var(--secondary-text-color, #727272);
+        stroke-width: 1.5px;
+        vector-effect: non-scaling-stroke;
+      }
+      .plan .a {
+        cursor: pointer;
+        stroke-width: 1.2px;
+        vector-effect: non-scaling-stroke;
+        fill: var(--secondary-background-color, #f5f5f5);
+        stroke: var(--secondary-text-color, #727272);
+      }
+      .plan .feature {
+        fill: color-mix(in srgb, var(--secondary-text-color, #727272) 28%, transparent);
+        stroke: color-mix(in srgb, var(--secondary-text-color, #727272) 60%, transparent);
+      }
+      .plan circle.feature {
+        fill: color-mix(in srgb, var(--hof-outdoors) 24%, transparent);
+        stroke: var(--hof-outdoors);
+        stroke-width: 0.8px;
+      }
+      .plan .block {
+        fill: none;
+        stroke-dasharray: 4 3;
+      }
+      .plan .bed {
+        fill: var(--ha-card-background, var(--card-background-color, #fff));
+      }
+      .plan .bed.covered {
+        fill: var(--divider-color, #e0e0e0);
+      }
+      .plan.animals .bed {
+        fill: var(--divider-color, #e0e0e0);
+        stroke: none;
+      }
+      .plan .taken {
+        fill: color-mix(in srgb, var(--g) 34%, transparent);
+        stroke: var(--g);
+        stroke-width: 1.8px;
+      }
+      .plan text {
+        pointer-events: none;
+        text-anchor: middle;
+        dominant-baseline: central;
+        font-weight: 600;
+        fill: var(--primary-text-color, #212121);
+      }
+      .plain-title {
+        margin: 0 0 8px;
+        font-size: 1rem;
+        font-weight: 600;
       }
 
       /* the animals */

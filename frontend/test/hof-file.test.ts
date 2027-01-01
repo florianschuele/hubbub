@@ -105,7 +105,7 @@ describe("importing a Hof file", () => {
       crops: { added: 16, changed: 0, same: 0, gone: 0 },
       jobs: { added: 72, changed: 0, same: 0, gone: 0 },
       notes: { added: 6, changed: 0, same: 0, gone: 0 },
-      areas: { added: 11, changed: 0, same: 0, gone: 0 },
+      areas: { added: 14, changed: 0, same: 0, gone: 0 },
       plantings: { added: 22, changed: 0, same: 0, gone: 0 },
       animals: { added: 2, changed: 0, same: 0, gone: 0 },
     });
@@ -176,7 +176,7 @@ describe("importing a Hof file", () => {
     expect(changesAnything(again)).toBe(false);
     expect(again.counts.crops).toEqual({ added: 0, changed: 0, same: 16, gone: 0 });
     expect(again.counts.jobs.same).toBe(72);
-    expect([again.counts.areas.same, again.counts.plantings.same]).toEqual([11, 22]);
+    expect([again.counts.areas.same, again.counts.plantings.same]).toEqual([14, 22]);
   });
 
   it("changes what the first import created, and leaves the household's own alone", () => {
@@ -208,7 +208,7 @@ describe("importing a Hof file", () => {
     expect(next.counts.crops).toEqual({ added: 1, changed: 1, same: 14, gone: 1 });
     expect(next.counts.jobs).toMatchObject({ added: 1, changed: 1, gone: 4 }); // three steps of the maize, one job
     expect(next.counts.notes).toMatchObject({ same: 5, gone: 1 });
-    expect(next.counts.areas).toEqual({ added: 0, changed: 1, same: 9, gone: 1 });
+    expect(next.counts.areas).toEqual({ added: 0, changed: 1, same: 12, gone: 1 });
     // A planting is known by its bed, where it starts and when: the pumpkin now starts where and
     // when the maize did, so the maize's record becomes the pumpkin, and the old pumpkin is gone.
     expect(next.counts.plantings).toEqual({ added: 0, changed: 1, same: 19, gone: 2 });
@@ -266,7 +266,7 @@ describe("crop rotation", () => {
     const [season] = seasons(replica);
     const next = planImport({ ...rotateBeds(exportHofFile(replica, season)), season: 2028 }, replica);
     expect(next.known).toBeUndefined();
-    expect(next.counts.areas).toEqual({ added: 0, changed: 0, same: 11, gone: 0 }); // the beds are the same beds
+    expect(next.counts.areas).toEqual({ added: 0, changed: 0, same: 14, gone: 0 }); // the beds are the same beds
     expect(next.counts.plantings.added).toBe(22);
     const id = applyImport(next, replica, false);
     const bed = (key: string) => replica.list("hof_areas").find((a) => a.key === key)!.id;

@@ -387,3 +387,45 @@ def test_animals_and_where_they_are() -> None:
     assert hh.records("hof_moves") == []
     assert hh.get("hof_jobs", lime) is None
     assert [e["kind"] for e in hh.records("hof_log")] == []
+
+
+def test_a_site_plan_is_drawn_in_metres() -> None:
+    hh, ids = farm()
+    where = beds(hh)
+    mia = Principal(Role.MEMBER, ids["mia"])
+
+    def outline(value: object, principal: Principal = ADMIN) -> str:
+        result = hh.apply([put("hof_plots", where["plot"], outline=value)], principal)[0]
+        return result.error or result.status
+
+    def shape(value: object) -> str:
+        result = hh.apply([put("hof_areas", where["bed1"], shape=value)], ADMIN)[0]
+        return result.error or result.status
+
+    square = [[0, 0], [16, 0], [16, 30.5], [0, 30.5]]
+    assert outline(square) == "applied"
+    assert outline(square, mia) == "forbidden"
+    assert outline(None) == "applied"
+    assert outline([[0, 0], [16, 0]]) == "invalid:outline"  # two corners enclose nothing
+    assert outline([[0, 0], [16, 0], [16, "30"]]) == "invalid:outline"
+    assert outline([[0, 0], [16, 0], [16, 30, 1]]) == "invalid:outline"
+    assert outline([[0, 0], [16, 0], [16, 1e9]]) == "invalid:outline"
+    assert outline([[0, 0]] * 61) == "invalid:outline"
+    assert outline({"points": square}) == "invalid:outline"
+
+    assert shape({"x": 1.5, "y": 2, "w": 0.75, "h": 5}) == "applied"
+    assert shape({"cx": 8, "cy": 6, "radius": 1.8}) == "applied"
+    assert shape({"points": [[0, 0], [3, 0], [3, 10.5], [0, 10.5]]}) == "applied"
+    assert shape({"x": -3, "y": -2, "w": 1, "h": 1}) == "applied"  # left of and above the origin
+    assert shape({"x": 1, "y": 2, "w": 0, "h": 5}) == "invalid:shape"
+    assert shape({"x": 1, "y": 2, "w": -1, "h": 5}) == "invalid:shape"
+    assert shape({"x": 1, "y": 2, "w": 1}) == "invalid:shape"
+    assert shape({"x": 1, "y": 2, "w": 1, "h": 5, "fill": "red"}) == "invalid:shape"
+    assert shape({"cx": 8, "cy": 6, "radius": True}) == "invalid:shape"
+    assert shape({"points": [[0, 0], [1, 1]]}) == "invalid:shape"
+    assert shape([1, 2, 3, 4]) == "invalid:shape"
+    assert shape(None) == "applied"
+
+    # something to find one's way by is an area too, of a kind of its own
+    tree = {"plot_id": where["plot"], "name": "Apfelbaum", "kind": "feature"}
+    assert make(hh, "hof_areas", **tree, shape={"cx": 8, "cy": 6, "radius": 1.8})[1] == "applied"

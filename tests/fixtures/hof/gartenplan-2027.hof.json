@@ -37,6 +37,24 @@
       "key": "obstwiese",
       "name": "Obstwiese",
       "notes": "8 Beete, je 75 cm breit und 5 m lang, dazwischen 40 cm Weg: 30 m² Beetfläche.",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          16,
+          0
+        ],
+        [
+          16,
+          24
+        ],
+        [
+          0,
+          24
+        ]
+      ],
       "areas": [
         {
           "key": "wiese",
@@ -48,6 +66,26 @@
           "key": "block-a",
           "name": "Block A",
           "kind": "block",
+          "shape": {
+            "points": [
+              [
+                1,
+                1
+              ],
+              [
+                8,
+                1
+              ],
+              [
+                8,
+                7
+              ],
+              [
+                1,
+                7
+              ]
+            ]
+          },
           "notes": "Eingezäunt. Empfindliche Kulturen, die Enten bleiben draußen.",
           "animals_from": "11-01"
         },
@@ -55,6 +93,12 @@
           "key": "beet-1",
           "name": "Beet 1",
           "kind": "bed",
+          "shape": {
+            "x": 1.5,
+            "y": 1.5,
+            "w": 0.75,
+            "h": 5
+          },
           "parent": "block-a",
           "label": "Kohl",
           "length_m": 5,
@@ -64,6 +108,12 @@
           "key": "beet-2",
           "name": "Beet 2",
           "kind": "bed",
+          "shape": {
+            "x": 2.75,
+            "y": 1.5,
+            "w": 0.75,
+            "h": 5
+          },
           "parent": "block-a",
           "label": "Wurzeln",
           "length_m": 5,
@@ -73,6 +123,12 @@
           "key": "beet-3",
           "name": "Beet 3",
           "kind": "bed",
+          "shape": {
+            "x": 4.0,
+            "y": 1.5,
+            "w": 0.75,
+            "h": 5
+          },
           "parent": "block-a",
           "label": "Lauchgewächse",
           "length_m": 5,
@@ -82,6 +138,12 @@
           "key": "beet-4",
           "name": "Beet 4",
           "kind": "bed",
+          "shape": {
+            "x": 5.25,
+            "y": 1.5,
+            "w": 0.75,
+            "h": 5
+          },
           "parent": "block-a",
           "label": "Frühe Hülsenfrüchte",
           "length_m": 5,
@@ -91,6 +153,12 @@
           "key": "beet-5",
           "name": "Beet 5",
           "kind": "bed",
+          "shape": {
+            "x": 6.5,
+            "y": 1.5,
+            "w": 0.75,
+            "h": 5
+          },
           "parent": "block-a",
           "label": "Salat und Frühkartoffeln",
           "length_m": 5,
@@ -100,6 +168,12 @@
           "key": "block-b",
           "name": "Block B",
           "kind": "block",
+          "shape": {
+            "x": 1,
+            "y": 15,
+            "w": 4.5,
+            "h": 6
+          },
           "notes": "Entenfest. Robuste Kulturen.",
           "animals_from": "06-25"
         },
@@ -107,6 +181,12 @@
           "key": "beet-6",
           "name": "Beet 6",
           "kind": "bed",
+          "shape": {
+            "x": 1.5,
+            "y": 15.5,
+            "w": 0.75,
+            "h": 5
+          },
           "parent": "block-b",
           "label": "Kartoffeln",
           "length_m": 5,
@@ -116,6 +196,12 @@
           "key": "beet-7",
           "name": "Beet 7",
           "kind": "bed",
+          "shape": {
+            "x": 2.75,
+            "y": 15.5,
+            "w": 0.75,
+            "h": 5
+          },
           "parent": "block-b",
           "label": "Sommerbeet",
           "length_m": 5,
@@ -125,10 +211,47 @@
           "key": "beet-8",
           "name": "Beet 8",
           "kind": "bed",
+          "shape": {
+            "x": 4.0,
+            "y": 15.5,
+            "w": 0.75,
+            "h": 5
+          },
           "parent": "block-b",
           "label": "Sommerbeet Ost",
           "length_m": 5,
           "width_m": 0.75
+        },
+        {
+          "key": "schuppen",
+          "name": "Schuppen",
+          "kind": "feature",
+          "shape": {
+            "x": 10.5,
+            "y": 9,
+            "w": 4,
+            "h": 3
+          }
+        },
+        {
+          "key": "apfelbaum",
+          "name": "Apfelbaum",
+          "kind": "feature",
+          "shape": {
+            "cx": 12,
+            "cy": 3.5,
+            "radius": 1.8
+          }
+        },
+        {
+          "key": "birnbaum",
+          "name": "Birnbaum",
+          "kind": "feature",
+          "shape": {
+            "cx": 11,
+            "cy": 18.5,
+            "radius": 1.8
+          }
         }
       ]
     }

@@ -600,6 +600,10 @@ class HofAreaRules(Rules):
         plot_id = _merged(existing, values, "plot_id")
         if existing is not None and plot_id != existing.get("plot_id"):
             raise Rejected("read_only:plot_id")  # an area stays on its plot
+        if values.get("outline") is not None and not _is_points(values["outline"]):
+            raise Rejected("invalid:outline")
+        if values.get("shape") is not None and not _is_shape(values["shape"]):
+            raise Rejected("invalid:shape")
         parent_id = _merged(existing, values, "parent_id")
         if parent_id is not None:
             parent = household.get("hof_areas", parent_id)
@@ -720,6 +724,48 @@ class HofPlantingRules(Rules):
     ) -> None:
         if not is_adult(household, principal):
             raise Rejected("forbidden")
+
+
+def _is_metres(value: Any, *, positive: bool = False) -> bool:
+    """A place or a size on a site plan: a number of metres within ten kilometres."""
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return False
+    return (0 < value <= 10_000) if positive else (-10_000 <= value <= 10_000)
+
+
+def _is_points(value: Any) -> bool:
+    """[[x, y], ...]: the corners of an outline, three to sixty of them."""
+    return (
+        isinstance(value, list)
+        and 3 <= len(value) <= 60
+        and all(
+            isinstance(point, list) and len(point) == 2 and all(_is_metres(n) for n in point)
+            for point in value
+        )
+    )
+
+
+def _is_shape(value: Any) -> bool:
+    """Where an area lies on the plan: a rectangle, a circle or an outline."""
+    if not isinstance(value, dict):
+        return False
+    match sorted(value):
+        case ["h", "w", "x", "y"]:
+            return (
+                _is_metres(value["x"])
+                and _is_metres(value["y"])
+                and _is_metres(value["w"], positive=True)
+                and _is_metres(value["h"], positive=True)
+            )
+        case ["cx", "cy", "radius"]:
+            return (
+                _is_metres(value["cx"])
+                and _is_metres(value["cy"])
+                and _is_metres(value["radius"], positive=True)
+            )
+        case ["points"]:
+            return _is_points(value["points"])
+    return False
 
 
 def _is_shopping(value: Any) -> bool:
