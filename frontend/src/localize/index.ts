@@ -106,6 +106,7 @@ const en = {
   "app.scan": "Scan QR code",
   "app.scan_unsupported": "This browser cannot scan QR codes. Use your camera app or enter the code.",
   "app.more": "More",
+  "app.me": "Notifications and this phone",
   "app.household": "Household",
   "app.connected_to": "Connected to",
   "app.pending_changes": "Changes waiting to be sent",
@@ -481,7 +482,7 @@ const en = {
   "devices.digest_time": "Morning summary at",
   "devices.tasks_time": "Open tasks at",
   "devices.notifications_hint":
-    "Each phone chooses what it wants under More → Notifications. Nothing is sent while remote access is off.",
+    "Each phone chooses what it wants: tap the initials at the top right, then Notifications. Nothing is sent while remote access is off.",
   "tab.home": "Home",
   "home.lights": "Lights",
   "home.heating": "Heating",
@@ -659,6 +660,7 @@ const de: Record<Key, string> = {
   "app.scan_unsupported":
     "Dieser Browser kann keine QR-Codes scannen. Nutze die Kamera-App oder gib den Code ein.",
   "app.more": "Mehr",
+  "app.me": "Benachrichtigungen und dieses Handy",
   "app.household": "Haushalt",
   "app.connected_to": "Verbunden mit",
   "app.pending_changes": "Noch nicht übertragene Änderungen",
@@ -1035,7 +1037,7 @@ const de: Record<Key, string> = {
   "devices.digest_time": "Überblick am Morgen um",
   "devices.tasks_time": "Offene Aufgaben um",
   "devices.notifications_hint":
-    "Jedes Handy wählt unter Mehr → Benachrichtigungen, was es bekommen möchte. Solange der Fernzugriff aus ist, wird nichts gesendet.",
+    "Jedes Handy wählt selbst, was es bekommen möchte: oben rechts auf die Initialen tippen, dann Benachrichtigungen. Solange der Fernzugriff aus ist, wird nichts gesendet.",
   "tab.home": "Zuhause",
   "home.lights": "Licht",
   "home.heating": "Heizung",

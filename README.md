@@ -177,7 +177,8 @@ made up.
    On iPhone, first add the app to the home screen and pair inside it.
 4. Compare the four digits on the phone with the ones in Home Assistant and
    confirm.
-5. For notifications, open **More → Notifications** on the phone.
+5. For notifications, tap your initials at the top right of the app and turn
+   them on under *Notifications*.
 
 ## Installation
 

@@ -4,6 +4,24 @@ All notable changes are listed here. The project follows semantic versioning.
 
 ## [Unreleased]
 
+### Changed
+
+- Phone app: the tabs at the bottom go by theme, so that there is room for
+  each and none has to hide: **Today**, **Calendar**, **Tasks**,
+  **Shopping** and **Home**. The rewards are in the Tasks tab and the meal
+  plan is in the Shopping tab, each one tap away on a switch at the top; a
+  tab opens at what was shown there last. The **More** tab is gone: the
+  notifications, the calendar address for the phone and disconnecting are
+  behind your initials at the top right. Notifications open the place they
+  are about as before. In the `hubbub.notify` action the view `more` is
+  now called *Rewards*, which is where it leads.
+
+### Fixed
+
+- Phone app: the household, the name and the address the phone is connected
+  to were squeezed into a column one letter wide on a narrow phone, below
+  the notifications. They are readable now.
+
 ## [1.11.2] - 2027-01-01
 
 ### Changed

@@ -5,9 +5,10 @@
  */
 
 import { css, html, LitElement, nothing, svg } from "lit";
+import { avatar } from "../components/avatar";
 import { define } from "../components/define";
 
-import { sharedStyles } from "../components/styles";
+import { avatarStyles, sharedStyles } from "../components/styles";
 import {
   GatewayError,
   PairingProofError,
@@ -42,12 +43,11 @@ import { normalizeGatewayUrl, type PairingInvite, parsePairingFragment } from ".
 import { phoneFeeds } from "../data/feeds";
 import type { IcsDrafts } from "../data/ics-import";
 import "../views/feeds";
+import { nameOf, type Part, PARTS, type Place, placeOf, type Screen as AppScreen, type Tab, TABS } from "./places";
 
 const SUSPECT_RETRY_MS = 15 * 60 * 1000;
 
 type Screen = "loading" | "welcome" | "invite" | "checking" | "ready" | "revoked";
-type Tab = "today" | "calendar" | "tasks" | "meals" | "shopping" | "home" | "more";
-const TABS: Tab[] = ["today", "calendar", "tasks", "meals", "shopping", "home", "more"];
 
 const icon = (paths: ReturnType<typeof svg>) =>
   html`<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">${paths}</svg>`;
@@ -55,10 +55,8 @@ const TAB_ICONS: Record<Tab, ReturnType<typeof html>> = {
   today: icon(svg`<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5L19 19M5 19l1.5-1.5M17.5 6.5L19 5"/>`),
   calendar: icon(svg`<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/>`),
   tasks: icon(svg`<path d="M5 12.5l4.5 4.5L19 7.5"/>`),
-  meals: icon(svg`<path d="M7 3v8M4.5 3v4.5a2.5 2.5 0 0 0 5 0V3M7 11v10M17 3c-2 1.5-3 4-3 7h3zM17 10v11"/>`),
   shopping: icon(svg`<path d="M3 4h2l2.4 11h10.2L20 7H6.2"/><circle cx="9" cy="19" r="1.4"/><circle cx="17" cy="19" r="1.4"/>`),
   home: icon(svg`<path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.3 1 2.1h5c0-.8.4-1.6 1-2.1A6 6 0 0 0 12 3z"/>`),
-  more: icon(svg`<path d="M4 7h16M4 12h16M4 17h16"/>`),
 };
 
 const isIos = () => /iPad|iPhone|iPod/.test(navigator.userAgent);
@@ -78,6 +76,7 @@ export class HubbubApp extends LitElement {
   static override properties = {
     screen: { state: true },
     tab: { state: true },
+    parts: { state: true },
     identity: { state: true },
     invite: { state: true },
     error: { state: true },
@@ -88,7 +87,10 @@ export class HubbubApp extends LitElement {
   };
 
   declare screen: Screen;
-  declare tab: Tab;
+  /** the tab shown, or "me": what is behind the initials */
+  declare tab: AppScreen;
+  /** which part of a tab with several was shown last */
+  declare parts: Partial<Record<Tab, Part>>;
   declare identity: Identity | undefined;
   declare invite: PairingInvite | undefined;
   declare error: string | undefined;
@@ -107,16 +109,19 @@ export class HubbubApp extends LitElement {
   private home?: HomeApi;
   private homeStale = false;
   private homeLoading = false;
+  /** where the initials lead back to */
+  private lastTab: Tab = "today";
 
   constructor() {
     super();
     // dates and the family's own words are in the phone's language: for screen readers and hyphenation
     document.documentElement.lang = navigator.language;
     this.screen = "loading";
-    const saved = localStorage.getItem("hubbub.app.tab") as Tab | null;
     // a tapped notification opens the app at what it was about
-    const asked = new URLSearchParams(location.search).get("view") as Tab | null;
-    this.tab = asked && TABS.includes(asked) ? asked : saved && TABS.includes(saved) ? saved : "today";
+    const asked = new URLSearchParams(location.search).get("view");
+    const place = placeOf(asked) ?? placeOf(localStorage.getItem("hubbub.app.tab")) ?? { screen: "today" };
+    this.tab = place.screen;
+    this.parts = place.part && place.screen !== "me" ? { [place.screen]: place.part } : {};
     if (asked) history.replaceState(null, "", location.pathname + location.hash);
     this.busy = false;
     this.revision = 0;
@@ -150,10 +155,9 @@ export class HubbubApp extends LitElement {
 
   /** From the service worker: a notification was tapped, or acted on. */
   private readonly onWorkerMessage = (event: MessageEvent) => {
-    const message = event.data as { type?: string; view?: Tab };
-    if (message?.type === "open" && message.view && TABS.includes(message.view)) {
-      this.selectTab(message.view);
-    }
+    const message = event.data as { type?: string; view?: string };
+    const place = message?.type === "open" ? placeOf(message.view) : null;
+    if (place) this.go(place);
     if (message?.type === "open" || message?.type === "sync") void this.engine?.syncNow();
   };
 
@@ -497,11 +501,19 @@ export class HubbubApp extends LitElement {
   private renderReady() {
     const t = this.localize;
     const status = this.engine?.status ?? "syncing";
+    const member = this.identity?.memberId
+      ? this.replica?.get("members", this.identity.memberId)
+      : undefined;
     return html`
       <header class="bar">
         <h1>${this.identity?.householdName ?? "Hubbub"}</h1>
         <span class="status ${status}" role="status" title=${t(`sync.${status}`)}
           aria-label=${t(`sync.${status}`)}></span>
+        <button class="me" aria-label=${t("app.me")} title=${t("app.me")}
+          aria-pressed=${this.tab === "me"}
+          @click=${() => this.go({ screen: this.tab === "me" ? this.lastTab : "me" })}>
+          ${avatar(member)}
+        </button>
       </header>
       ${status === "offline" ? html`<p class="banner">${t("app.offline_banner")}</p>` : nothing}
       ${this.error
@@ -510,13 +522,13 @@ export class HubbubApp extends LitElement {
           </p>`
         : nothing}
       <main class="content">${this.renderTab()}</main>
-      <nav class="tabs ${TABS.filter((tab) => this.shows(tab)).length > 6 ? "many" : ""}">
+      <nav class="tabs">
         ${TABS.filter((tab) => this.shows(tab)).map((tab) => {
           const active = this.tab === tab;
           return html`<button class=${active ? "active" : ""}
-              aria-current=${active ? "page" : "false"} @click=${() => this.selectTab(tab)}>
+              aria-current=${active ? "page" : "false"} @click=${() => this.go({ screen: tab })}>
               ${TAB_ICONS[tab]}
-              ${t(tab === "more" ? "app.more" : `tab.${tab}`)}
+              ${t(`tab.${tab}`)}
             </button>`;
         })}
       </nav>
@@ -534,16 +546,31 @@ export class HubbubApp extends LitElement {
     return !!me && this.replica?.get("members", me)?.kind === "adult";
   }
 
-  private selectTab(tab: Tab) {
-    this.tab = tab;
-    localStorage.setItem("hubbub.app.tab", tab);
-    if (tab === "home" && this.homeStale) void this.loadHome();
+  /** Show a place, and remember it for the next start (not what is behind the initials). */
+  private go(place: Place) {
+    if (this.tab !== "me") this.lastTab = this.tab;
+    this.tab = place.screen;
+    if (place.screen === "me") return;
+    if (place.part) this.parts = { ...this.parts, [place.screen]: place.part };
+    localStorage.setItem("hubbub.app.tab", nameOf({ screen: place.screen, part: this.shownPart(place.screen) }));
+    if (place.screen === "home" && this.homeStale) void this.loadHome();
   }
 
   private shows(tab: Tab): boolean {
-    if (tab === "meals") return this.replica?.supports("meals") ?? true;
     if (tab === "home") return this.homeThings.length > 0;
     return true;
+  }
+
+  /** The parts of a tab this household has: no meal plan on a Hubbub before 0.8. */
+  private partsOf(tab: Tab): readonly Part[] {
+    return (PARTS[tab] ?? []).filter((part) => part !== "meals" || (this.replica?.supports("meals") ?? true));
+  }
+
+  /** The part of a tab that is shown: the one seen last, or the tab's own. */
+  private shownPart(tab: Tab): Part | undefined {
+    const parts = this.partsOf(tab);
+    const last = this.parts[tab];
+    return last && parts.includes(last) ? last : parts[0];
   }
 
   // ------------------------------------------------------------------- home
@@ -576,46 +603,62 @@ export class HubbubApp extends LitElement {
     if (this.homeStale && this.tab === "home") void this.loadHome();
   }
 
+  /** The switch at the top of a tab with several parts. */
+  private renderParts(tab: Tab) {
+    const parts = this.partsOf(tab);
+    if (parts.length < 2) return nothing;
+    const shown = this.shownPart(tab);
+    return html`<div class="parts" role="tablist">
+      ${parts.map(
+        (part) => html`<button role="tab" class="chip ${part === shown ? "active" : ""}"
+          aria-selected=${part === shown} @click=${() => this.go({ screen: tab, part })}>
+          ${this.localize(`tab.${part}`)}</button>`,
+      )}
+    </div>`;
+  }
+
   private renderTab() {
     if (!this.replica) return nothing;
     const me = this.identity?.memberId ?? null;
-    const tab = this.shows(this.tab) ? this.tab : "today";
+    const tab = this.tab === "me" || this.shows(this.tab) ? this.tab : "today";
     switch (tab) {
       case "today":
         return html`<hubbub-today-view .replica=${this.replica} .localize=${this.localize}
           .revision=${this.revision} .me=${me}></hubbub-today-view>`;
       case "tasks":
-        return html`<hubbub-tasks-view .replica=${this.replica} .localize=${this.localize}
-          .revision=${this.revision} .me=${me} .isAdult=${this.isAdult()}></hubbub-tasks-view>`;
+        return html`${this.renderParts(tab)}
+          ${this.shownPart(tab) === "rewards"
+            ? html`<hubbub-rewards-view .replica=${this.replica} .localize=${this.localize}
+                .revision=${this.revision} .me=${me} .isAdult=${this.isAdult()}></hubbub-rewards-view>`
+            : html`<hubbub-tasks-view .replica=${this.replica} .localize=${this.localize}
+                .revision=${this.revision} .me=${me} .isAdult=${this.isAdult()}></hubbub-tasks-view>`}`;
       case "calendar":
         return html`<hubbub-calendar-view .replica=${this.replica} .localize=${this.localize}
           .revision=${this.revision} .me=${me} .readIcs=${this.readIcs}
           .maxImportBytes=${240_000}></hubbub-calendar-view>`;
-      case "meals":
-        return html`<hubbub-meals-view .replica=${this.replica} .localize=${this.localize}
-          .revision=${this.revision}></hubbub-meals-view>`;
       case "shopping":
-        return html`<hubbub-shopping-view .replica=${this.replica} .localize=${this.localize}
-          .revision=${this.revision} docked></hubbub-shopping-view>`;
+        return html`${this.renderParts(tab)}
+          ${this.shownPart(tab) === "meals"
+            ? html`<hubbub-meals-view .replica=${this.replica} .localize=${this.localize}
+                .revision=${this.revision}></hubbub-meals-view>`
+            : html`<hubbub-shopping-view .replica=${this.replica} .localize=${this.localize}
+                .revision=${this.revision} docked></hubbub-shopping-view>`}`;
       case "home":
         return html`<hubbub-home-view .api=${this.home} .things=${this.homeThings}
           .localize=${this.localize}
           @home-things=${(e: CustomEvent<HomeThing[]>) => (this.homeThings = e.detail)}></hubbub-home-view>`;
       default:
-        return this.renderMore();
+        return this.renderMe();
     }
   }
 
-  private renderMore() {
+  /** Behind the initials: what is about this phone and whose it is. */
+  private renderMe() {
     const t = this.localize;
     const member = this.identity?.memberId
       ? this.replica?.get("members", this.identity.memberId)
       : undefined;
     return html`
-      <h2 class="more-title">${t("tab.rewards")}</h2>
-      <hubbub-rewards-view .replica=${this.replica} .localize=${this.localize}
-        .revision=${this.revision} .me=${this.identity?.memberId ?? null}
-        .isAdult=${this.isAdult()}></hubbub-rewards-view>
       ${this.identity
         ? html`<hubbub-push-settings .identity=${this.identity} .localize=${this.localize}
             .isAdult=${this.isAdult()}></hubbub-push-settings>`
@@ -642,6 +685,7 @@ export class HubbubApp extends LitElement {
 
   static override styles = [
     sharedStyles,
+    avatarStyles,
     css`
       :host {
         display: flex;
@@ -790,10 +834,39 @@ export class HubbubApp extends LitElement {
       .tabs button.active {
         color: var(--primary-color);
       }
-      /* seven tabs: "Kalender" and "Aufgaben" would touch on a small phone */
-      .tabs.many button {
-        font-size: 0.68rem;
-        letter-spacing: -0.01em;
+      .bar .me {
+        flex: none;
+        min-width: 0;
+        min-height: 0;
+        margin-left: 12px;
+        padding: 0;
+        border-radius: 50%;
+        box-shadow: 0 0 0 2px rgb(255 255 255 / 60%);
+      }
+      .bar .me[aria-pressed="true"] {
+        box-shadow: 0 0 0 2px var(--text-primary-color);
+      }
+      .bar .me .avatar {
+        display: flex;
+      }
+      /* the parts of a tab: the same switch as the calendar's views */
+      .parts {
+        display: flex;
+        max-width: 420px;
+        margin-bottom: 12px;
+        padding: 3px;
+        border-radius: 12px;
+        background: var(--card-background-color);
+      }
+      .parts .chip {
+        flex: 1;
+        border: none;
+        border-radius: 9px;
+        min-height: 36px;
+      }
+      .parts .chip:not(.active) {
+        background: none;
+        color: var(--secondary-text-color);
       }
       /* a phone held sideways has little height: lower tabs, each symbol next to its name */
       @media (orientation: landscape) and (max-height: 500px) {
@@ -802,13 +875,10 @@ export class HubbubApp extends LitElement {
           padding-bottom: 68px;
           --hubbub-bottom-bar: calc(45px + env(safe-area-inset-bottom));
         }
-        .tabs button,
-        .tabs.many button {
+        .tabs button {
           flex-direction: row;
           gap: 6px;
           min-height: 44px;
-          font-size: 0.75rem;
-          letter-spacing: 0;
         }
         .tabs svg.icon {
           width: 20px;
@@ -827,7 +897,8 @@ export class HubbubApp extends LitElement {
       }
       dl {
         display: grid;
-        grid-template-columns: auto 1fr;
+        /* a long label wraps instead of leaving the value a column one letter wide */
+        grid-template-columns: fit-content(45%) minmax(0, 1fr);
         gap: 8px 16px;
         margin: 0;
       }
