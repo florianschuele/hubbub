@@ -26,6 +26,19 @@ import {
   yearPosition,
 } from "../data/hof";
 import {
+  bedGroups,
+  bedsFor,
+  inGround,
+  lengthOf,
+  placesOf,
+  plantingsOf,
+  plotsOf,
+  remarksOf,
+  type Segment,
+  segmentsOf,
+  themeOf,
+} from "../data/hof-beds";
+import {
   applyImport,
   changesAnything,
   type Count,
@@ -35,13 +48,24 @@ import {
   MAX_FILE_BYTES,
   planImport,
   readHofFile,
+  rotateBeds,
 } from "../data/hof-file";
 import { localToday } from "../data/recurrence";
 import type { Replica } from "../data/replica";
-import type { HofCrop, HofJob, HofJobKind, HofLog, HofSeason, ShoppingList } from "../data/types";
+import type {
+  HofArea,
+  HofAreaKind,
+  HofCrop,
+  HofJob,
+  HofJobKind,
+  HofLog,
+  HofPlot,
+  HofSeason,
+  ShoppingList,
+} from "../data/types";
 import type { Key, Localize } from "../localize";
 
-type Mode = "now" | "year" | "diary";
+type Mode = "now" | "year" | "beds" | "diary";
 type Filter = "all" | "harvest" | "note" | "done";
 
 type Sheet =
@@ -51,7 +75,11 @@ type Sheet =
   | { type: "harvest"; cropId: string }
   | { type: "note"; cropId: string | null }
   | { type: "shop"; jobId: string }
-  | { type: "season" }
+  | { type: "season"; rotate?: boolean }
+  | { type: "bed"; id: string }
+  | { type: "planting"; areaId: string }
+  | { type: "new-plot" }
+  | { type: "new-area"; plotId: string }
   | { type: "import"; plan?: ImportPlan; problems?: FileProblem[]; removeGone: boolean };
 
 const KINDS: HofJobKind[] = ["indoors", "outdoors", "care", "harvest"];
@@ -59,6 +87,21 @@ const KINDS: HofJobKind[] = ["indoors", "outdoors", "care", "harvest"];
 const MISSED_DAYS = 35;
 const RECENT_DAYS = 14;
 const LIST_KEY = "hubbub.selectedList";
+const AREA_KINDS: HofAreaKind[] = ["bed", "block", "run", "stall", "other"];
+/** Colors for what grows in a bed, one per family; [background, text]. */
+const BED_COLORS: [string, string][] = [
+  ["#2f7266", "#fff"],
+  ["#c2651f", "#fff"],
+  ["#6f5fa0", "#fff"],
+  ["#4a8436", "#fff"],
+  ["#8a6a3b", "#fff"],
+  ["#b7d36a", "#26301f"],
+  ["#e3c04a", "#26301f"],
+  ["#d9772a", "#fff"],
+  ["#3f6f9e", "#fff"],
+  ["#9bb58a", "#26301f"],
+];
+
 
 /**
  * The Hof: what the garden asks for now, the year's plan, and the diary.
@@ -78,6 +121,8 @@ export class HubbubHofView extends LitElement {
     mode: { state: true },
     seasonId: { state: true },
     sheet: { state: true },
+    plotId: { state: true },
+    bedSlot: { state: true },
     kinds: { state: true },
     filter: { state: true },
     message: { state: true },
@@ -94,6 +139,10 @@ export class HubbubHofView extends LitElement {
   /** the season picked; empty: the one of today */
   declare seasonId: string | undefined;
   declare sheet: Sheet | undefined;
+  /** the plot whose beds are shown; empty: the first */
+  declare plotId: string | undefined;
+  /** the half month the beds are shown for; empty: today */
+  declare bedSlot: number | undefined;
   /** the kinds of window the year shows */
   declare kinds: ReadonlySet<HofJobKind>;
   declare filter: Filter;
@@ -106,7 +155,7 @@ export class HubbubHofView extends LitElement {
     this.me = null;
     this.isAdult = false;
     this.mode = (localStorage.getItem("hubbub.hof.mode") as Mode | null) ?? "now";
-    if (!["now", "year", "diary"].includes(this.mode)) this.mode = "now";
+    if (!["now", "year", "beds", "diary"].includes(this.mode)) this.mode = "now";
     this.kinds = new Set(KINDS);
     this.filter = "all";
   }
@@ -169,16 +218,18 @@ export class HubbubHofView extends LitElement {
         </button>
       </div>
       <div class="modes" role="tablist">
-        ${(["now", "year", "diary"] as Mode[]).map(
+        ${(this.hasBeds() || this.isAdult ? ["now", "year", "beds", "diary"] : ["now", "year", "diary"] as Mode[]).map(
           (mode) => html`<button role="tab" class="chip ${this.mode === mode ? "active" : ""}"
-            aria-selected=${this.mode === mode} @click=${() => this.setMode(mode)}>
-            ${t(`hof.mode.${mode}`)}</button>`,
+            aria-selected=${this.mode === mode} @click=${() => this.setMode(mode as Mode)}>
+            ${t(`hof.mode.${mode as Mode}`)}</button>`,
         )}
       </div>
       ${this.message ? html`<p class="message" role="status">${this.message}</p>` : nothing}
       ${this.mode === "year"
         ? this.renderYear(season)
-        : this.mode === "diary"
+        : this.mode === "beds"
+          ? this.renderBeds(season)
+          : this.mode === "diary"
           ? this.renderDiary(season)
           : this.renderNow(season)}
       ${this.mode === "diary"
@@ -187,6 +238,10 @@ export class HubbubHofView extends LitElement {
         : nothing}
       ${this.renderSheet(season)}
     `;
+  }
+
+  private hasBeds(): boolean {
+    return this.replica.list("hof_areas").some((area) => area.kind === "bed");
   }
 
   private renderEmpty() {
@@ -335,9 +390,17 @@ export class HubbubHofView extends LitElement {
     </button>`;
   }
 
+  /** The beds a job in the open is for: "Beet 3". */
+  private whereOf(view: JobView): string | undefined {
+    if (!view.crop || view.job.kind !== "outdoors") return undefined;
+    const season = this.replica.get("hof_seasons", view.job.season_id);
+    const beds = season ? bedsFor(this.replica, season, view.job) : [];
+    return beds.length && beds.length <= 2 ? beds.map((bed) => bed.name).join(", ") : undefined;
+  }
+
   private renderBody(view: JobView, meta?: string) {
     const { job, crop } = view;
-    const parts = [meta, job.note, job.optional ? this.localize("hof.optional") : undefined].filter(Boolean);
+    const parts = [meta, this.whereOf(view), job.note, job.optional ? this.localize("hof.optional") : undefined].filter(Boolean);
     return html`<div class="body ${crop ? "tap" : ""}"
       @click=${() => crop && (this.sheet = { type: "crop", id: crop.id })}>
       <span class="name">${this.jobTitle(job)}</span>
@@ -471,6 +534,115 @@ export class HubbubHofView extends LitElement {
             <button class="text" @click=${() => (this.sheet = { type: "new-crop" })}>${t("hof.add_crop")}</button>`
         : nothing}
     `;
+  }
+
+  // ------------------------------------------------------------------ beds
+
+  /** The day the beds are shown for: today, or the middle of the half month picked. */
+  private bedDay(season: HofSeason): string {
+    if (this.bedSlot === undefined) return this.day;
+    const month = String((this.bedSlot >> 1) + 1).padStart(2, "0");
+    return `${season.year}-${month}-${this.bedSlot & 1 ? "23" : "08"}`;
+  }
+
+  private renderBeds(season: HofSeason) {
+    const t = this.localize;
+    const plots = plotsOf(this.replica);
+    if (!plots.length) {
+      return html`<section class="card">
+        <h2>${t("hof.no_beds")}</h2>
+        <p class="muted small">${t(this.isAdult ? "hof.no_beds_adult" : "hof.empty_child")}</p>
+        ${this.isAdult
+          ? html`<button class="primary" @click=${() => (this.sheet = { type: "new-plot" })}>${t("hof.add_plot")}</button>`
+          : nothing}
+      </section>`;
+    }
+    const plot = plots.find((p) => p.id === this.plotId) ?? plots[0];
+    const day = this.bedDay(season);
+    const slot = this.bedSlot ?? slotOf(season.year, Math.max(0, dayNumber(season.year, day)));
+    const month = new Date(Date.UTC(2001, slot >> 1, 1)).toLocaleDateString(undefined, { month: "long", timeZone: "UTC" });
+    const groups = bedGroups(this.replica, plot.id);
+    const colors = this.familyColors(season);
+    return html`
+      ${plots.length > 1
+        ? html`<div class="modes" role="tablist">${plots.map(
+            (p) => html`<button role="tab" class="chip ${p.id === plot.id ? "active" : ""}"
+              aria-selected=${p.id === plot.id} @click=${() => (this.plotId = p.id)}>${p.name}</button>`,
+          )}</div>`
+        : nothing}
+      <section class="card scrub">
+        <label for="bed-slot"><span>${plot.name}</span>
+          <b>${this.bedSlot === undefined ? t("hof.today") : t(slot & 1 ? "hof.late" : "hof.early", { month })}</b></label>
+        <input id="bed-slot" type="range" min="0" max="23" step="1" .value=${String(slot)}
+          @input=${(e: Event) => (this.bedSlot = Number((e.target as HTMLInputElement).value))} />
+        ${this.renderMonths()}
+        ${this.bedSlot === undefined
+          ? nothing
+          : html`<button class="text inline" @click=${() => (this.bedSlot = undefined)}>${t("hof.back_to_today")}</button>`}
+      </section>
+      ${groups.length
+        ? groups.map(
+            ({ block, beds }) => html`<section class="card block">
+              ${block
+                ? html`<h3>${block.name}</h3>${block.notes ? html`<p class="muted small">${block.notes}</p>` : nothing}`
+                : groups.length > 1
+                  ? html`<h3>${t("hof.other_beds")}</h3>`
+                  : nothing}
+              ${beds.length
+                ? beds.map((bed) => this.renderBed(season, bed, day, colors))
+                : html`<p class="empty">${t("hof.no_beds_here")}</p>`}
+            </section>`,
+          )
+        : html`<section class="card"><p class="empty">${t("hof.no_beds_here")}</p></section>`}
+      ${this.isAdult
+        ? html`<div class="row">
+            <button class="text" @click=${() => (this.sheet = { type: "new-area", plotId: plot.id })}>${t("hof.add_area")}</button>
+            <button class="text" @click=${() => (this.sheet = { type: "new-plot" })}>${t("hof.add_plot")}</button>
+          </div>`
+        : nothing}
+    `;
+  }
+
+  private metres(value: number): string {
+    return `${formatAmount(value, undefined)} m`;
+  }
+
+  /** A color for each family of the season, in the plan's order, so no two share one. */
+  private familyColors(season: HofSeason): (name: string) => [string, string] {
+    const families = [...new Set(cropsOf(this.replica, season.id).map((crop) => crop.family ?? crop.name))];
+    return (name) => {
+      const index = families.indexOf(name);
+      return BED_COLORS[(index < 0 ? BED_COLORS.length - 1 : index) % BED_COLORS.length];
+    };
+  }
+
+  private renderBed(season: HofSeason, bed: HofArea, day: string, bedColor: (name: string) => [string, string]) {
+    const t = this.localize;
+    const theme = themeOf(this.replica, season.id, bed) || bed.label || "";
+    const remarks = remarksOf(this.replica, season.id, bed);
+    const segments = segmentsOf(this.replica, season, bed, day);
+    const segment = (s: Segment) => {
+      const length = s.to - s.from;
+      if (!s.planting) {
+        return html`<span class="seg idle" style="flex-grow:${length}">${t(s.state === "covered" ? "hof.covered" : "hof.free")}
+          <small>${this.metres(length)}</small></span>`;
+      }
+      const name = s.planting.label ?? s.crop?.name ?? "?";
+      const [background, color] = bedColor(s.crop?.family ?? s.crop?.name ?? name);
+      const style = `flex-grow:${length};background:${background};color:${color}`;
+      const inner = html`${name}<small>${this.metres(length)}</small>`;
+      return s.crop
+        ? html`<button class="seg ${s.harvest ? "ripe" : ""}" style=${style} title=${name}
+            @click=${() => (this.sheet = { type: "crop", id: s.crop!.id })}>${inner}</button>`
+        : html`<span class="seg ${s.harvest ? "ripe" : ""}" style=${style} title=${name}>${inner}</span>`;
+    };
+    return html`<div class="bed">
+      <button class="bed-title" @click=${() => (this.sheet = { type: "bed", id: bed.id })}>
+        <b>${bed.name}</b><span>${theme}</span><span class="muted" aria-hidden="true">›</span>
+      </button>
+      <div class="strip">${segments.map(segment)}</div>
+      ${remarks.length ? html`<small class="bed-note">${remarks.join(" ")}</small>` : nothing}
+    </div>`;
   }
 
   // ------------------------------------------------------------------ diary
@@ -621,9 +793,13 @@ export class HubbubHofView extends LitElement {
     this.sheet = undefined;
   }
 
-  /** Next year with the same plan: the crops and their windows, nothing of the diary. */
-  private copySeason(season: HofSeason) {
-    const file = { ...exportHofFile(this.replica, season), season: season.year + 1 };
+  /**
+   * Next year with the same plan: the crops and their windows, nothing of
+   * the diary. With `rotate`, every planting moves one bed on.
+   */
+  private copySeason(season: HofSeason, rotate: boolean) {
+    const exported = exportHofFile(this.replica, season);
+    const file = { ...(rotate ? rotateBeds(exported) : exported), season: season.year + 1 };
     file.name = season.name.includes(String(season.year))
       ? season.name.replace(String(season.year), String(season.year + 1))
       : `${season.name} ${season.year + 1}`;
@@ -712,9 +888,27 @@ export class HubbubHofView extends LitElement {
       if (!job) return nothing;
       title = this.jobTitle(job);
       body = this.shopSheet(job);
+    } else if (sheet.type === "bed") {
+      const bed = this.replica.get("hof_areas", sheet.id);
+      if (!bed) return nothing;
+      title = bed.name;
+      body = this.bedSheet(season, bed);
+    } else if (sheet.type === "planting") {
+      const bed = this.replica.get("hof_areas", sheet.areaId);
+      if (!bed) return nothing;
+      title = t("hof.add_planting_in", { bed: bed.name });
+      body = this.plantingSheet(season, bed);
+    } else if (sheet.type === "new-plot") {
+      title = t("hof.add_plot");
+      body = this.newPlotSheet();
+    } else if (sheet.type === "new-area") {
+      const plot = this.replica.get("hof_plots", sheet.plotId);
+      if (!plot) return nothing;
+      title = t("hof.add_area");
+      body = this.newAreaSheet(plot);
     } else {
       title = t("hof.seasons");
-      body = this.seasonSheet(season);
+      body = this.seasonSheet(season, sheet);
     }
     return html`<div class="sheet-backdrop" @click=${(e: Event) => e.target === e.currentTarget && close()}>
       <section class="sheet" role="dialog" aria-label=${title}>
@@ -744,8 +938,19 @@ export class HubbubHofView extends LitElement {
             : formatAmount(plan.min, undefined)
         } ${plan.unit}`.trim()
       : "";
+    const places = crop ? placesOf(this.replica, season.id, crop.id) : [];
     return html`
       ${crop?.skipped ? html`<p class="hint">${t("hof.left_out_text")}</p>` : nothing}
+      ${places.length
+        ? html`<div class="places">${places.map(({ area, planting }) => {
+            const stretch =
+              typeof planting.from_m === "number" && typeof planting.to_m === "number"
+                ? this.metres(planting.to_m - planting.from_m)
+                : undefined;
+            return html`<button class="place" @click=${() => (this.sheet = { type: "bed", id: area.id })}>
+              ${[area.name, planting.label !== crop!.name ? planting.label : undefined, stretch, planting.amount].filter(Boolean).join(" · ")}</button>`;
+          })}</div>`
+        : nothing}
       <div class="mini">${this.renderMonths()}${this.renderTrack(season, jobs, new Set(KINDS))}</div>
       <h3>${t("hof.steps")}</h3>
       ${jobs.length
@@ -1016,9 +1221,180 @@ export class HubbubHofView extends LitElement {
     </form>`;
   }
 
-  private seasonSheet(season: HofSeason) {
+  private bedSheet(season: HofSeason, bed: HofArea) {
+    const t = this.localize;
+    const plantings = plantingsOf(this.replica, season.id, bed.id).sort((a, b) => a.from.localeCompare(b.from));
+    const size = [
+      typeof bed.length_m === "number" ? this.metres(bed.length_m) : undefined,
+      typeof bed.width_m === "number" ? this.metres(bed.width_m) : undefined,
+    ].filter(Boolean).join(" × ");
+    const remove = () => {
+      if (!confirm(t("hof.confirm_delete_area", { name: bed.name }))) return;
+      this.replica.delete("hof_areas", bed.id);
+      this.sheet = undefined;
+    };
+    return html`
+      ${size || bed.notes ? html`<p class="muted small">${[size, bed.notes].filter(Boolean).join(" · ")}</p>` : nothing}
+      <h3>${t("hof.in_the_bed", { year: String(season.year) })}</h3>
+      ${plantings.length
+        ? html`<ul>${plantings.map((planting) => {
+            const crop = planting.crop_id ? this.replica.get("hof_crops", planting.crop_id) : undefined;
+            const { start, end } = inGround(season, planting);
+            const stretch =
+              typeof planting.from_m === "number" && typeof planting.to_m === "number"
+                ? `${formatAmount(planting.from_m, undefined)}–${this.metres(planting.to_m)}`
+                : undefined;
+            const meta = [stretch, t("hof.from_to", { from: this.fmt(season, start), to: this.fmt(season, end) }), planting.amount, planting.notes];
+            return html`<li>
+              <div class="body ${crop ? "tap" : ""}" @click=${() => crop && (this.sheet = { type: "crop", id: crop.id })}>
+                <span class="name">${planting.label ?? crop?.name ?? "?"}</span>
+                <span class="meta">${meta.filter(Boolean).join(" · ")}</span></div>
+              ${this.isAdult
+                ? html`<button class="icon small" aria-label=${t("hof.remove")} title=${t("hof.remove")}
+                    @click=${() => this.replica.delete("hof_plantings", planting.id)}>×</button>`
+                : nothing}
+            </li>`;
+          })}</ul>`
+        : html`<p class="empty">${t("hof.bed_empty")}</p>`}
+      ${this.isAdult
+        ? html`<div class="foot">
+            <button class="text" @click=${() => (this.sheet = { type: "planting", areaId: bed.id })}>${t("hof.add_planting")}</button>
+            <button class="text danger" @click=${remove}>${t("hof.delete_area")}</button>
+          </div>`
+        : nothing}
+    `;
+  }
+
+  private plantingSheet(season: HofSeason, bed: HofArea) {
+    const t = this.localize;
+    const crops = cropsOf(this.replica, season.id);
+    const length = lengthOf(bed, plantingsOf(this.replica, season.id, bed.id));
+    const back = (): Sheet => ({ type: "bed", id: bed.id });
+    const number = (name: string) => {
+      const raw = this.field(name)!.value.trim().replace(",", ".");
+      return raw === "" ? null : Number(raw);
+    };
+    const save = (event: Event) => {
+      event.preventDefault();
+      const cropId = this.field<HTMLSelectElement>("crop")!.value || null;
+      const label = this.field("label")!.value.trim() || null;
+      const [fromM, toM] = [number("from_m"), number("to_m")];
+      const [from, to] = [this.field("from")!.value, this.field("to")!.value];
+      if (!from || !to || (!cropId && !label)) return;
+      if ((fromM === null) !== (toM === null) || (fromM !== null && toM !== null && !(fromM < toM && toM <= length))) {
+        this.say(t("hof.planting_stretch", { length: this.metres(length) }));
+        return;
+      }
+      this.replica.create("hof_plantings", {
+        season_id: season.id,
+        area_id: bed.id,
+        crop_id: cropId,
+        label,
+        from_m: fromM,
+        to_m: toM,
+        from: monthDay(from),
+        to: monthDay(to),
+        amount: this.field("amount")!.value.trim() || null,
+      });
+      this.sheet = back();
+    };
+    const { year } = season;
+    return html`<form class="form" @submit=${save}>
+      <label>${t("hof.crop")}
+        <select name="crop">
+          <option value="">${t("hof.other_planting")}</option>
+          ${crops.map((crop) => html`<option value=${crop.id}>${crop.name}</option>`)}
+        </select></label>
+      <label>${t("hof.planting_label")}<input name="label" maxlength="120" /></label>
+      ${typeof bed.length_m === "number"
+        ? html`<div class="row">
+            <label>${t("hof.from_m")}<input name="from_m" inputmode="decimal" pattern="[0-9]+([.,][0-9]+)?" /></label>
+            <label>${t("hof.to_m")}<input name="to_m" inputmode="decimal" pattern="[0-9]+([.,][0-9]+)?" /></label>
+          </div>
+          <p class="muted small">${t("hof.whole_bed", { length: this.metres(bed.length_m) })}</p>`
+        : html`<input name="from_m" type="hidden" /><input name="to_m" type="hidden" />`}
+      <div class="row">
+        <label>${t("hof.from")}<input name="from" type="date" required min="${year}-01-01" max="${year}-12-31" /></label>
+        <label>${t("hof.to")}<input name="to" type="date" required min="${year}-01-01" max="${year + 1}-12-31" /></label>
+      </div>
+      <label>${t("hof.amount_planted")}<input name="amount" maxlength="120" /></label>
+      <div class="row end">
+        <button type="button" class="text" @click=${() => (this.sheet = back())}>${t("hof.cancel")}</button>
+        <button class="primary" type="submit">${t("hof.save")}</button>
+      </div>
+    </form>`;
+  }
+
+  private newPlotSheet() {
+    const t = this.localize;
+    const save = (event: Event) => {
+      event.preventDefault();
+      const name = this.field("name")!.value.trim();
+      if (!name) return;
+      const position = Math.max(-1, ...plotsOf(this.replica).map((p) => p.position ?? 0)) + 1;
+      this.plotId = this.replica.create("hof_plots", { name, position });
+      this.sheet = { type: "new-area", plotId: this.plotId };
+    };
+    return html`<form class="form" @submit=${save}>
+      <label>${t("hof.plot_name")}<input name="name" required maxlength="120" /></label>
+      <div class="row end"><button class="primary" type="submit">${t("hof.save")}</button></div>
+    </form>`;
+  }
+
+  private newAreaSheet(plot: HofPlot) {
+    const t = this.localize;
+    const areas = this.replica.list("hof_areas").filter((a) => a.plot_id === plot.id);
+    const blocks = areas.filter((a) => a.kind === "block");
+    const number = (name: string) => {
+      const value = Number(this.field(name)!.value.trim().replace(",", "."));
+      return value > 0 ? value : null;
+    };
+    const save = (event: Event) => {
+      event.preventDefault();
+      const name = this.field("name")!.value.trim();
+      const kind = this.field<HTMLSelectElement>("kind")!.value as HofAreaKind;
+      if (!name) return;
+      this.replica.create("hof_areas", {
+        plot_id: plot.id,
+        name,
+        kind,
+        parent_id: kind === "bed" ? this.field<HTMLSelectElement>("parent")?.value || null : null,
+        length_m: number("length"),
+        width_m: number("width"),
+        position: Math.max(-1, ...areas.map((a) => a.position ?? 0)) + 1,
+      });
+      this.say(t("hof.area_added", { name }));
+      this.field("name")!.value = "";
+      this.field("name")!.focus();
+    };
+    return html`<form class="form" @submit=${save}>
+      <p class="muted small">${plot.name}</p>
+      <label>${t("hof.area_name")}<input name="name" required maxlength="120" /></label>
+      <label>${t("hof.what")}
+        <select name="kind">${AREA_KINDS.map(
+          (kind) => html`<option value=${kind}>${t(`hof.area.${kind}`)}</option>`,
+        )}</select></label>
+      ${blocks.length
+        ? html`<label>${t("hof.in_block")}
+            <select name="parent"><option value="">${t("hof.no_block")}</option>
+              ${blocks.map((block) => html`<option value=${block.id}>${block.name}</option>`)}</select></label>`
+        : nothing}
+      <div class="row">
+        <label>${t("hof.length")}<input name="length" inputmode="decimal" pattern="[0-9]+([.,][0-9]+)?" /></label>
+        <label>${t("hof.width")}<input name="width" inputmode="decimal" pattern="[0-9]+([.,][0-9]+)?" /></label>
+      </div>
+      <div class="row end">
+        <button type="button" class="text" @click=${() => (this.sheet = undefined)}>${t("hof.finish")}</button>
+        <button class="primary" type="submit">${t("hof.save")}</button>
+      </div>
+    </form>`;
+  }
+
+  private seasonSheet(season: HofSeason, sheet: Extract<Sheet, { type: "season" }>) {
     const t = this.localize;
     const all = seasons(this.replica);
+    const planted = this.replica.list("hof_plantings").some((p) => p.season_id === season.id);
+    const rotate = sheet.rotate ?? planted;
     const nextYear = season.year + 1;
     const save = (event: Event) => {
       event.preventDefault();
@@ -1059,10 +1435,15 @@ export class HubbubHofView extends LitElement {
             </div>
             ${this.fileInput()}
             <h3>${t("hof.more_seasons")}</h3>
+            ${planted
+              ? html`<label class="tick"><input type="checkbox" .checked=${rotate}
+                  @change=${(e: Event) => (this.sheet = { type: "season", rotate: (e.target as HTMLInputElement).checked })} />
+                  ${t("hof.rotate")}</label>`
+              : nothing}
             <div class="row">
               ${all.some((s) => s.year === nextYear && s.plan === season.plan)
                 ? nothing
-                : html`<button class="chip" @click=${() => this.copySeason(season)}>
+                : html`<button class="chip" @click=${() => this.copySeason(season, rotate)}>
                     ${t("hof.copy_to", { year: String(nextYear) })}</button>`}
               <button class="chip" @click=${() => this.newSeason(nextYear)}>
                 ${t("hof.start_empty", { year: String(nextYear) })}</button>
@@ -1090,7 +1471,7 @@ export class HubbubHofView extends LitElement {
       <th>${label}</th><td>${count.added}</td><td>${count.changed}</td><td>${count.same}</td><td>${count.gone}</td>
     </tr>`;
     const gone = plan.gone.length;
-    const later = plan.later.areas + plan.later.plantings + plan.later.animals;
+    const later = plan.later.animals;
     const changes = changesAnything(plan) && (plan.puts.length > 0 || sheet.removeGone);
     const apply = () => {
       this.seasonId = applyImport(plan, this.replica, sheet.removeGone);
@@ -1105,7 +1486,8 @@ export class HubbubHofView extends LitElement {
           <th>${t("hof.count.same")}</th><th>${t("hof.count.gone")}</th></tr></thead>
         <tbody>
           ${row(t("hof.crops"), plan.counts.crops)} ${row(t("hof.steps"), plan.counts.jobs)}
-          ${row(t("hof.filter.note"), plan.counts.notes)}
+          ${row(t("hof.filter.note"), plan.counts.notes)} ${row(t("hof.areas"), plan.counts.areas)}
+          ${row(t("hof.plantings"), plan.counts.plantings)}
         </tbody>
       </table>
       ${gone
@@ -1114,11 +1496,7 @@ export class HubbubHofView extends LitElement {
             ${t("hof.remove_gone")}</label>`
         : nothing}
       ${later
-        ? html`<p class="hint">${t("hof.later", {
-            areas: String(plan.later.areas),
-            plantings: String(plan.later.plantings),
-            animals: String(plan.later.animals),
-          })}</p>`
+        ? html`<p class="hint">${t("hof.later", { animals: String(plan.later.animals) })}</p>`
         : nothing}
       <div class="row end">
         ${changes
@@ -1577,6 +1955,119 @@ export class HubbubHofView extends LitElement {
       }
       .mini {
         margin: 10px 0 0;
+      }
+
+      /* the beds */
+      .scrub {
+        padding: 12px 16px 8px;
+      }
+      .scrub label {
+        display: flex;
+        justify-content: space-between;
+        align-items: baseline;
+      }
+      .scrub b {
+        font-weight: 600;
+      }
+      .scrub input {
+        display: block;
+        width: 100%;
+        margin: 6px 0 2px;
+        padding: 0;
+        border: none;
+        background: none;
+        accent-color: var(--primary-color, #03a9f4);
+      }
+      .block h3 {
+        margin: 0 0 2px;
+        font-size: 1rem;
+        font-weight: 600;
+      }
+      .bed {
+        margin: 12px 0 0;
+      }
+      .bed-title {
+        display: flex;
+        align-items: baseline;
+        gap: 6px;
+        width: 100%;
+        min-height: 30px;
+        padding: 0;
+        font-size: 0.9rem;
+        text-align: left;
+      }
+      .bed-title b {
+        font-weight: 700;
+      }
+      .bed-title span:last-child {
+        margin-left: auto;
+      }
+      .strip {
+        display: flex;
+        gap: 2px;
+        height: 46px;
+        border-radius: 6px;
+        overflow: hidden;
+      }
+      .seg {
+        flex: 0 1 0;
+        min-width: 0;
+        min-height: 0;
+        padding: 0 2px;
+        border-radius: 0;
+        overflow: hidden;
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        text-align: center;
+        font-size: 0.7rem;
+        font-weight: 600;
+        line-height: 1.15;
+      }
+      .seg small {
+        font-weight: 400;
+        opacity: 0.9;
+      }
+      .seg.ripe::after {
+        content: "";
+        position: absolute;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        height: 4px;
+        background: var(--hof-harvest);
+        box-shadow: 0 -1px 0 rgb(255 255 255 / 55%);
+      }
+      .seg.idle {
+        font-weight: 500;
+        color: var(--secondary-text-color, #727272);
+        background: repeating-linear-gradient(
+          135deg,
+          var(--secondary-background-color, #f5f5f5) 0 6px,
+          var(--divider-color, #e0e0e0) 6px 7px
+        );
+      }
+      .bed-note {
+        display: block;
+        margin-top: 4px;
+        font-size: 0.8rem;
+        line-height: 1.35;
+        color: var(--secondary-text-color, #727272);
+      }
+      .places {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        margin: 8px 0 4px;
+      }
+      .place {
+        min-height: 30px;
+        padding: 0 10px;
+        border-radius: 15px;
+        font-size: 0.85rem;
+        background: var(--secondary-background-color, #f5f5f5);
       }
 
       /* the diary */

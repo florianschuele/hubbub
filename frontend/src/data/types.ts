@@ -20,7 +20,10 @@ export type CollectionName =
   | "hof_seasons"
   | "hof_crops"
   | "hof_jobs"
-  | "hof_log";
+  | "hof_log"
+  | "hof_plots"
+  | "hof_areas"
+  | "hof_plantings";
 
 export interface BaseRecord {
   id: string;
@@ -269,6 +272,52 @@ export interface HofLog extends BaseRecord {
   created_by: string | null;
 }
 
+/** A piece of land; it and its areas stay from season to season. */
+export interface HofPlot extends BaseRecord {
+  key: string | null;
+  name: string;
+  notes: string | null;
+  position: number | null;
+}
+
+export type HofAreaKind = "bed" | "block" | "run" | "stall" | "other";
+
+export interface HofArea extends BaseRecord {
+  plot_id: string;
+  key: string | null;
+  name: string;
+  kind: HofAreaKind;
+  /** the block a bed lies in */
+  parent_id: string | null;
+  label: string | null;
+  length_m: number | null;
+  width_m: number | null;
+  /** "MM-DD": animals may enter from this day on */
+  animals_from: string | null;
+  notes: string | null;
+  position: number | null;
+}
+
+/** What is in a bed in one season. */
+export interface HofPlanting extends BaseRecord {
+  season_id: string;
+  area_id: string;
+  /** null: no crop of the plan (green manure); the label says what */
+  crop_id: string | null;
+  label: string | null;
+  /** metres from the start of the bed; both null: the whole bed */
+  from_m: number | null;
+  to_m: number | null;
+  /** in the ground, as "MM-DD"; `to` before `from` stays into the next year */
+  from: string;
+  to: string;
+  harvest_from: string | null;
+  amount: string | null;
+  notes: string | null;
+  /** the id of the Hof file it came from; null: made by hand */
+  plan: string | null;
+}
+
 export interface RecordTypes {
   members: Member;
   shopping_lists: ShoppingList;
@@ -288,6 +337,9 @@ export interface RecordTypes {
   hof_crops: HofCrop;
   hof_jobs: HofJob;
   hof_log: HofLog;
+  hof_plots: HofPlot;
+  hof_areas: HofArea;
+  hof_plantings: HofPlanting;
 }
 
 export type AnyRecord = RecordTypes[CollectionName];
