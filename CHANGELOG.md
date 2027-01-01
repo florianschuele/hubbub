@@ -29,6 +29,9 @@ All notable changes are listed here. The project follows semantic versioning.
   corners there now; installed from Chrome it fills the shape as before. An
   installed app takes the new icon over after a while, or when it is
   installed again.
+- Home Assistant 2027.1 comes with a newer calendar library (ical 16) than
+  Hubbub allowed, so Hubbub would not have started there. It now takes
+  every version from Home Assistant 2026.10's to 2027.1's.
 
 ## [1.11.1] - 2026-12-30
 

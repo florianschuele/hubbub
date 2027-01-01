@@ -28,6 +28,12 @@ jobs:
         run: uv run --no-sync mypy
       - name: Pytest
         run: uv run --no-sync pytest -q
+      # Home Assistant pins one ical for its own calendars, and Hubbub has to
+      # take it: a 14 up to 2026.12 (as above), 16.0.0 in 2027.1
+      - name: Pytest, the calendars with the ical of Home Assistant 2027.1
+        run: |
+          uv pip install ical==16.0.0
+          uv run --no-sync pytest -q tests/test_ics.py tests/test_feed.py tests/integration/test_sources.py tests/integration/test_feeds.py
 
   frontend:
     runs-on: ubuntu-latest
