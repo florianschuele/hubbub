@@ -1,7 +1,8 @@
 /**
  * Where things are in the phone app.
  *
- * The bar at the bottom has one tab per theme. What belongs together shares
+ * The bar at the bottom has one tab per theme (Home and Hof only for a
+ * household that has them). What belongs together shares
  * a tab and is switched at its top: rewards with the tasks that earn them,
  * the meal plan with the shopping it leads to. What is about this phone
  * (notifications, its calendar address, disconnecting) is behind the
@@ -11,8 +12,8 @@
  * app remembered name places by older names; `placeOf` knows them all.
  */
 
-export type Tab = "today" | "calendar" | "tasks" | "shopping" | "home";
-export const TABS: readonly Tab[] = ["today", "calendar", "tasks", "shopping", "home"];
+export type Tab = "today" | "calendar" | "tasks" | "shopping" | "home" | "hof";
+export const TABS: readonly Tab[] = ["today", "calendar", "tasks", "shopping", "home", "hof"];
 
 /** A tab, or what is behind the initials. */
 export type Screen = Tab | "me";
@@ -40,6 +41,7 @@ export function placeOf(name: string | null | undefined): Place | null {
     case "today":
     case "calendar":
     case "home":
+    case "hof":
     case "me":
       return { screen: name };
     case "tasks":

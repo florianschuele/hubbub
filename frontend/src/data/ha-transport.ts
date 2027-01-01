@@ -255,6 +255,9 @@ export class HaAdmin {
   device = (deviceId: string, action: "confirm" | "revoke" | "remove" | "rename", name?: string) =>
     this.call<GatewaySnapshot>("hubbub/device/update", { device_id: deviceId, action, name });
   audit = () => this.call<AuditEntry[]>("hubbub/audit");
+  /** Switch parts of Hubbub on and off for the household ("hof"). */
+  setModules = (modules: string[]) =>
+    this.call<{ modules: string[] }>("hubbub/modules/update", { modules });
   setPin = (memberId: string, pin: string | null) =>
     this.call<null>("hubbub/member/set_pin", { member_id: memberId, pin });
   /** Countries, or the regions of one; `country` is Home Assistant's own. */

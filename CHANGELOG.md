@@ -4,6 +4,34 @@ All notable changes are listed here. The project follows semantic versioning.
 
 ## [Unreleased]
 
+### Added
+
+- **The Hof**: the garden, season by season, as a part of Hubbub a household
+  switches on (an admin, in the panel's new Hof tab; it is off otherwise and
+  nobody sees it). A season has crops, and each crop steps with a window:
+  sow indoors, plant out, harvest, and whatever else has its time. What is
+  due is worked out from the plan every time the tab is opened, and nothing
+  is written to the calendar or the tasks. So leaving a crop out this year,
+  moving a step or a late spring changes what is asked for at once.
+  - **Now**: what is open in this half of the month, what is ready to
+    harvest and what comes next, with the year's work at a glance. A step
+    whose window passed is asked about once: done, or left out.
+  - **Year**: every crop's windows across the year, today and the last
+    frost.
+  - **Diary**: ticks, harvests (set against what the plan expected) and
+    notes.
+  - Everyone ticks off, harvests and notes; the plan is an adult's.
+  - A job can bring things to buy and puts them on a shopping list.
+  - In the panel and the phone app, in English and German. See
+    [docs/hof.md](docs/hof.md).
+- **Hof files**: a plan comes in, and goes out, as a file, so nobody has to
+  type an existing plan into a phone. The app checks a file in full, says
+  what is wrong and where, or what it would change, and only then takes it
+  over. Importing a file again changes what the first import created. The
+  format also has plots, beds, what grows where and animals; those are
+  checked and counted now and stored in a later version. See
+  [docs/hof-file.md](docs/hof-file.md).
+
 ### Changed
 
 - Phone app: the tabs at the bottom go by theme, so that there is room for
@@ -14,7 +42,8 @@ All notable changes are listed here. The project follows semantic versioning.
   notifications, the calendar address for the phone and disconnecting are
   behind your initials at the top right. Notifications open the place they
   are about as before. In the `hubbub.notify` action the view `more` is
-  now called *Rewards*, which is where it leads.
+  now called *Rewards*, which is where it leads. A household that switched
+  the Hof on has a sixth tab for it.
 
 ### Fixed
 
