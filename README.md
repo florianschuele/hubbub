@@ -92,13 +92,14 @@ made up.
   list is skipped). See [docs/meals.md](docs/meals.md).
 - **Pinboard**: notes for everyone, optionally until a date, on the Today view,
   the wall and the ESP32 display
-- **Hof** (off until you switch it on): the garden, season by season. What to
-  sow, plant and harvest when is worked out from your own plan each day,
-  nothing is written to the calendar; a crop left out or a late spring moves
-  everything with it. Beds show what is in the ground where, through the
-  year, and rotate for the next one. With a diary of what was done and
-  harvested. A plan you already have comes in as a file. See
-  [docs/hof.md](docs/hof.md).
+- **Hof** (off until you switch it on): the garden and the animals, season
+  by season. What to sow, plant and harvest when is worked out from your own
+  plan each day, nothing is written to the calendar; a crop left out or a
+  late spring moves everything with it. Beds show what is in the ground
+  where, through the year, and rotate for the next one. Groups of animals
+  have their runs and paddocks, with who is where since when and how long a
+  run has rested. With a diary of what was done and harvested. A plan you
+  already have comes in as a file. See [docs/hof.md](docs/hof.md).
 - **Points and rewards**: chores can earn points, optionally confirmed by a
   parent first; children ask for rewards (each can have a picture), parents
   approve. Points are only ever credited by Home Assistant, from a ledger that

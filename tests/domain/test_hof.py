@@ -330,3 +330,60 @@ def test_beds_and_plantings_go_with_what_holds_them() -> None:
     assert hh.records("hof_plantings") == []
     hh.apply([delete("hof_plots", where["plot"])], ADMIN)
     assert hh.records("hof_areas") == []
+
+
+def test_animals_and_where_they_are() -> None:
+    hh, ids = farm()
+    plan_ids = plan(hh)
+    where = beds(hh)
+    north, _ = make(hh, "hof_areas", plot_id=where["plot"], name="Auslauf Nord", kind="run")
+    east, _ = make(hh, "hof_areas", plot_id=where["plot"], name="Auslauf Ost", kind="run")
+    mia, tom = Principal(Role.MEMBER, ids["mia"]), Principal(Role.MEMBER, ids["tom"])
+
+    hens, status = make(
+        hh, "hof_groups", tom, key="huehner", name="Hühner", picture="🐔", count=10,
+        areas=[north, east], rotate_days=42,
+    )  # fmt: skip
+    assert status == "applied"
+    assert make(hh, "hof_groups", mia, name="Hamster")[1] == "forbidden"
+    assert make(hh, "hof_groups", name="Bienen", count=0)[1] == "out_of_range:count"
+    assert make(hh, "hof_groups", name="Bienen", rotate_days=0)[1] == "out_of_range:rotate_days"
+    assert make(hh, "hof_groups", name="Ziegen", areas=[new_ulid()])[1] == "invalid_ref:areas"
+    assert hh.apply([put("hof_groups", hens, count=12)], mia)[0].error == "forbidden"
+
+    # everyone moves the animals; a move says where
+    move, status = make(hh, "hof_moves", mia, group_id=hens, day="2027-05-07", areas=[north])
+    assert status == "applied"
+    assert hh.get("hof_moves", move)["created_by"] == ids["mia"]  # type: ignore[index]
+    assert make(hh, "hof_moves", mia, group_id=hens, day="2027-06-18", areas=[])[1] == (
+        "required:areas"
+    )
+    assert make(hh, "hof_moves", mia, group_id=hens, day="2027-06-18")[1] == "required:areas"
+    assert make(hh, "hof_moves", mia, group_id=new_ulid(), day="2027-06-18", areas=[east])[1] == (
+        "invalid_ref:group_id"
+    )
+    second, _ = make(hh, "hof_moves", tom, group_id=hens, day="2027-06-18", areas=[east])
+    # what was, stays: only an adult corrects a move, and only the one who made it takes it back
+    assert hh.apply([put("hof_moves", move, day="2027-05-08")], mia)[0].error == "forbidden"
+    assert hh.apply([put("hof_moves", move, day="2027-05-08")], tom)[0].status == "applied"
+    assert hh.apply([delete("hof_moves", second)], mia)[0].error == "forbidden"
+    assert hh.apply([delete("hof_moves", move)], mia)[0].status == "applied"
+
+    # what comes round each year for a group is a job of the season, about them and no crop
+    window = {"from": "05-16", "to": "05-31"}
+    job = {"season_id": plan_ids["season"], "kind": "care", "title": "Stall kalken"}
+    lime, status = make(hh, "hof_jobs", group_id=hens, **job, **window)
+    assert status == "applied"
+    both = make(hh, "hof_jobs", group_id=hens, crop_id=plan_ids["leek"], **job, **window)[1]
+    assert both == "invalid:group_id"
+    tick = {"season_id": plan_ids["season"], "day": "2027-05-20", "kind": "done", "job_id": lime}
+    assert make(hh, "hof_log", mia, **tick)[1] == "applied"
+
+    # an area that goes is forgotten as a place; a group that goes takes its moves and jobs
+    hh.apply([delete("hof_areas", east)], ADMIN)
+    assert hh.get("hof_groups", hens)["areas"] == [north]  # type: ignore[index]
+    assert hh.get("hof_moves", second)["areas"] == []  # type: ignore[index]
+    hh.apply([delete("hof_groups", hens)], ADMIN)
+    assert hh.records("hof_moves") == []
+    assert hh.get("hof_jobs", lime) is None
+    assert [e["kind"] for e in hh.records("hof_log")] == []

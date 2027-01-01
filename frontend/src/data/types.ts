@@ -23,7 +23,9 @@ export type CollectionName =
   | "hof_log"
   | "hof_plots"
   | "hof_areas"
-  | "hof_plantings";
+  | "hof_plantings"
+  | "hof_groups"
+  | "hof_moves";
 
 export interface BaseRecord {
   id: string;
@@ -241,8 +243,10 @@ export interface HofShoppingItem {
 
 export interface HofJob extends BaseRecord {
   season_id: string;
-  /** null: a job around the beds */
+  /** null: a job around the beds, or about animals */
   crop_id: string | null;
+  /** a job about a group of animals (shearing, a vaccination) */
+  group_id: string | null;
   key: string | null;
   kind: HofJobKind;
   title: string | null;
@@ -318,6 +322,29 @@ export interface HofPlanting extends BaseRecord {
   plan: string | null;
 }
 
+/** The animals kept and moved together; they stay from season to season. */
+export interface HofGroup extends BaseRecord {
+  key: string | null;
+  name: string;
+  picture: string | null;
+  count: number | null;
+  /** what is counted when it is not animals ("colonies") */
+  unit: string | null;
+  /** where the group may be put, in the order it moves on */
+  areas: string[] | null;
+  rotate_days: number | null;
+  notes: string | null;
+  position: number | null;
+}
+
+/** From `day` on a group is in these areas. */
+export interface HofMove extends BaseRecord {
+  group_id: string;
+  day: string;
+  areas: string[];
+  created_by: string | null;
+}
+
 export interface RecordTypes {
   members: Member;
   shopping_lists: ShoppingList;
@@ -340,6 +367,8 @@ export interface RecordTypes {
   hof_plots: HofPlot;
   hof_areas: HofArea;
   hof_plantings: HofPlanting;
+  hof_groups: HofGroup;
+  hof_moves: HofMove;
 }
 
 export type AnyRecord = RecordTypes[CollectionName];

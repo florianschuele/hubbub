@@ -564,6 +564,8 @@ HOF_JOBS = Collection(
         "season_id": Field(Kind.REF, required=True, ref="hof_seasons"),
         # empty: a job around the beds that belongs to no crop
         "crop_id": Field(Kind.REF, ref="hof_crops"),
+        # a job about a group of animals instead (shearing, a vaccination)
+        "group_id": Field(Kind.REF, ref="hof_groups"),
         "key": Field(Kind.STR, max_len=64, check=_check_key),
         "kind": Field(Kind.ENUM, required=True, choices=("indoors", "outdoors", "harvest", "care")),
         # a harvest window needs none
@@ -670,6 +672,46 @@ HOF_PLANTINGS = Collection(
     },
 )
 
+# The animals. A group is the animals kept and moved together; like plots
+# and beds it stays from season to season. Where a group is, is a matter of
+# record: every move is kept, so a run knows how long it has rested.
+HOF_GROUPS = Collection(
+    name="hof_groups",
+    module="hof",
+    write_roles=PLANNER_ROLES,
+    cascade={"hof_moves": "group_id", "hof_jobs": "group_id"},
+    fields={
+        "key": Field(Kind.STR, max_len=64, check=_check_key),
+        "name": Field(Kind.STR, required=True, max_len=120),
+        # one emoji
+        "picture": Field(Kind.STR, max_len=16),
+        "count": Field(Kind.INT, min_value=1, max_value=100_000),
+        # what is counted when it is not animals ("colonies")
+        "unit": Field(Kind.STR, max_len=30),
+        # where the group may be put, in the order it moves on
+        "areas": Field(Kind.REFS, ref="hof_areas"),
+        # move on after so many days
+        "rotate_days": Field(Kind.INT, min_value=1, max_value=366),
+        "notes": Field(Kind.TEXT, max_len=1000),
+        "position": Field(Kind.NUM),
+    },
+)
+
+HOF_MOVES = Collection(
+    name="hof_moves",
+    module="hof",
+    write_roles=PLANNER_ROLES,
+    author_field="created_by",
+    fields={
+        "group_id": Field(Kind.REF, required=True, ref="hof_groups"),
+        # from this day on the group is in these areas (several at once: the
+        # ducks on the meadow and among the beds)
+        "day": Field(Kind.DATE, required=True),
+        "areas": Field(Kind.REFS, required=True, ref="hof_areas"),
+        "created_by": Field(Kind.REF, ref="members", server_only=True),
+    },
+)
+
 # What a server offers, sent with every sync response as "capabilities": an
 # app shows only features its server has (the central app serves every
 # version). Add a name with every new feature; never remove one.
@@ -713,6 +755,8 @@ COLLECTIONS: dict[str, Collection] = {
         HOF_PLOTS,
         HOF_AREAS,
         HOF_PLANTINGS,
+        HOF_GROUPS,
+        HOF_MOVES,
     )
 }
 

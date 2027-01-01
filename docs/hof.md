@@ -1,13 +1,14 @@
-# The Hof: the garden, season by season
+# The Hof: the garden and the animals, season by season
 
 The Hof is a part of Hubbub a household switches on: a plan of what to sow,
-plant and harvest when, and a diary of what was done and brought in. It is
+plant and harvest when, where the animals are, and a diary of what was done
+and brought in. It is
 off until an admin turns it on, and then it is a tab in the panel and in the
 phone app.
 
-It knows crops, their steps through the year, the jobs around the beds, and
-the beds themselves with what grows where. Animals and a site plan come
-later; a plan that already has animals can be imported now (see below).
+It knows crops, their steps through the year, the jobs around the beds, the
+beds themselves with what grows where, and the groups of animals with where
+they are. A site plan to draw the beds and runs on comes later.
 
 ## Switching it on
 
@@ -73,6 +74,31 @@ says which bed it is for.
 Adults add plots, beds and plantings by hand (**+ Plot**, **+ Bed or
 area**, and **+ Planting** in a bed) or bring them with a file.
 
+## Animals
+
+A **group** is the animals kept and moved together: the hens, the goats,
+the bees, the dog. A group can have a picture, a number, and the **areas**
+it may be in (a run, a paddock, a pasture, also a block of beds), on any
+plot.
+
+**Animals** shows, plot by plot, who is where and since when, and for an
+empty area how long it has rested. Tap a group to move it: the list says
+for each area whether it is free, who is in it, or from when animals may
+enter it ("not before 25 June", for beds whose plants are still small).
+*Move here* puts the group there; *Also here* lets it into one more area,
+as ducks that get a block of beds in addition to the meadow. Every move is
+kept, so *Where they were* shows the year.
+
+A group that should **move on** regularly gets a number of days. When they
+are up, *Now* says so; nothing moves by itself.
+
+What **comes round each year** for a group (shearing, hooves, a
+vaccination, the honey) is a step with a window, like a crop's: it is due
+under *Now*, is ticked off, and is in the year's chart below the crops.
+
+Feeding and mucking out are not here. They are chores, and chores are
+Hubbub's tasks, with turns, points and reminders.
+
 ## The diary
 
 What is stored is what happened:
@@ -97,11 +123,11 @@ this year's.
 ## Who may do what
 
 - Everyone in the household sees the plan and the diary, children too.
-- Everyone ticks steps off, notes harvests and writes notes, and takes back
-  what they noted themselves.
+- Everyone ticks steps off, notes harvests, writes notes and moves the
+  animals, and takes back what they noted or moved themselves.
 - The plan is an adult's: only adults import and export, add, change,
-  leave out and delete crops, steps, seasons, plots, beds and plantings,
-  and take back what someone else noted.
+  leave out and delete crops, steps, seasons, plots, beds, plantings and
+  groups of animals, and take back what someone else noted.
 - The wall tablet and the ESP32 display do not show the Hof yet.
 
 Like all of Hubbub's data, the Hof is stored in Home Assistant and is part
