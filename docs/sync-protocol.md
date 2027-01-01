@@ -127,7 +127,7 @@ updated independently, and the protocol is forward-compatible both ways:
 
 - The server ignores request fields it does not know.
 - The app ignores changes for collections it does not know, and offers only
-  what the server's `capabilities` include (the Meals tab needs `meals`, the
+  what the server's `capabilities` include (the meal plan needs `meals`, the
   pinboard `pinboard`). The app remembers them for starts without a network.
 - An operation on a collection the server does not know is rejected
   (`unknown_collection`) and reported like any other rejection.

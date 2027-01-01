@@ -48,8 +48,9 @@ Home Assistant companion app are needed.
 1. Remote access has to be on (see [remote-access.md](remote-access.md)). The
    kill switch silences phones in both directions: while it is off, nothing is
    sent.
-2. On the phone, open **More → Notifications**, turn on *Notifications on this
-   phone* and allow them when the browser asks. Choose the topics you want.
+2. On the phone, tap your initials at the top right. Under **Notifications**
+   turn on *Notifications on this phone* and allow them when the browser
+   asks. Choose the topics you want.
 3. In the Hubbub panel, **Devices** shows *Notifications: On* for that phone.
    **Send test** sends a test notification.
 
@@ -64,7 +65,8 @@ home screen:
 
 1. Open the app in Safari, tap **Share → Add to Home Screen**.
 2. Open Hubbub from the home screen (pair there if you have not yet).
-3. **More → Notifications**, turn it on, and allow notifications.
+3. Tap your initials at the top right, turn it on under **Notifications**,
+   and allow notifications.
 
 Notifications then also appear on the lock screen and in Focus settings like
 those of any other app.

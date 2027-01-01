@@ -1,4 +1,4 @@
-/** "Notifications" under More: turn push on for this phone and choose what to get. */
+/** "Notifications" behind the initials: turn push on for this phone and choose what to get. */
 
 import { LitElement, css, html, nothing } from "lit";
 
