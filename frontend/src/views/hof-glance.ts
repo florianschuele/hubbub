@@ -4,7 +4,7 @@ import { define } from "../components/define";
 import { avatar } from "../components/avatar";
 import { picture } from "../components/pictures";
 import { avatarStyles, pictureStyles, sharedStyles } from "../components/styles";
-import { dayNumber, formatDay, harvests, jobViews, seasonOn } from "../data/hof";
+import { carriedJobs, dayNumber, formatDay, harvests, jobViews, seasonOn } from "../data/hof";
 import { choresDue, groupsOf, headcount, moveDue, stayNow } from "../data/hof-animals";
 import { bedsFor } from "../data/hof-beds";
 import { localToday } from "../data/recurrence";
@@ -38,7 +38,9 @@ export class HubbubHofGlance extends LitElement {
     if (!season) return html`<section class="card"><p class="empty">${t("hof.empty_title")}</p></section>`;
     const now = dayNumber(season.year, day);
     const views = jobViews(this.replica, season, day);
-    const open = views.filter((v) => v.state === "now").sort((a, b) => a.window.end - b.window.end);
+    const open = [...carriedJobs(this.replica, season, day), ...views]
+      .filter((v) => v.state === "now")
+      .sort((a, b) => a.window.end - b.window.end);
     const next = views.filter((v) => v.state === "next");
     const ripe = harvests(this.replica, season, day);
     const groups = groupsOf(this.replica);
@@ -50,7 +52,8 @@ export class HubbubHofGlance extends LitElement {
         ${open.length
           ? html`<ul>${open.map((view) => {
               const left = view.window.end - now;
-              const beds = view.job.kind === "outdoors" ? bedsFor(this.replica, season, view.job).map((b) => b.name) : [];
+              const of = this.replica.get("hof_seasons", view.job.season_id) ?? season;
+              const beds = view.job.kind === "outdoors" ? bedsFor(this.replica, of, view.job).map((b) => b.name) : [];
               const meta = [view.group?.name, beds.length && beds.length <= 2 ? beds.join(", ") : undefined, view.job.note];
               return html`<li>
                 <span class="kind ${view.group ? "animals" : view.job.kind}"></span>

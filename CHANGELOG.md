@@ -15,7 +15,9 @@ All notable changes are listed here. The project follows semantic versioning.
   moving a step or a late spring changes what is asked for at once.
   - **Now**: what is open in this half of the month, what is ready to
     harvest and what comes next, with the year's work at a glance. A step
-    whose window passed is asked about once: done, or left out.
+    whose window passed is asked about once: done, or left out. What last
+    year's plan left open over the new year (leeks to harvest until March)
+    stays open next to the new season's.
   - **Year**: every crop's windows across the year, today and the last
     frost.
   - **Beds**: plots, beds and what grows where, along which stretch of a

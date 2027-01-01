@@ -145,7 +145,10 @@ Assistant, so a bug in it is a bug in Home Assistant.
   step off, note a harvest, write a note and move a group of animals, and
   take back what they noted or moved themselves; an adult may take back
   anyone's. Who noted something is set by
-  the server, never by the client. The wall tablet and the ESP32 displays
+  the server, never by the client. A Home Assistant login that is linked to
+  no member has made nothing of its own: it can note and move, and what
+  nobody made (an admin without a member, Home Assistant itself) is an
+  adult's to take back, not everybody's. The wall tablet and the ESP32 displays
   cannot write any of it.
 - A chore can name the group of animals it is for. That changes nothing
   about the chore: who may set it up, tick it off and earn its points is

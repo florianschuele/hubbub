@@ -11,6 +11,10 @@ spring (the season's ``shift_days``) moves what starts before July, and a
 job marked ``after_frost`` does not start before the day after
 ``last_frost``. A job is open on a day inside its window unless the log
 says it was done or left out.
+
+A year's plan does not end its work on 31 December: while this year's
+season is the one to go by, last year's windows that ran over the new year
+(leeks to harvest until March) are still open, and are reported with it.
 """
 
 from __future__ import annotations
@@ -44,18 +48,32 @@ def window_of(season: Mapping[str, Any], job: Mapping[str, Any]) -> tuple[date, 
     return start, end
 
 
-def season_on(household: Household, today: date) -> dict[str, Any] | None:
-    """The season to go by on a day: this year's, else the last before, else the next."""
-    seasons = sorted(
+def _seasons(household: Household) -> list[dict[str, Any]]:
+    """The seasons, the newest year first."""
+    return sorted(
         household.records("hof_seasons"),
         key=lambda s: (-s["year"], s["created_at"], s["id"]),
     )
+
+
+def season_on(household: Household, today: date) -> dict[str, Any] | None:
+    """The season to go by on a day: this year's, else the last before, else the next."""
+    seasons = _seasons(household)
     this_year = [s for s in seasons if s["year"] == today.year]
     earlier = [s for s in seasons if s["year"] < today.year]
     for found in (this_year, earlier, seasons[-1:]):
         if found:
             return found[0]
     return None
+
+
+def season_before(
+    household: Household, season: Mapping[str, Any], today: date
+) -> dict[str, Any] | None:
+    """Last year's season, while ``season`` is this year's: its open windows still count."""
+    if season["year"] != today.year:
+        return None
+    return next((s for s in _seasons(household) if s["year"] == today.year - 1), None)
 
 
 @dataclass(frozen=True)
@@ -65,7 +83,7 @@ class Due:
     season: str | None = None
     # the jobs that are open, the one whose window closes first first
     jobs: list[str] = field(default_factory=list)
-    # the crops whose harvest window is open
+    # the crops whose harvest window is open, last season's first
     harvest: list[str] = field(default_factory=list)
     # the groups of animals that have been where they are for their days
     move: list[str] = field(default_factory=list)
@@ -100,34 +118,38 @@ def due(household: Household, today: date) -> Due:
     season = season_on(household, today)
     if season is None:
         return Due(move=moves_due(household, today))
+    before = season_before(household, season, today)
+    # last season's come first where the order is the plan's
+    going = {s["id"]: (rank, s) for rank, s in enumerate((before, season)) if s is not None}
     crops = {c["id"]: c for c in household.records("hof_crops")}
     groups = {g["id"] for g in household.records("hof_groups")}
     marked = {
         entry["job_id"]
         for entry in household.records("hof_log")
-        if entry["season_id"] == season["id"] and entry["kind"] in ("done", "skipped")
+        if entry["season_id"] in going and entry["kind"] in ("done", "skipped")
     }
     jobs: list[tuple[date, date, str]] = []
-    ripe: list[tuple[tuple[float, str, str], str]] = []
+    ripe: list[tuple[int, tuple[float, str, str], str]] = []
     for job in household.records("hof_jobs"):
-        if job["season_id"] != season["id"]:
+        if job["season_id"] not in going:
             continue
+        rank, of = going[job["season_id"]]
         crop = crops.get(job["crop_id"]) if job["crop_id"] else None
         if job["crop_id"] and (crop is None or crop.get("skipped")):
             continue
         if job.get("group_id") and job["group_id"] not in groups:
             continue
-        start, end = window_of(season, job)
+        start, end = window_of(of, job)
         if not start <= today <= end:
             continue
         if job["kind"] == "harvest":
             if crop is not None:
-                ripe.append((_position(crop), crop["name"]))
+                ripe.append((rank, _position(crop), crop["name"]))
         elif job["id"] not in marked:
             jobs.append((end, start, job["title"] or job["kind"]))
     return Due(
         season=season["name"],
         jobs=[title for _, _, title in sorted(jobs)],
-        harvest=list(dict.fromkeys(name for _, name in sorted(ripe))),
+        harvest=list(dict.fromkeys(name for _, _, name in sorted(ripe))),
         move=moves_due(household, today),
     )

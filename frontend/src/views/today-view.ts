@@ -13,7 +13,7 @@ import type { Replica } from "../data/replica";
 import { partOfDay, todaySummary, weatherIcon, weatherOf } from "../data/today";
 import { hiddenCalendars } from "../data/hidden-calendars";
 import type { Task, Weather } from "../data/types";
-import { harvests, jobViews, seasonOn } from "../data/hof";
+import { carriedJobs, harvests, jobViews, seasonOn } from "../data/hof";
 import { groupsOf, moveDue } from "../data/hof-animals";
 import type { Key, Localize } from "../localize";
 import "./pinboard";
@@ -237,7 +237,7 @@ export class HubbubTodayView extends LitElement {
     const season = seasonOn(this.replica, day);
     if (!season) return nothing;
     const t = this.localize;
-    const open = jobViews(this.replica, season, day)
+    const open = [...carriedJobs(this.replica, season, day), ...jobViews(this.replica, season, day)]
       .filter((view) => view.state === "now")
       .sort((a, b) => a.window.end - b.window.end);
     const ripe = harvests(this.replica, season, day);

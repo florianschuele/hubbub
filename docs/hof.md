@@ -157,6 +157,14 @@ bed, and the last bed's plantings come round to the first. What was noted
 about a planting moves with it. Seasons stay side by side; the tab shows
 this year's.
 
+A plan does not end its work on 31 December. What last year's plan left
+open over the new year (leeks to harvest until March, a job that runs into
+January) stays on *Now*, on Today's card, on the wall and in the sensor
+until its window closes, next to the new season's. A tick or a harvest
+noted then belongs to last year's season, like the step. The beds show the
+plantings of one season: for what still stands from last year, tap the
+season's name and pick last year's.
+
 ## Who may do what
 
 - Everyone in the household sees the plan and the diary, children too.

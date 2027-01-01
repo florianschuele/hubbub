@@ -75,6 +75,16 @@ describe("reading a Hof file", () => {
       ),
     ).toEqual(["plantings[22]: overlap"]);
     expect(problems((f) => (f.plots![0].areas![2].parent = "block-z"))).toEqual(["plots[0].areas[2].parent: unknown_ref"]);
+    // one level: an area lies in a block, and a block in nothing
+    expect(
+      problems((f) => {
+        const areas = f.plots![0].areas!;
+        const blocks = areas.filter((a) => a.kind === "block");
+        const bed = areas.find((a) => a.kind === "bed" && a.parent === blocks[0].key)!;
+        areas.find((a) => a.kind === "bed" && a !== bed)!.parent = bed.key; // in a bed
+        blocks[1].parent = blocks[0].key; // a block in a block
+      }).map((p) => p.split(": ")[1]),
+    ).toEqual(["unknown_ref", "unknown_ref"]);
     expect(problems((f) => (f.animals![0].at = ["weide"]))).toEqual([
       "animals[0].at[0]: unknown_ref",
       "animals[0].at[0]: unknown_ref",
@@ -167,6 +177,25 @@ describe("importing a Hof file", () => {
     }
     // nothing is sent that says nothing
     expect(first.puts.every((p) => Object.values(p.fields).every((v) => v !== null))).toBe(true);
+  });
+
+  it("lets the beds leave a block before it stops being one", () => {
+    // the server keeps what holds beds a block, so the order decides whether the file goes through
+    const { replica } = imported();
+    const again = planImport(
+      read((f) => {
+        for (const area of f.plots![0].areas!) {
+          if (area.key === "block-b") area.kind = "other";
+          if (area.parent === "block-b") delete area.parent;
+        }
+      }),
+      replica,
+      "2027-01-01",
+    );
+    const areas = again.puts.filter((p) => p.collection === "hof_areas");
+    const key = (id: string) => replica.get("hof_areas", id)!.key;
+    expect(areas.map((p) => key(p.id))).toEqual(["beet-6", "beet-7", "beet-8", "block-b"]);
+    expect(areas[3].fields).toEqual({ kind: "other" });
   });
 
   it("changes nothing when the same file comes again", () => {

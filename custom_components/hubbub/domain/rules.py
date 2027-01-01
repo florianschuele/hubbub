@@ -90,6 +90,16 @@ def _merged(existing: Mapping[str, Any] | None, values: Mapping[str, Any], key: 
     return None if existing is None else existing.get(key)
 
 
+def _sets(existing: Mapping[str, Any] | None, values: Mapping[str, Any], *keys: str) -> bool:
+    """Whether a put gives one of these fields a new value (a new record gives them all)."""
+    return existing is None or any(k in values and values[k] != existing.get(k) for k in keys)
+
+
+def _own(record: Mapping[str, Any], principal: Principal) -> bool:
+    """Whether the principal is the member who made the record; nobody's record is nobody's own."""
+    return principal.member_id is not None and record.get("created_by") == principal.member_id
+
+
 class MemberRules(Rules):
     """Removing a member takes them out of every task, event and meal."""
 
@@ -262,6 +272,12 @@ class TaskRules(Rules):
                 raise Rejected("adults_only")
             if values.get("points") or values.get("needs_approval"):
                 raise Rejected("adults_only")
+        if (
+            values.get("hof_group") is not None
+            and _sets(existing, values, "hof_group")
+            and "hof" not in household.modules
+        ):
+            raise Rejected("module_off")  # tasks are always there, the Hof's animals are not
         if _merged(existing, values, "repeat") and not _merged(existing, values, "due"):
             raise Rejected("required:due")
         return values
@@ -585,8 +601,31 @@ class HofPlanRules(Rules):
             raise Rejected("forbidden")
 
 
+class HofJobRules(HofPlanRules):
+    """A tick says which crop it was about, so it follows its job to another crop."""
+
+    def after_put(
+        self,
+        household: Household,
+        record: dict[str, Any],
+        previous: Mapping[str, Any] | None,
+        principal: Principal,
+        changes: list[Change],
+    ) -> None:
+        if previous is None or previous["crop_id"] == record["crop_id"]:
+            return
+        for entry in household.records("hof_log"):
+            if entry["job_id"] == record["id"]:
+                household.update("hof_log", entry["id"], {"crop_id": record["crop_id"]}, changes)
+
+
 class HofAreaRules(Rules):
-    """Plots and their areas are part of the plan: an adult's."""
+    """Plots and their areas are part of the plan: an adult's.
+
+    Areas nest one level deep: beds and runs lie in a block, and a block
+    lies in nothing. So there are no circles, and deleting a block never
+    goes deeper than its beds.
+    """
 
     def check_put(
         self,
@@ -605,16 +644,23 @@ class HofAreaRules(Rules):
         if values.get("shape") is not None and not _is_shape(values["shape"]):
             raise Rejected("invalid:shape")
         parent_id = _merged(existing, values, "parent_id")
+        kind = _merged(existing, values, "kind")
         if parent_id is not None:
             parent = household.get("hof_areas", parent_id)
-            # one level: a bed in a block, never a block in a block (and so no circles)
             if (
                 parent is None
                 or parent["plot_id"] != plot_id
-                or parent["parent_id"] is not None
-                or (existing is not None and parent["id"] == existing["id"])
+                or parent["kind"] != "block"
+                or kind == "block"
             ):
                 raise Rejected("invalid_ref:parent_id")
+        if (
+            existing is not None
+            and existing.get("kind") == "block"
+            and kind != "block"
+            and any(a["parent_id"] == existing["id"] for a in household.records("hof_areas"))
+        ):
+            raise Rejected("invalid:kind")  # what holds beds stays a block
         return values
 
     def check_delete(
@@ -682,19 +728,25 @@ class HofMoveRules(Rules):
                 raise Rejected("forbidden")
             if "group_id" in values and values["group_id"] != existing["group_id"]:
                 raise Rejected("read_only:group_id")
-        if not _merged(existing, values, "areas"):
+        # (a move whose areas were all deleted since keeps its day, and stays editable)
+        if _sets(existing, values, "areas") and not values.get("areas"):
             raise Rejected("required:areas")
         return values
 
     def check_delete(
         self, household: Household, record: Mapping[str, Any], principal: Principal
     ) -> None:
-        if not is_adult(household, principal) and record["created_by"] != principal.member_id:
+        if not is_adult(household, principal) and not _own(record, principal):
             raise Rejected("forbidden")
 
 
 class HofPlantingRules(Rules):
-    """What is in a bed: a crop of the same season or a label, within the bed's length."""
+    """What is in a bed: a crop of the same season or a label, within the bed's length.
+
+    Where it lies is checked when it is put there. A bed that is made
+    shorter afterwards does not make its plantings uneditable: they are
+    drawn as far as the bed goes, until someone moves them.
+    """
 
     def check_put(
         self,
@@ -715,6 +767,8 @@ class HofPlantingRules(Rules):
                 raise Rejected("invalid_ref:crop_id")
         elif not (_merged(existing, values, "label") or "").strip():
             raise Rejected("required:label")
+        if not _sets(existing, values, "area_id", "from_m", "to_m"):
+            return values
         area = household.get("hof_areas", _merged(existing, values, "area_id"))
         if area is None or area["kind"] != "bed":
             raise Rejected("invalid_ref:area_id")
@@ -808,7 +862,7 @@ class HofLogRules(Rules):
     ) -> dict[str, Any]:
         adult = is_adult(household, principal)
         if existing is not None:
-            if not adult and existing["created_by"] != principal.member_id:
+            if not adult and not _own(existing, principal):
                 raise Rejected("forbidden")
             for name in ("season_id", "kind", "job_id", "group_id"):
                 if name in values and values[name] != existing[name]:
@@ -848,7 +902,7 @@ class HofLogRules(Rules):
     ) -> None:
         if is_adult(household, principal):
             return
-        if record["kind"] == "plan" or record["created_by"] != principal.member_id:
+        if record["kind"] == "plan" or not _own(record, principal):
             raise Rejected("forbidden")
 
 
@@ -856,7 +910,7 @@ RULES: dict[str, Rules] = {
     "external_calendars": ExternalCalendarRules(),
     "hof_seasons": HofPlanRules(),
     "hof_crops": HofPlanRules(),
-    "hof_jobs": HofPlanRules(),
+    "hof_jobs": HofJobRules(),
     "hof_log": HofLogRules(),
     "hof_plots": HofAreaRules(),
     "hof_areas": HofAreaRules(),

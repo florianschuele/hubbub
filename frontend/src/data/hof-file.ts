@@ -196,7 +196,8 @@ function crossCheck(file: HofFile): FileProblem[] {
     (plot.areas ?? []).forEach((area, a) => {
       if (area.parent === undefined) return;
       const parent = areas.get(area.parent);
-      if (!parent || parent.plot !== plot.key || area.parent === area.key || parent.parent === area.key) {
+      // one level, as the server keeps it: in a block, and a block in nothing
+      if (!parent || parent.plot !== plot.key || parent.kind !== "block" || area.kind === "block") {
         add(`plots[${p}].areas[${a}].parent`, "unknown_ref", area.parent);
       }
     }),
@@ -487,8 +488,11 @@ export function planImport(file: HofFile, replica: Replica, today: string = loca
     filePlots.add(plotId);
     const known = existing ? areasOf(replica, existing.id) : [];
     const areas = (plot.areas ?? []).map((area, index) => ({ area, index }));
-    // a block before the beds in it
-    for (const { area, index } of [...areas.filter((a) => !a.area.parent), ...areas.filter((a) => a.area.parent)]) {
+    // a block before the beds in it; what was a block and is none any more, after they have left it
+    const was = (key: string) => known.find((a) => a.key === key)?.kind;
+    const turn = ({ area }: { area: FileArea }) =>
+      area.kind === "block" ? 0 : was(area.key) === "block" ? 2 : 1;
+    for (const { area, index } of [...areas].sort((a, b) => turn(a) - turn(b))) {
       const areaId = put(
         "hof_areas",
         known.find((a) => a.key === area.key),
