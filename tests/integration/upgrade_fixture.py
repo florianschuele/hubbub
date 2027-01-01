@@ -222,6 +222,55 @@ async def test_write_fixture(hass, hass_storage) -> None:
         )
         features.append("meals")
 
+    # ---- the Hof, a module that is switched on (1.12)
+    if "hof_seasons" in has:
+        household.set_modules(["hof"])
+        season, leek, sow, harvest = new_ulid(), new_ulid(), new_ulid(), new_ulid()
+        plot, block, bed, run = new_ulid(), new_ulid(), new_ulid(), new_ulid()
+        hens, feed = new_ulid(), new_ulid()
+        _apply(
+            household,
+            [
+                _op("hof_seasons", season, year=2027, name="Garden 2027", plan="garden",
+                    last_frost="05-15", shift_days=7),
+                _op("hof_crops", leek, season_id=season, key="leek", name="Leek",
+                    family="Alliums", yield_min=40, yield_max=60, yield_unit="stalks", position=1),
+                _op("hof_jobs", sow, season_id=season, crop_id=leek, key="sow", kind="indoors",
+                    title="Sow leeks", shopping=[{"name": "Seed", "quantity": "1 bag"}],
+                    **{"from": "02-16", "to": "03-31"}),
+                _op("hof_jobs", harvest, season_id=season, crop_id=leek, key="harvest",
+                    kind="harvest", **{"from": "09-01", "to": "03-31"}),
+                _op("hof_plots", plot, key="orchard", name="Orchard",
+                    outline=[[0, 0], [20, 0], [20, 40], [0, 40]]),
+                _op("hof_areas", block, plot_id=plot, key="block-a", name="Block A", kind="block",
+                    shape={"x": 2, "y": 2, "w": 8, "h": 6}),
+                _op("hof_areas", bed, plot_id=plot, key="bed-1", name="Bed 1", kind="bed",
+                    parent_id=block, length_m=5, width_m=0.75, label="Alliums"),
+                _op("hof_areas", run, plot_id=plot, key="run-north", name="North run", kind="run",
+                    animals_from="06-01"),
+                _op("hof_plantings", new_ulid(), season_id=season, area_id=bed, crop_id=leek,
+                    from_m=0, to_m=1.5, amount="30 plants", plan="garden",
+                    **{"from": "07-16", "to": "03-31"}),
+                _op("hof_groups", hens, key="hens", name="Hens", picture="🐔", count=10,
+                    areas=[run], rotate_days=42),
+                _op("hof_moves", new_ulid(), group_id=hens, day="2027-05-07", areas=[run]),
+                _op("hof_jobs", new_ulid(), season_id=season, group_id=hens, kind="care",
+                    title="Lime the coop", **{"from": "05-16", "to": "05-31"}),
+                _op("hof_log", new_ulid(), season_id=season, day="2027-02-20", kind="done",
+                    job_id=sow),
+                _op("hof_log", new_ulid(), season_id=season, day="2027-09-04", kind="harvest",
+                    crop_id=leek, amount=12, unit="stalks"),
+                _op("hof_log", new_ulid(), season_id=season, day="2027-05-20", kind="harvest",
+                    group_id=hens, amount=7, unit="eggs"),
+                _op("hof_log", new_ulid(), season_id=season, day="2027-01-09", kind="note",
+                    text="First vole by bed 2."),
+                _op("tasks", feed, title="Feed the hens", assignees=[mia], due="2027-05-20",
+                    repeat="FREQ=DAILY", points=3, hof_group=hens),
+            ],
+            SYSTEM,
+        )  # fmt: skip
+        features.append("hof")
+
     # ---- a paired phone (0.2)
     private_key = None
     remote = getattr(data, "remote", None)

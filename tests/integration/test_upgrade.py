@@ -8,7 +8,7 @@ after a household was filled with each version's code.
 from __future__ import annotations
 
 import copy
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 import json
 from pathlib import Path
 from typing import Any
@@ -20,7 +20,7 @@ import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.hubbub.const import DOMAIN
-from custom_components.hubbub.domain import COLLECTIONS, new_ulid
+from custom_components.hubbub.domain import COLLECTIONS, hof, new_ulid
 from custom_components.hubbub.domain.migrations import DATA_VERSION
 from custom_components.hubbub.domain.pin import verify_pin
 from tests.device_signer import TestDevice
@@ -92,6 +92,13 @@ async def test_upgrade_keeps_everything(
         assert household.balance(member_id) == balance
     for member in household.records("members"):
         assert bool(member["has_pin"]) == (member["pin_hash"] is not None)
+
+    # a module that was switched on is still on, and its data is offered
+    if "hof" in fixture["features"]:
+        assert household.modules == ["hof"]
+        assert "hof" in household.capabilities()
+        assert hof.due(household, date(2027, 3, 1)).jobs == []  # in the window, and ticked off
+        assert hof.due(household, date(2027, 9, 4)).harvest == ["Leek"]
 
     if fixture["pin"]:
         anna = next(m for m in household.records("members") if m["name"] == "Anna")
