@@ -33,11 +33,17 @@ All notable changes are listed here. The project follows semantic versioning.
     with the group and ticks it off. What the animals give (eggs, honey)
     is noted on the group and added up for the season.
   - **Today** has a card for the Hof when something is due.
+  - **The wall tablet** has a Hof tab to read from across the room: what is
+    due, what is ready to harvest, where the animals are, their chores.
+  - **`sensor.hubbub_hof`**: the number of jobs open today, with the jobs,
+    the harvests and the animals due to move as attributes, for
+    automations and dashboards.
   - **Site plan**: a plot's outline and where its beds, runs and landmarks
     lie, drawn from numbers in metres with north at the top; there is no
     picture to upload. Above the beds it shows what grows where on a day,
     among the animals who is in which run. It comes with a file, or by
-    hand: a width and a length for the plot, four numbers for each area.
+    hand: a width and a length for the plot, four numbers for each area,
+    or dragging it to where it lies.
   - **Diary**: ticks, harvests (set against what the plan expected), notes
     and where the animals were moved.
   - **Next year**: the plan is copied to a new season, and if you like

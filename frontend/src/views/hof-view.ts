@@ -62,6 +62,7 @@ import {
   type HofShape,
   isCircle,
   isRect,
+  moved,
   outlineOf,
   pointsAttr,
   rectOf,
@@ -69,6 +70,7 @@ import {
   roomOf,
   shapeOf,
   shortLabel,
+  snap,
 } from "../data/hof-plan";
 import {
   applyImport,
@@ -164,6 +166,8 @@ export class HubbubHofView extends LitElement {
     sheet: { state: true },
     plotId: { state: true },
     bedSlot: { state: true },
+    arranging: { state: true },
+    drag: { state: true },
     kinds: { state: true },
     filter: { state: true },
     message: { state: true },
@@ -184,6 +188,13 @@ export class HubbubHofView extends LitElement {
   declare plotId: string | undefined;
   /** the half month the beds are shown for; empty: today */
   declare bedSlot: number | undefined;
+  /** the site plan is being arranged: areas are dragged instead of opened */
+  declare arranging: boolean;
+  /** the area under the finger, and how far it was dragged (metres) */
+  declare drag: { id: string; dx: number; dy: number } | undefined;
+
+  /** where on the plan (metres) the drag began */
+  private dragFrom?: { x: number; y: number };
   /** the kinds of window the year shows */
   declare kinds: ReadonlySet<HofJobKind>;
   declare filter: Filter;
@@ -199,6 +210,7 @@ export class HubbubHofView extends LitElement {
     if (!["now", "year", "beds", "animals", "diary"].includes(this.mode)) this.mode = "now";
     this.kinds = new Set(KINDS);
     this.filter = "all";
+    this.arranging = false;
   }
 
   override disconnectedCallback() {
@@ -683,7 +695,18 @@ export class HubbubHofView extends LitElement {
           ? nothing
           : html`<button class="text inline" @click=${() => (this.bedSlot = undefined)}>${t("hof.back_to_today")}</button>`}
       </section>
-      ${plan === nothing ? nothing : html`<section class="card plan-card">${plan}</section>`}
+      ${plan === nothing
+        ? nothing
+        : html`<section class="card plan-card">
+            ${plan}
+            ${this.isAdult
+              ? html`<div class="row plan-tools">
+                  <button class="chip ${this.arranging ? "active" : ""}" aria-pressed=${this.arranging}
+                    @click=${() => (this.arranging = !this.arranging)}>${t(this.arranging ? "hof.finish" : "hof.arrange")}</button>
+                  ${this.arranging ? html`<span class="muted small">${t("hof.arrange_text")}</span>` : nothing}
+                </div>`
+              : nothing}
+          </section>`}
       ${groups.length
         ? groups.map(
             ({ block, beds }) => html`<section class="card block">
@@ -738,8 +761,41 @@ export class HubbubHofView extends LitElement {
       .filter((a): a is { area: HofArea; shape: HofShape } => !!a.shape)
       .sort((a, b) => PLAN_ORDER[a.area.kind] - PLAN_ORDER[b.area.kind]);
     const clamp = (value: number, low: number, high: number) => Math.max(low, Math.min(high, value));
-    const one = ({ area, shape }: { area: HofArea; shape: HofShape }) => {
-      let classes = `a ${area.kind}`;
+    const arranging = mode === "beds" && this.arranging && this.isAdult;
+    // a finger on the plan, in the plan's metres
+    const at = (event: PointerEvent) => {
+      const plan = (event.currentTarget as SVGGraphicsElement).ownerSVGElement!;
+      const point = new DOMPoint(event.clientX, event.clientY).matrixTransform(plan.getScreenCTM()!.inverse());
+      return { x: point.x, y: point.y };
+    };
+    const one = ({ area, shape: stored }: { area: HofArea; shape: HofShape }) => {
+      // a block takes its beds along
+      const dragged = this.drag && (this.drag.id === area.id || this.drag.id === area.parent_id) ? this.drag : undefined;
+      const shape = dragged ? moved(stored, dragged.dx, dragged.dy) : stored;
+      const down = (event: PointerEvent) => {
+        (event.currentTarget as Element).setPointerCapture(event.pointerId);
+        this.dragFrom = at(event);
+        this.drag = { id: area.id, dx: 0, dy: 0 };
+      };
+      const move = (event: PointerEvent) => {
+        if (this.drag?.id !== area.id || !this.dragFrom) return;
+        const now = at(event);
+        this.drag = { id: area.id, dx: snap(now.x - this.dragFrom.x), dy: snap(now.y - this.dragFrom.y) };
+      };
+      const up = () => {
+        if (this.drag?.id !== area.id) return;
+        const { dx, dy } = this.drag;
+        this.drag = undefined;
+        this.dragFrom = undefined;
+        if (!dx && !dy) return;
+        this.replica.put("hof_areas", area.id, { shape: moved(stored, dx, dy) });
+        for (const inside of drawn) {
+          if (inside.area.parent_id === area.id) {
+            this.replica.put("hof_areas", inside.area.id, { shape: moved(inside.shape, dx, dy) });
+          }
+        }
+      };
+      let classes = `a ${area.kind}${arranging ? " movable" : ""}${dragged ? " dragged" : ""}`;
       let style = "";
       let label = area.kind === "bed" ? shortLabel(area.name) : area.kind === "block" ? "" : area.name;
       let ink = "";
@@ -767,14 +823,20 @@ export class HubbubHofView extends LitElement {
       const size = area.kind === "bed" ? clamp(Math.min(w, h) * 0.8, 0.35, 1.4) : clamp(Math.min(w, h) * 0.28, 0.45, 1.3);
       // a name that does not fit is left to the list below
       const fits = label && !(isCircle(shape) && area.kind === "feature") && [...label].length * size * 0.68 <= w * 0.94 && size <= h;
+      // arranging: a press takes hold of the area instead of opening it
+      const click = arranging ? undefined : open;
+      const [onDown, onMove, onUp] = arranging ? [down, move, up] : [undefined, undefined, undefined];
       const body = isRect(shape)
         ? svg`<rect class=${classes} style=${style} x=${shape.x} y=${shape.y} width=${shape.w} height=${shape.h}
-            rx=${Math.min(shape.w, shape.h) * 0.12} @click=${open}><title>${area.name}</title></rect>`
+            rx=${Math.min(shape.w, shape.h) * 0.12} @click=${click} @pointerdown=${onDown} @pointermove=${onMove}
+            @pointerup=${onUp} @pointercancel=${onUp}><title>${area.name}</title></rect>`
         : isCircle(shape)
           ? svg`<circle class=${classes} style=${style} cx=${shape.cx} cy=${shape.cy} r=${shape.radius}
-              @click=${open}><title>${area.name}</title></circle>`
+              @click=${click} @pointerdown=${onDown} @pointermove=${onMove} @pointerup=${onUp}
+              @pointercancel=${onUp}><title>${area.name}</title></circle>`
           : svg`<polygon class=${classes} style=${style} points=${pointsAttr(shape.points)}
-              @click=${open}><title>${area.name}</title></polygon>`;
+              @click=${click} @pointerdown=${onDown} @pointermove=${onMove} @pointerup=${onUp}
+              @pointercancel=${onUp}><title>${area.name}</title></polygon>`;
       return svg`${body}${fits
         ? svg`<text x=${cx} y=${cy} font-size=${size} style=${ink ? `fill:${ink}` : ""}>${label}</text>`
         : nothing}`;
@@ -2771,6 +2833,26 @@ export class HubbubHofView extends LitElement {
         fill: color-mix(in srgb, var(--g) 34%, transparent);
         stroke: var(--g);
         stroke-width: 1.8px;
+      }
+      .plan .movable {
+        cursor: grab;
+        touch-action: none;
+      }
+      /* a block is only its fence: while arranging, its inside takes hold too */
+      .plan .block.movable {
+        fill: transparent;
+        pointer-events: all;
+      }
+      .plan .dragged {
+        cursor: grabbing;
+        stroke: var(--primary-color, #03a9f4);
+        stroke-width: 2.5px;
+      }
+      .plan-tools {
+        margin-top: 8px;
+      }
+      .plan-tools .small {
+        margin: 0;
       }
       .plan text {
         pointer-events: none;

@@ -6,6 +6,9 @@
       },
       "open_tasks": {
         "default": "mdi:checkbox-marked-circle-outline"
+      },
+      "hof": {
+        "default": "mdi:sprout"
       }
     }
   },

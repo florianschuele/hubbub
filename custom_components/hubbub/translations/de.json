@@ -43,6 +43,9 @@
       "meal_today": {
         "name": "Essen heute"
       },
+      "hof": {
+        "name": "Hof"
+      },
       "home": {
         "name": "Licht und Heizung"
       }

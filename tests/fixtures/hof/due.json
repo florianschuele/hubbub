@@ -1,0 +1,157 @@
+{
+  "about": "What is due on a day of the plan gartenplan-2027.hof.json, after the changes each case names. Run by frontend/test/hof.test.ts and tests/domain/test_hof_due.py.",
+  "cases": [
+    {
+      "name": "new year: only the jobs around the beds",
+      "today": "2027-01-01",
+      "jobs": [
+        "Beete abstecken",
+        "Material besorgen",
+        "Saatgut und Pflanzgut bestellen",
+        "Wiese abdecken",
+        "Wühlmausfallen stellen"
+      ],
+      "harvest": []
+    },
+    {
+      "name": "late February",
+      "today": "2027-02-20",
+      "jobs": [
+        "Dicke Bohnen säen",
+        "Frühkohl vorziehen",
+        "Herbstlauch vorziehen",
+        "Knoblauch stecken",
+        "Salat Satz 1 säen",
+        "Sellerie vorziehen",
+        "Wühlmausfallen stellen",
+        "Zwiebeln aus Saat vorziehen"
+      ],
+      "harvest": []
+    },
+    {
+      "name": "late May",
+      "today": "2027-05-20",
+      "jobs": [
+        "Gurken pflanzen",
+        "Herbstlauch pflanzen",
+        "Kartoffeln anhäufeln",
+        "Kürbis pflanzen",
+        "Lagerkarotten säen",
+        "Mais säen oder pflanzen",
+        "Salat Satz 3 pflanzen",
+        "Salat Satz 4 säen",
+        "Sellerie pflanzen",
+        "Stangenbohnen säen"
+      ],
+      "harvest": [
+        "Salat"
+      ]
+    },
+    {
+      "name": "late May, the last frost still to come",
+      "today": "2027-05-20",
+      "season": {
+        "last_frost": "05-25"
+      },
+      "jobs": [
+        "Herbstlauch pflanzen",
+        "Kartoffeln anhäufeln",
+        "Lagerkarotten säen",
+        "Salat Satz 3 pflanzen",
+        "Salat Satz 4 säen"
+      ],
+      "harvest": [
+        "Salat"
+      ]
+    },
+    {
+      "name": "late February, spring two weeks late",
+      "today": "2027-02-20",
+      "season": {
+        "shift_days": 14
+      },
+      "jobs": [
+        "Material besorgen",
+        "Wiese abdecken",
+        "Wühlmausfallen stellen"
+      ],
+      "harvest": []
+    },
+    {
+      "name": "August, without the salad",
+      "today": "2027-08-01",
+      "skipped": [
+        "salat"
+      ],
+      "jobs": [
+        "Gründüngung einsäen"
+      ],
+      "harvest": [
+        "Zwiebeln",
+        "Karotten",
+        "Kartoffeln",
+        "Gurken",
+        "Stangenbohnen"
+      ]
+    },
+    {
+      "name": "late May, one job done and one left out",
+      "today": "2027-05-20",
+      "done": [
+        [
+          "sellerie",
+          "sellerie-pflanzen"
+        ]
+      ],
+      "left_out": [
+        [
+          "kuerbis",
+          "kuerbis-pflanzen"
+        ]
+      ],
+      "jobs": [
+        "Gurken pflanzen",
+        "Herbstlauch pflanzen",
+        "Kartoffeln anhäufeln",
+        "Lagerkarotten säen",
+        "Mais säen oder pflanzen",
+        "Salat Satz 3 pflanzen",
+        "Salat Satz 4 säen",
+        "Stangenbohnen säen"
+      ],
+      "harvest": [
+        "Salat"
+      ]
+    },
+    {
+      "name": "July",
+      "today": "2027-07-05",
+      "jobs": [
+        "Block B für die Enten öffnen",
+        "Kartoffeln auf Krautfäule prüfen",
+        "Salat Satz 4 pflanzen",
+        "Salat Satz 5 säen",
+        "Winterlauch pflanzen"
+      ],
+      "harvest": [
+        "Dicke Bohnen",
+        "Knoblauch",
+        "Salat",
+        "Frühkohl",
+        "Zuckerschoten",
+        "Karotten",
+        "Kartoffeln",
+        "Gurken"
+      ]
+    },
+    {
+      "name": "the next February: last year's leeks and sprouts",
+      "today": "2028-02-10",
+      "jobs": [],
+      "harvest": [
+        "Lauch",
+        "Rosenkohl"
+      ]
+    }
+  ]
+}
