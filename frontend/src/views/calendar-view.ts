@@ -20,7 +20,7 @@ import {
 import type { HaAdmin } from "../data/ha-transport";
 import { hiddenCalendars, setCalendarHidden } from "../data/hidden-calendars";
 import type { Replica } from "../data/replica";
-import { weekBars } from "../data/time-grid";
+import { weekBars, weekLayout } from "../data/time-grid";
 import { concerns, occurrencesBetween } from "../data/today";
 import type { IcsDrafts } from "../data/ics-import";
 import type { HaCalendar } from "./calendar-sources";
@@ -100,7 +100,7 @@ export class HubbubCalendarView extends LitElement {
     anchor: { state: true },
     filter: { state: true },
     editing: { state: true },
-    compact: { state: true },
+    compact: { type: Boolean, reflect: true },
     filterOpen: { state: true },
     menuOpen: { state: true },
     agendaDays: { state: true },
@@ -127,12 +127,15 @@ export class HubbubCalendarView extends LitElement {
   declare anchor: string;
   declare filter: string;
   declare editing: Editing | undefined;
-  /** a phone's width: filters and import move behind buttons */
+  /**
+   * A phone, upright or held sideways (then it is wide, but not high): filters
+   * and import move behind buttons. Also an attribute, for the styles.
+   */
   declare compact: boolean;
   declare filterOpen: boolean;
   declare menuOpen: boolean;
-  private readonly narrow = matchMedia("(max-width: 600px)");
-  private readonly onWidth = () => (this.compact = this.narrow.matches);
+  private readonly phone = matchMedia("(max-width: 600px), (max-height: 500px)");
+  private readonly onSize = () => (this.compact = this.phone.matches);
   private readonly swipe = new Swipe();
   declare agendaDays: number;
   declare formAllDay: boolean;
@@ -151,19 +154,19 @@ export class HubbubCalendarView extends LitElement {
     this.filter = "all";
     this.agendaDays = AGENDA_DAYS;
     this.formAllDay = false;
-    this.compact = this.narrow.matches;
+    this.compact = this.phone.matches;
     this.filterOpen = false;
     this.menuOpen = false;
   }
 
   override connectedCallback() {
     super.connectedCallback();
-    this.narrow.addEventListener("change", this.onWidth);
+    this.phone.addEventListener("change", this.onSize);
   }
 
   override disconnectedCallback() {
     super.disconnectedCallback();
-    this.narrow.removeEventListener("change", this.onWidth);
+    this.phone.removeEventListener("change", this.onSize);
   }
 
   private members(): Member[] {
@@ -199,13 +202,15 @@ export class HubbubCalendarView extends LitElement {
       @click=${() => this.move(-1)}>‹</button>`;
     const next = html`<button class="icon" aria-label=${t("calendar.next")}
       @click=${() => this.move(1)}>›</button>`;
-    const today = html`<button class="text" @click=${() => (this.anchor = localDay(new Date()))}>
+    const today = html`<button class="text to-today" @click=${() => (this.anchor = localDay(new Date()))}>
       ${t("calendar.today")}</button>`;
     const filters = this.activeFilters();
     return html`
       ${this.compact
-        ? html`<div class="titlebar">
-              <h2 class="period">${this.period()}</h2>
+        ? html`<div class="topbar">
+              <h2 class="period in-${this.mode}">
+                <span class="long">${this.period()}</span><span class="short">${this.period(true)}</span>
+              </h2>
               ${previous}${next}
               <button class="icon tool" aria-label=${t("calendar.filter")}
                 @click=${() => (this.filterOpen = true)}>
@@ -227,12 +232,13 @@ export class HubbubCalendarView extends LitElement {
                       }}>${t("calendar.import")}</button>
                     </div>`
                 : nothing}
+              <span class="break"></span>
+              ${modes}<span class="spacer"></span>${today}
+              ${this.editing
+                ? nothing
+                : html`<button class="fab" aria-label=${t("calendar.add")}
+                    @click=${() => this.edit({ day: this.anchor })}>+</button>`}
             </div>
-            <div class="toolbar">${modes}<span class="spacer"></span>${today}</div>
-            ${this.editing
-              ? nothing
-              : html`<button class="fab" aria-label=${t("calendar.add")}
-                  @click=${() => this.edit({ day: this.anchor })}>+</button>`}
             ${this.filterOpen
               ? html`<div class="sheet-backdrop" @click=${() => (this.filterOpen = false)}>
                   <section class="sheet" role="dialog" aria-label=${t("calendar.filter")}
@@ -312,21 +318,27 @@ export class HubbubCalendarView extends LitElement {
     return hidden.length + (this.filter === "all" ? 0 : 1);
   }
 
-  private period(): string {
+  /** What is shown, as the heading; `short` for where there is little room. */
+  private period(short = false): string {
     const date = dayStart(this.anchor);
+    const month = short ? "short" : "long";
     if (this.mode === "month") {
-      return date.toLocaleDateString(undefined, { month: "long", year: "numeric" });
+      return date.toLocaleDateString(undefined, { month, year: "numeric" });
     }
     if (this.mode === "week") {
       const first = dayStart(weekStart(this.anchor));
       const last = dayStart(addDays(weekStart(this.anchor), 6));
-      const fmt: Intl.DateTimeFormatOptions = { day: "numeric", month: "short" };
+      const fmt: Intl.DateTimeFormatOptions = { day: "numeric", month: short ? "numeric" : "short" };
       return `${first.toLocaleDateString(undefined, fmt)} – ${last.toLocaleDateString(undefined, fmt)}`;
+    }
+    if (this.mode === "day" && short) {
+      // the day's card below has it in full
+      return date.toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" });
     }
     return date.toLocaleDateString(undefined, {
       weekday: this.mode === "day" ? "long" : undefined,
       day: "numeric",
-      month: "long",
+      month,
       year: "numeric",
     });
   }
@@ -370,19 +382,33 @@ export class HubbubCalendarView extends LitElement {
     const days = Array.from({ length: 7 }, (_, i) => addDays(first, i));
     const all = this.occurrences(dayStart(first), dayStart(addDays(first, 7)));
     const today = localDay(new Date());
-    return html`<div class="week">
-      ${days.map((day) => {
-        const items = all.filter((o) => covers(o, day));
-        return html`<div class="column ${day === today ? "today" : ""}">
-          <button class="head" @click=${() => this.openDay(day)}>
+    const { bars, days: within } = weekLayout(all, first);
+    const lanes = Math.max(0, ...bars.map((b) => b.lane + 1));
+    const column = (i: number, row: string) => styleMap({ "grid-column": String(i + 1), "grid-row": row });
+    // rows: the days, one per lane of bars, and what is within each day
+    return html`<div class="week"
+      style=${styleMap({ "grid-template-rows": ["auto", ...Array<string>(lanes).fill("auto"), "1fr"].join(" ") })}>
+      ${days.map(
+        (day, i) => html`<div class="column ${day === today ? "today" : ""}" style=${column(i, "1 / -1")}></div>
+          <button class="head ${day === today ? "today" : ""}" style=${column(i, "1")}
+            @click=${() => this.openDay(day)}>
             <span class="weekday">${dayStart(day).toLocaleDateString(undefined, { weekday: "short" })}</span>
             <span class="date">${dayStart(day).getDate()}</span>
-          </button>
-          ${items.map((o) => this.renderChip(o, true))}
+          </button>`,
+      )}
+      ${bars.map(
+        (b) => html`<div class="slot" style=${styleMap({
+          "grid-column": `${b.first + 1} / ${b.last + 2}`,
+          "grid-row": String(b.lane + 2),
+        })}>${this.renderChip(b.occurrence, true)}</div>`,
+      )}
+      ${days.map(
+        (day, i) => html`<div class="stack" style=${column(i, String(lanes + 2))}>
+          ${within[i].map((o) => this.renderChip(o, true))}
           <button class="add" aria-label=${this.localize("calendar.add")}
             @click=${() => this.edit({ day })}>+</button>
-        </div>`;
-      })}
+        </div>`,
+      )}
     </div>`;
   }
 
@@ -394,7 +420,7 @@ export class HubbubCalendarView extends LitElement {
     );
     const all = this.occurrences(dayStart(gridStart), dayStart(addDays(gridStart, weeks.length * 7)));
     const today = localDay(new Date());
-    return html`<div class="month">
+    const grid = html`<div class="month">
       <div class="weekdays">
         ${Array.from({ length: 7 }, (_, i) => addDays(gridStart, i)).map(
           (d) => html`<div class="weekday">${dayStart(d).toLocaleDateString(undefined, { weekday: "short" })}</div>`,
@@ -411,7 +437,7 @@ export class HubbubCalendarView extends LitElement {
           ${days.map(
             (day, i) => html`<button class="cell ${other(day) ? "other" : ""} ${day === today ? "today" : ""}
               ${day === this.anchor ? "selected" : ""}" aria-pressed=${day === this.anchor}
-              style=${styleMap({ "grid-column": String(i + 1) })} @click=${() => (this.anchor = day)}>
+              style=${styleMap({ "grid-column": String(i + 1) })} @click=${() => this.selectDay(day)}>
               <span class="date">${dayStart(day).getDate()}</span>
             </button>`,
           )}
@@ -424,11 +450,11 @@ export class HubbubCalendarView extends LitElement {
           )}
         </div>`;
       })}
-    </div>
-    ${this.renderDayList(this.anchor)}`;
+    </div>`;
+    return html`<div class="month-layout">${this.renderDayList(this.anchor)}${grid}</div>`;
   }
 
-  /** All events of the chosen day, below the month. */
+  /** All events of the chosen day: above the month, next to it on a phone held sideways. */
   private renderDayList(day: string) {
     const t = this.localize;
     const whole = (o: Occurrence) => o.allDay || (o.startDay < day && day < lastDay(o));
@@ -467,13 +493,13 @@ export class HubbubCalendarView extends LitElement {
   }
 
   private renderChip(o: Occurrence, withTime: boolean) {
-    const time = !o.allDay && withTime ? `${this.time(o.start)} ` : "";
+    const time = !o.allDay && withTime ? html`<span class="time">${this.time(o.start)}</span> ` : nothing;
     return html`<span class="event-chip ${o.allDay ? "all-day" : ""}"
       style=${styleMap({ "--event-color": this.color(o) })}
       @click=${(e: Event) => {
         e.stopPropagation();
         this.open(o);
-      }}>${time}${this.label(o)}</span>`;
+      }}>${time}<span class="label">${this.label(o)}</span></span>`;
   }
 
   private renderItem(o: Occurrence, day: string) {
@@ -829,6 +855,20 @@ export class HubbubCalendarView extends LitElement {
     this.setMode("day");
   }
 
+  /** A tap on a day of the month: its events are listed above; bring them in sight, from the first. */
+  private selectDay(day: string) {
+    this.anchor = day;
+    void this.updateComplete.then(() => {
+      const list = this.renderRoot.querySelector(".day-list");
+      if (!list) return;
+      list.scrollTop = 0;
+      list.scrollIntoView({
+        block: "nearest",
+        behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
+      });
+    });
+  }
+
   static override styles = [
     sharedStyles,
     avatarStyles,
@@ -921,18 +961,15 @@ export class HubbubCalendarView extends LitElement {
         display: block;
         margin: 0 auto 16px;
       }
+      /* the days side by side: what takes whole days as bars across them, the rest below */
       .week {
         display: grid;
         grid-template-columns: repeat(7, minmax(0, 1fr));
-        gap: 6px;
+        gap: 4px 6px;
+        min-height: 220px;
         margin-bottom: 16px;
       }
       .column {
-        display: flex;
-        flex-direction: column;
-        gap: 4px;
-        min-height: 220px;
-        padding: 6px;
         border-radius: 10px;
         background: var(--ha-card-background, var(--card-background-color, #fff));
         border: 1px solid var(--divider-color, #e0e0e0);
@@ -944,7 +981,7 @@ export class HubbubCalendarView extends LitElement {
         display: flex;
         flex-direction: column;
         align-items: center;
-        padding: 2px;
+        padding: 8px 2px 2px;
         min-height: 0;
       }
       .head .weekday {
@@ -954,7 +991,32 @@ export class HubbubCalendarView extends LitElement {
       .head .date {
         font-size: 1.2em;
       }
-      .column .add {
+      .week .slot {
+        padding: 0 6px;
+      }
+      .stack {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        min-width: 0;
+        padding: 0 6px 6px;
+      }
+      /*
+       * room for the whole title: next to the time if it fits there, else on
+       * its own lines, a long word broken between syllables where the browser can
+       */
+      .stack .event-chip {
+        white-space: normal;
+      }
+      .stack .label {
+        display: inline-block;
+        max-width: 100%;
+        vertical-align: top;
+        overflow-wrap: anywhere;
+        hyphens: auto;
+        hyphenate-limit-chars: 8 3 3;
+      }
+      .stack .add {
         margin-top: auto;
         opacity: 0.4;
         min-height: 28px;
@@ -1094,6 +1156,8 @@ export class HubbubCalendarView extends LitElement {
         flex-direction: column;
         gap: 6px;
         margin-bottom: 16px;
+        /* a tap on a day scrolls here: below what the app pins to the top */
+        scroll-margin-top: calc(var(--hubbub-top-bar, 0px) + 8px);
       }
       .day-list h3 {
         margin: 0 0 2px;
@@ -1102,14 +1166,35 @@ export class HubbubCalendarView extends LitElement {
         letter-spacing: 0;
         color: inherit;
       }
-      .titlebar {
-        position: relative;
+      /* as high as one event, so the month stays put between a free day and one with an event */
+      .day-list .empty {
         display: flex;
         align-items: center;
-        margin: -4px -8px 8px 0;
+        min-height: 3.5em;
+        margin: 0;
+        padding: 0;
       }
-      .titlebar .period {
-        flex: 1;
+      /* a wide screen: the day's events next to each other, so the month rarely moves */
+      :host(:not([compact])) .day-list {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+        gap: 6px 16px;
+      }
+      :host(:not([compact])) .day-list h3,
+      :host(:not([compact])) .day-list .empty {
+        grid-column: 1 / -1;
+      }
+      /* a phone: the month (week, day) as the heading, below it the views and Today */
+      .topbar {
+        position: relative;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        margin: -4px -8px 12px 0;
+      }
+      .topbar .period {
+        flex: 1 1 0;
+        min-width: 0;
         margin: 0;
         font-size: 1.45rem;
         font-weight: 600;
@@ -1117,11 +1202,42 @@ export class HubbubCalendarView extends LitElement {
         text-overflow: ellipsis;
         white-space: nowrap;
       }
-      .titlebar .icon {
+      .topbar .period .short {
+        display: none;
+      }
+      .topbar .icon {
         position: relative;
+        flex: none;
         width: 44px;
         min-height: 44px;
         padding: 0;
+      }
+      .topbar .break {
+        flex-basis: 100%;
+        height: 8px;
+      }
+      .topbar .modes {
+        flex: none;
+        gap: 0;
+        padding: 3px;
+        border-radius: 12px;
+        background: var(--ha-card-background, var(--card-background-color, #fff));
+      }
+      .topbar .modes .chip {
+        border: none;
+        border-radius: 9px;
+        min-height: 32px;
+        padding: 0 9px;
+      }
+      .topbar .modes .chip:not(.active) {
+        background: none;
+        color: var(--secondary-text-color, #727272);
+      }
+      .topbar .to-today {
+        flex: none;
+        margin-right: 8px;
+        border: 1px solid var(--divider-color, #e0e0e0);
+        border-radius: 18px;
       }
       .tool svg {
         display: block;
@@ -1209,10 +1325,11 @@ export class HubbubCalendarView extends LitElement {
         font-size: 0.85em;
         color: var(--secondary-text-color, #727272);
       }
+      /* every event as high as one with a second line: a list of one does not change its height */
       .block {
         flex: 1;
         min-width: 0;
-        min-height: 48px;
+        min-height: 3.5em;
         box-sizing: border-box;
         display: flex;
         flex-direction: column;
@@ -1223,18 +1340,22 @@ export class HubbubCalendarView extends LitElement {
       }
       .block .title {
         font-weight: 600;
+        line-height: 1.3;
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
       }
       .block .sub {
         font-size: 0.85em;
+        line-height: 1.3;
         opacity: 0.9;
       }
       .editor {
         display: flex;
         flex-direction: column;
         gap: 12px;
+        /* scrolled to when it opens: clear of what the app pins to the top and the bottom */
+        scroll-margin: calc(var(--hubbub-top-bar, 0px) + 8px) 0 calc(var(--hubbub-bottom-bar, 0px) + 8px);
       }
       .editor label {
         display: flex;
@@ -1318,77 +1439,206 @@ export class HubbubCalendarView extends LitElement {
       .layers .chip:not(.active) .dot {
         opacity: 0.35;
       }
+      /* ---- a phone, upright or held sideways ---- */
+      /* the whole width of the phone, and no letters lost to an ellipsis */
+      :host([compact]) .month,
+      :host([compact]) .week {
+        margin: 0 -14px 8px;
+      }
+      /* rows of days with a line between them; a tap on a day lists it above */
+      :host([compact]) .month-week {
+        min-height: 50px;
+      }
+      :host([compact]) .cell,
+      :host([compact]) .cell.today {
+        border-width: 1px 0 0;
+        border-color: var(--divider-color, #e0e0e0);
+        padding: 4px;
+        background: none;
+      }
+      :host([compact]) .cell .date {
+        min-width: 28px;
+        line-height: 28px;
+        border-radius: 14px;
+      }
+      :host([compact]) .month-week::before {
+        height: 34px;
+      }
+      :host([compact]) .month .slot {
+        pointer-events: none;
+      }
+      :host([compact]) .slot {
+        padding: 0 1px 0 2px;
+      }
+      :host([compact]) .slot .event-chip {
+        font-size: 0.75em;
+        line-height: 1.4;
+        padding: 1px 2px;
+        border-left-width: 2px;
+        border-radius: 3px;
+        text-overflow: clip;
+      }
+      /* the week like a row of the month: no boxes, today by its date and a tint */
+      :host([compact]) .week {
+        gap: 2px 0;
+        min-height: 45vh;
+      }
+      :host([compact]) .column {
+        border: none;
+        border-radius: 0;
+        background: none;
+      }
+      :host([compact]) .column.today {
+        background: color-mix(in srgb, var(--primary-color, #03a9f4) 9%, transparent);
+      }
+      :host([compact]) .head {
+        padding: 0 0 4px;
+        margin-bottom: 2px;
+        border-radius: 0;
+        border-bottom: 1px solid var(--divider-color, #e0e0e0);
+      }
+      :host([compact]) .head .date {
+        min-width: 28px;
+        line-height: 28px;
+        border-radius: 14px;
+        font-size: 1em;
+        text-align: center;
+      }
+      :host([compact]) .head.today .date {
+        background: var(--primary-color, #03a9f4);
+        color: var(--text-primary-color, #fff);
+        font-weight: 700;
+      }
+      :host([compact]) .stack {
+        gap: 3px;
+        padding: 2px 1px 8px 2px;
+      }
+      :host([compact]) .stack .event-chip {
+        font-size: 0.75em;
+        line-height: 1.35;
+        padding: 2px 2px 2px 3px;
+        border-left-width: 2px;
+        border-radius: 4px;
+      }
+      /* a new event starts from the "+" above the tabs */
+      :host([compact]) .stack .add {
+        display: none;
+      }
       @media (max-width: 600px) {
-        .week {
-          grid-template-columns: 1fr;
+        /* a day is narrow: the time on a line of its own, the title on up to four */
+        .stack .time {
+          display: block;
+          opacity: 0.8;
+          font-variant-numeric: tabular-nums;
         }
-        .column {
-          min-height: 0;
-        }
-        /* the whole width of the phone, and no letters lost to an ellipsis */
-        .month {
-          margin: 0 -14px 8px;
-        }
-        .modes {
-          gap: 0;
-          padding: 3px;
-          border-radius: 12px;
-          background: var(--ha-card-background, var(--card-background-color, #fff));
-        }
-        /* "Liste Tag Woche Monat" and "Heute" in one row on a small phone */
-        .toolbar {
-          flex-wrap: nowrap;
-          gap: 8px;
-        }
-        .modes .chip {
-          border: none;
-          border-radius: 9px;
-          min-height: 32px;
-          padding: 0 9px;
-        }
-        .modes .chip:not(.active) {
-          background: none;
-          color: var(--secondary-text-color, #727272);
-        }
-        .toolbar .text {
-          border: 1px solid var(--divider-color, #e0e0e0);
-          border-radius: 18px;
-        }
-        /* rows of days with a line between them; a tap on a day lists it below */
-        .month-week {
-          min-height: 50px;
-        }
-        .cell,
-        .cell.today {
-          border-width: 1px 0 0;
-          border-color: var(--divider-color, #e0e0e0);
-          padding: 4px;
-          background: none;
-        }
-        .cell .date {
-          min-width: 28px;
-          line-height: 28px;
-          border-radius: 14px;
-        }
-        .month-week::before {
-          height: 34px;
-        }
-        .slot {
-          pointer-events: none;
-        }
-        .slot {
-          padding: 0 1px 0 2px;
-        }
-        .slot .event-chip {
-          font-size: 0.75em;
-          line-height: 1.4;
-          padding: 1px 2px;
-          border-left-width: 2px;
-          border-radius: 3px;
-          text-overflow: clip;
+        .stack .label {
+          display: -webkit-box;
+          -webkit-box-orient: vertical;
+          -webkit-line-clamp: 4;
+          line-clamp: 4;
+          overflow: hidden;
         }
         .when {
           width: 5.5em;
+        }
+      }
+      /* ---- a phone held sideways: wide, but not high ---- */
+      @media (min-width: 601px) {
+        /* one row at the top, and the "+" in it instead of floating over the days */
+        :host([compact]) .topbar {
+          flex-wrap: nowrap;
+          margin-bottom: 8px;
+        }
+        :host([compact]) .topbar .break,
+        :host([compact]) .topbar .spacer {
+          display: none;
+        }
+        :host([compact]) .topbar .period {
+          font-size: 1.25rem;
+        }
+        /* a day with its weekday and year is too long for the row */
+        :host([compact]) .topbar .period.in-day .long {
+          display: none;
+        }
+        :host([compact]) .topbar .period.in-day .short {
+          display: inline;
+        }
+        :host([compact]) .topbar .modes {
+          order: 1;
+          margin: 0 8px;
+        }
+        :host([compact]) .topbar .to-today {
+          order: 2;
+          margin-right: 4px;
+        }
+        :host([compact]) .topbar .tool {
+          order: 3;
+        }
+        :host([compact]) .fab {
+          position: static;
+          order: 4;
+          flex: none;
+          width: 40px;
+          height: 40px;
+          min-height: 40px;
+          margin: 0 8px 0 4px;
+          border-radius: 12px;
+          font-size: 1.6rem;
+          box-shadow: none;
+        }
+        /* below its button, which the "+" has moved to the left */
+        :host([compact]) .menu {
+          right: 56px;
+        }
+        /* the chosen day next to the month, and in sight while the month scrolls */
+        :host([compact]) .month-layout {
+          display: grid;
+          grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+          column-gap: 16px;
+          align-items: start;
+        }
+        :host([compact]) .month {
+          grid-area: 1 / 1;
+          margin-right: 0;
+        }
+        :host([compact]) .day-list {
+          grid-area: 1 / 2;
+          position: sticky;
+          top: calc(var(--hubbub-top-bar, 0px) + 8px);
+          max-height: calc(100dvh - var(--hubbub-top-bar, 0px) - var(--hubbub-bottom-bar, 0px) - 16px);
+          overflow-y: auto;
+          margin-bottom: 0;
+        }
+        /* scroll, rather than squeeze the events */
+        :host([compact]) .day-list > * {
+          flex: none;
+        }
+      }
+      /* a small phone held sideways: short headings, and everything in the row closer together */
+      @media (min-width: 601px) and (max-width: 759px) {
+        :host([compact]) .topbar .period .long {
+          display: none;
+        }
+        :host([compact]) .topbar .period .short {
+          display: inline;
+        }
+        :host([compact]) .topbar .period {
+          font-size: 1.1rem;
+        }
+        :host([compact]) .topbar .icon {
+          width: 36px;
+        }
+        :host([compact]) .topbar .modes {
+          margin: 0 4px;
+        }
+        :host([compact]) .topbar .modes .chip {
+          padding: 0 7px;
+        }
+        :host([compact]) .topbar .to-today {
+          padding: 0 10px;
+        }
+        :host([compact]) .menu {
+          right: 48px;
         }
       }
     `,

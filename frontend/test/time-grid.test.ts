@@ -10,6 +10,7 @@ import {
   sideBySide,
   weekBars,
   weekColumns,
+  weekLayout,
 } from "../src/data/time-grid";
 import type { Member } from "../src/data/types";
 
@@ -199,5 +200,57 @@ describe("weekBars", () => {
   it("spans a night shift over both days, but not an event ending at midnight", () => {
     expect(bars(on("night", "2026-12-21", "21:00", "06:00", "2026-12-22"))).toEqual([["night", 0, 1, 0]]);
     expect(bars(on("late", "2026-12-21", "21:00", "00:00", "2026-12-22"))).toEqual([["late", 0, 0, 0]]);
+  });
+});
+
+describe("weekLayout", () => {
+  const monday = "2026-12-21";
+  const on = (key: string, day: string, from: string, to: string, endDay = day): Occurrence => ({
+    ...timed(key, at(day, from), at(endDay, to)),
+    startDay: day,
+    endDay,
+  });
+  const layout = (...occurrences: Occurrence[]) => {
+    const { bars, days } = weekLayout(occurrences, monday);
+    return {
+      bars: bars.map((b) => [b.occurrence.key, b.first, b.last, b.lane]),
+      days: days.map((day) => day.map((o) => o.key)),
+    };
+  };
+
+  it("puts whole days and several days on top as bars, the rest under its day by time", () => {
+    expect(
+      layout(
+        on("evening", "2026-12-23", "18:00", "19:00"),
+        on("morning", "2026-12-23", "08:00", "09:00"),
+        allDay("holidays", "2026-12-23", "2026-12-28"),
+        allDay("bins", "2026-12-22", "2026-12-23"),
+        on("monday", "2026-12-21", "08:00", "09:00"),
+      ),
+    ).toEqual({
+      bars: [
+        ["holidays", 2, 6, 0],
+        ["bins", 1, 1, 0],
+      ],
+      days: [["monday"], [], ["morning", "evening"], [], [], [], []],
+    });
+  });
+
+  it("draws a night shift as a bar over both days, an event ending at midnight under its day", () => {
+    expect(
+      layout(
+        on("night", "2026-12-21", "21:00", "06:00", "2026-12-22"),
+        on("late", "2026-12-21", "21:00", "00:00", "2026-12-22"),
+      ),
+    ).toEqual({
+      bars: [["night", 0, 1, 0]],
+      days: [["late"], [], [], [], [], [], []],
+    });
+  });
+
+  it("leaves out the days of other weeks", () => {
+    expect(
+      layout(on("before", "2026-12-20", "10:00", "11:00"), on("after", "2026-12-28", "10:00", "11:00")),
+    ).toEqual({ bars: [], days: [[], [], [], [], [], [], []] });
   });
 });

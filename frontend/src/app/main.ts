@@ -110,6 +110,8 @@ export class HubbubApp extends LitElement {
 
   constructor() {
     super();
+    // dates and the family's own words are in the phone's language: for screen readers and hyphenation
+    document.documentElement.lang = navigator.language;
     this.screen = "loading";
     const saved = localStorage.getItem("hubbub.app.tab") as Tab | null;
     // a tapped notification opens the app at what it was about
@@ -722,7 +724,9 @@ export class HubbubApp extends LitElement {
       .bar {
         display: flex;
         align-items: center;
-        padding: max(6px, env(safe-area-inset-top)) 16px 6px;
+        /* left and right: the camera of a phone held sideways */
+        padding: max(6px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) 6px
+          max(16px, env(safe-area-inset-left));
         background: var(--primary-color);
         color: var(--text-primary-color);
         position: sticky;
@@ -732,6 +736,7 @@ export class HubbubApp extends LitElement {
       .bar h1 {
         flex: 1;
         font-size: 1.05rem;
+        line-height: 24px;
       }
       .status {
         width: 10px;
@@ -748,9 +753,9 @@ export class HubbubApp extends LitElement {
       }
       .content {
         flex: 1;
-        padding: 16px;
-        padding-bottom: 88px;
-        /* for what a view pins above the tabs */
+        padding: 16px max(16px, env(safe-area-inset-right)) 88px max(16px, env(safe-area-inset-left));
+        /* for what a view pins below the bar at the top, and above the tabs */
+        --hubbub-top-bar: calc(max(6px, env(safe-area-inset-top)) + 30px);
         --hubbub-bottom-bar: calc(57px + env(safe-area-inset-bottom));
       }
       .tabs {
@@ -761,7 +766,7 @@ export class HubbubApp extends LitElement {
         display: flex;
         background: var(--card-background-color);
         border-top: 1px solid var(--divider-color);
-        padding-bottom: env(safe-area-inset-bottom);
+        padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
         /* above what a view stacks (the calendar's event bars) */
         z-index: 10;
       }
@@ -789,6 +794,26 @@ export class HubbubApp extends LitElement {
       .tabs.many button {
         font-size: 0.68rem;
         letter-spacing: -0.01em;
+      }
+      /* a phone held sideways has little height: lower tabs, each symbol next to its name */
+      @media (orientation: landscape) and (max-height: 500px) {
+        .content {
+          padding-top: 12px;
+          padding-bottom: 68px;
+          --hubbub-bottom-bar: calc(45px + env(safe-area-inset-bottom));
+        }
+        .tabs button,
+        .tabs.many button {
+          flex-direction: row;
+          gap: 6px;
+          min-height: 44px;
+          font-size: 0.75rem;
+          letter-spacing: 0;
+        }
+        .tabs svg.icon {
+          width: 20px;
+          height: 20px;
+        }
       }
       svg.icon {
         width: 24px;

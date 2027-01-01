@@ -1,7 +1,7 @@
 /**
  * Where events go on a time grid (the wall's Day and Week views): minutes after
  * midnight, clipped to the day, and side by side where they overlap. And the
- * bars of the month view.
+ * bars of the calendar's month and week views.
  */
 
 import { addDays, byStart, covers, dayStart, lastDay, type Occurrence } from "./agenda";
@@ -158,4 +158,22 @@ export function weekBars(occurrences: Occurrence[], monday: string): WeekBar[] {
     lanes[lane].fill(true, first, last + 1);
     return { occurrence: o, first, last, lane };
   });
+}
+
+/** The calendar's week: bars across the days on top, and each day's other events below them. */
+export interface WeekLayout {
+  /** what takes a whole day, or goes on for several */
+  bars: WeekBar[];
+  /** the events within one day, by time, for each day from Monday */
+  days: Occurrence[][];
+}
+
+export function weekLayout(occurrences: Occurrence[], monday: string): WeekLayout {
+  const long = (o: Occurrence) => o.allDay || lastDay(o) > o.startDay;
+  return {
+    bars: weekBars(occurrences.filter(long), monday),
+    days: Array.from({ length: 7 }, (_, i) => addDays(monday, i)).map((day) =>
+      occurrences.filter((o) => !long(o) && o.startDay === day).sort(byStart),
+    ),
+  };
 }

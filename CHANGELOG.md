@@ -4,6 +4,24 @@ All notable changes are listed here. The project follows semantic versioning.
 
 ## [Unreleased]
 
+### Changed
+
+- Month view of the calendar: the events of the day that was tapped are
+  listed above the month instead of below it, and the view scrolls there if
+  they are out of sight. On a wide screen they sit next to each other.
+- Week view of the calendar on a phone: the days are next to each other, as
+  in the month view, instead of one below the other; each event has its time
+  and its whole title. On every screen an event of several days is now one
+  bar across them.
+
+### Fixed
+
+- Calendar on a phone held sideways: it fell back to the wide layout with
+  all its buttons, which left hardly any room for the days. It now has the
+  phone's layout with one row at the top, in the month the chosen day is
+  listed next to the month, and the tabs at the bottom are lower (in every
+  tab of the app).
+
 ## [1.11.1] - 2026-12-30
 
 ### Fixed
