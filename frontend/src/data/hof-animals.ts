@@ -6,8 +6,10 @@
  * and how long an area has been empty are all worked out from the moves.
  */
 
+import { bucket, byDue } from "./chores";
+import type { Amount } from "./hof";
 import type { Replica } from "./replica";
-import type { HofArea, HofGroup, HofMove } from "./types";
+import type { HofArea, HofGroup, HofMove, Task } from "./types";
 
 const DAY_MS = 86_400_000;
 const days = (from: string, to: string) => Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / DAY_MS);
@@ -121,4 +123,39 @@ export function targetsOf(replica: Replica, group: HofGroup, today: string): Tar
         rest: restDays(replica, id, today),
       };
     });
+}
+
+// ------------------------------------------------------------------ chores and yields
+
+/**
+ * The chores that are for a group of animals and not done for good.
+ * Feeding and mucking out are ordinary tasks (with turns, points and
+ * reminders); a task says which group it is for, and the Hof lists it.
+ */
+export function choresOf(replica: Replica, groupId: string): Task[] {
+  return replica
+    .list("tasks")
+    .filter((task) => task.hof_group === groupId && !task.done)
+    .sort(byDue);
+}
+
+/** The animals' chores that are due today or overdue, group by group. */
+export function choresDue(replica: Replica, today: string): { group: HofGroup; task: Task }[] {
+  return groupsOf(replica).flatMap((group) =>
+    choresOf(replica, group.id)
+      .filter((task) => ["overdue", "today"].includes(bucket(task, today)))
+      .map((task) => ({ group, task })),
+  );
+}
+
+/** What a group gave in a season (eggs, honey), a sum per unit. */
+export function gathered(replica: Replica, seasonId: string, groupId: string): Amount[] {
+  const sums = new Map<string, number>();
+  for (const entry of replica.list("hof_log")) {
+    if (entry.kind !== "harvest" || entry.season_id !== seasonId || entry.group_id !== groupId) continue;
+    if (typeof entry.amount !== "number") continue;
+    const unit = entry.unit ?? "";
+    sums.set(unit, (sums.get(unit) ?? 0) + entry.amount);
+  }
+  return [...sums].map(([unit, amount]) => ({ unit, amount: Math.round(amount * 100) / 100 }));
 }

@@ -49,6 +49,10 @@ plan and today's date. So a plan can change at any time:
 - **Last frost** (tap the season's name): steps marked *only after the last
   frost* wait for the day after it.
 
+**Today**, Hubbub's first tab, has a card for the Hof when something is
+due: the garden's open jobs, what is ready to harvest, and the animals that
+should move.
+
 **Now** shows what is open in this half of the month, with a small bar for
 how much of each window is gone, what is ready to harvest, and what comes
 next. A step whose window passed without a tick is asked about once, for
@@ -111,8 +115,15 @@ What **comes round each year** for a group (shearing, hooves, a
 vaccination, the honey) is a step with a window, like a crop's: it is due
 under *Now*, is ticked off, and is in the year's chart below the crops.
 
-Feeding and mucking out are not here. They are chores, and chores are
-Hubbub's tasks, with turns, points and reminders.
+**Feeding and mucking out** are chores, and chores are Hubbub's tasks,
+with turns, points and reminders. A task can say which animals it is for
+(**Tasks**, the chore, *For the animals*). The Hof then lists it with the
+group and under *Chores today*, where it is ticked off exactly as under
+Tasks: the same chore, the same points, the same turn moving on.
+
+**What the animals give** (eggs, honey, wool) is noted on the group with
+*+ Yield*: an amount and a unit, which the next time is already filled in.
+The diary adds it up for the season.
 
 ## The diary
 

@@ -229,7 +229,8 @@ export class HubbubPanel extends LitElement {
       case "today":
         return html`<hubbub-today-view .replica=${this.replica} .localize=${this.localize}
           .revision=${this.revision} .me=${this.info!.member_id} .isAdmin=${this.info!.is_admin}
-          .admin=${this.admin} .weatherEntities=${this.haEntities("weather")}></hubbub-today-view>`;
+          .admin=${this.admin} .weatherEntities=${this.haEntities("weather")}
+          @hubbub-open=${(e: CustomEvent<string>) => e.detail === "hof" && this.selectTab("hof")}></hubbub-today-view>`;
       case "tasks":
         return html`<hubbub-tasks-view .replica=${this.replica} .localize=${this.localize}
           .revision=${this.revision} .me=${this.info!.member_id}

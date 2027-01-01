@@ -290,6 +290,9 @@ TASKS = Collection(
         "points": Field(Kind.INT, min_value=0, max_value=10_000),
         "needs_approval": Field(Kind.BOOL),
         "position": Field(Kind.NUM),
+        # the group of animals a chore is for (feeding, mucking out), where the
+        # household has the Hof; the Hof lists the chore with the group
+        "hof_group": Field(Kind.REF, ref="hof_groups"),
         # whose turn it is (rotating tasks)
         "current_assignee": Field(Kind.REF, ref="members", server_only=True),
         # a one-off task was completed
@@ -590,13 +593,15 @@ HOF_LOG = Collection(
     fields={
         "season_id": Field(Kind.REF, required=True, ref="hof_seasons"),
         "day": Field(Kind.DATE, required=True),
-        # done, skipped: a job. harvest: a crop and an amount. note: a text.
+        # done, skipped: a job. harvest: a crop or a group, and an amount. note: a text.
         # plan: a note that came with the plan and stays at the top.
         "kind": Field(
             Kind.ENUM, required=True, choices=("done", "skipped", "harvest", "note", "plan")
         ),
         "job_id": Field(Kind.REF, ref="hof_jobs"),
         "crop_id": Field(Kind.REF, ref="hof_crops"),
+        # what a group of animals gave (eggs, honey, wool) instead of a crop
+        "group_id": Field(Kind.REF, ref="hof_groups"),
         "amount": Field(Kind.NUM, min_value=0, max_value=1_000_000),
         "unit": Field(Kind.STR, max_len=20),
         "title": Field(Kind.STR, max_len=120),
@@ -689,7 +694,7 @@ HOF_GROUPS = Collection(
     name="hof_groups",
     module="hof",
     write_roles=PLANNER_ROLES,
-    cascade={"hof_moves": "group_id", "hof_jobs": "group_id"},
+    cascade={"hof_moves": "group_id", "hof_jobs": "group_id", "hof_log": "group_id"},
     fields={
         "key": Field(Kind.STR, max_len=64, check=_check_key),
         "name": Field(Kind.STR, required=True, max_len=120),

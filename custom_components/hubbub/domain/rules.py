@@ -658,6 +658,14 @@ class HofGroupRules(Rules):
         if not is_adult(household, principal):
             raise Rejected("forbidden")
 
+    def after_delete(
+        self, household: Household, record: Mapping[str, Any], changes: list[Change]
+    ) -> None:
+        """The chores that were for a group stay chores, for no group."""
+        for task in household.records("tasks"):
+            if task.get("hof_group") == record["id"]:
+                household.update("tasks", task["id"], {"hof_group": None}, changes)
+
 
 class HofMoveRules(Rules):
     """Moving the animals is everyone's job; a move says where, and stays what it was."""
@@ -802,7 +810,7 @@ class HofLogRules(Rules):
         if existing is not None:
             if not adult and existing["created_by"] != principal.member_id:
                 raise Rejected("forbidden")
-            for name in ("season_id", "kind", "job_id"):
+            for name in ("season_id", "kind", "job_id", "group_id"):
                 if name in values and values[name] != existing[name]:
                     raise Rejected(f"read_only:{name}")
         kind = _merged(existing, values, "kind")
@@ -818,8 +826,15 @@ class HofLogRules(Rules):
             values["crop_id"] = job["crop_id"]
         elif job_id is not None:
             raise Rejected("invalid:job_id")
-        if kind == "harvest" and (crop_id is None or _merged(existing, values, "amount") is None):
-            raise Rejected("required:crop_id" if crop_id is None else "required:amount")
+        group_id = _merged(existing, values, "group_id")
+        if kind == "harvest":
+            # of a crop or from a group of animals: one of the two
+            if (crop_id is None) == (group_id is None):
+                raise Rejected("required:crop_id" if crop_id is None else "invalid:group_id")
+            if _merged(existing, values, "amount") is None:
+                raise Rejected("required:amount")
+        elif group_id is not None:
+            raise Rejected("invalid:group_id")
         if kind in ("note", "plan") and not (_merged(existing, values, "text") or "").strip():
             raise Rejected("required:text")
         if crop_id is not None and kind not in ("done", "skipped"):

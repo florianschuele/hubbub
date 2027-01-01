@@ -147,6 +147,9 @@ Assistant, so a bug in it is a bug in Home Assistant.
   anyone's. Who noted something is set by
   the server, never by the client. The wall tablet and the ESP32 displays
   cannot write any of it.
+- A chore can name the group of animals it is for. That changes nothing
+  about the chore: who may set it up, tick it off and earn its points is
+  decided by the rules for tasks, also when it is ticked off in the Hof.
 - A Hof file is read and checked by the app that imports it and arrives at
   the server as ordinary operations, each validated like any other: there
   is no upload, no parser for it in Home Assistant and no new gateway

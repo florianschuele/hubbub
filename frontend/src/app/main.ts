@@ -628,7 +628,8 @@ export class HubbubApp extends LitElement {
     switch (tab) {
       case "today":
         return html`<hubbub-today-view .replica=${this.replica} .localize=${this.localize}
-          .revision=${this.revision} .me=${me}></hubbub-today-view>`;
+          .revision=${this.revision} .me=${me}
+          @hubbub-open=${(e: CustomEvent<string>) => this.go(placeOf(e.detail) ?? { screen: "today" })}></hubbub-today-view>`;
       case "tasks":
         return html`${this.renderParts(tab)}
           ${this.shownPart(tab) === "rewards"

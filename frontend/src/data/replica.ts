@@ -103,6 +103,7 @@ const CASCADE: Partial<Record<CollectionName, [CollectionName, string][]>> = {
   hof_groups: [
     ["hof_moves", "group_id"],
     ["hof_jobs", "group_id"],
+    ["hof_log", "group_id"],
   ],
 };
 

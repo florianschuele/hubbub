@@ -303,6 +303,20 @@ export class HubbubTasksView extends LitElement {
           )}
         </select>
       </label>
+      ${this.replica.offers("hof") && this.replica.list("hof_groups").length
+        ? html`<label>${t("tasks.hof_group")}
+            <select name="hof_group">
+              <option value="">${t("tasks.no_group")}</option>
+              ${this.replica
+                .list("hof_groups")
+                .sort((a, b) => (a.position ?? 0) - (b.position ?? 0) || a.name.localeCompare(b.name))
+                .map(
+                  (group) => html`<option value=${group.id} ?selected=${task?.hof_group === group.id}>
+                    ${group.picture ?? ""} ${group.name}</option>`,
+                )}
+            </select>
+          </label>`
+        : nothing}
       <div class="row">
         <label>${t("tasks.due")}
           <input type="date" name="due" .value=${task?.due ?? ""} />
@@ -392,6 +406,8 @@ export class HubbubTasksView extends LitElement {
         null,
       notes: String(data.get("notes") ?? "") || null,
       icon: this.editorIcon,
+      // only asked where the household has animals in the Hof
+      ...(data.has("hof_group") ? { hof_group: String(data.get("hof_group")) || null } : {}),
       // points and approval are for adults to set
       ...(this.isAdult
         ? {
