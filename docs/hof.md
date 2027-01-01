@@ -7,8 +7,8 @@ off until an admin turns it on, and then it is a tab in the panel and in the
 phone app.
 
 It knows crops, their steps through the year, the jobs around the beds, the
-beds themselves with what grows where, and the groups of animals with where
-they are. A site plan to draw the beds and runs on comes later.
+beds themselves with what grows where, the groups of animals with where
+they are, and a site plan of each plot.
 
 ## Switching it on
 
@@ -73,6 +73,21 @@ says which bed it is for.
 
 Adults add plots, beds and plantings by hand (**+ Plot**, **+ Bed or
 area**, and **+ Planting** in a bed) or bring them with a file.
+
+## The site plan
+
+A plot can have a **site plan**: its outline, and where its beds, runs and
+other areas lie. It is drawn from numbers, in metres, with north at the
+top; there is no picture to upload. Above the beds it shows each bed in the
+color of what grows in it on the day the slider says; among the animals it
+shows who is in which run. Tap a bed or an area for what is in it.
+
+A Hof file can bring the whole drawing, with any outline and with trees,
+sheds and whatever else helps to find one's way (areas of the kind
+*landmark*). By hand, *Change the plot* gives a plot a width and a length,
+and each area is placed with four numbers: how far from the west and from
+the north its corner lies, and how wide and long it is. A plot without a
+plan works just the same; its beds and runs are then lists.
 
 ## Animals
 

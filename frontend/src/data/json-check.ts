@@ -17,6 +17,7 @@ export type ProblemCode =
   | "too_short"
   | "pattern"
   | "too_many"
+  | "too_few"
   | "duplicate"
   | "range"
   | "one_of";
@@ -106,6 +107,9 @@ export function checkJson(value: unknown, schema: Schema, limit = 40): Problem[]
     if (Array.isArray(current)) {
       if (typeof node.maxItems === "number" && current.length > node.maxItems) {
         return add(path, "too_many", String(node.maxItems));
+      }
+      if (typeof node.minItems === "number" && current.length < node.minItems) {
+        return add(path, "too_few", String(node.minItems));
       }
       if (node.uniqueItems && new Set(current.map((item) => JSON.stringify(item))).size !== current.length) {
         add(path, "duplicate");

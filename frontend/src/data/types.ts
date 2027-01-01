@@ -282,9 +282,11 @@ export interface HofPlot extends BaseRecord {
   name: string;
   notes: string | null;
   position: number | null;
+  /** its boundary on the site plan: [[x, y], ...] in metres, north up (data/hof-plan.ts) */
+  outline: [number, number][] | null;
 }
 
-export type HofAreaKind = "bed" | "block" | "run" | "stall" | "other";
+export type HofAreaKind = "bed" | "block" | "run" | "stall" | "feature" | "other";
 
 export interface HofArea extends BaseRecord {
   plot_id: string;
@@ -296,6 +298,8 @@ export interface HofArea extends BaseRecord {
   label: string | null;
   length_m: number | null;
   width_m: number | null;
+  /** where it lies on the site plan: a rectangle, a circle or an outline, in metres (data/hof-plan.ts) */
+  shape: Record<string, unknown> | null;
   /** "MM-DD": animals may enter from this day on */
   animals_from: string | null;
   notes: string | null;

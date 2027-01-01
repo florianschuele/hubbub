@@ -620,6 +620,8 @@ HOF_PLOTS = Collection(
         "name": Field(Kind.STR, required=True, max_len=120),
         "notes": Field(Kind.TEXT, max_len=1000),
         "position": Field(Kind.NUM),
+        # the plot's boundary on its site plan: [[x, y], ...] in metres, north up
+        "outline": Field(Kind.JSON, max_len=3000),
     },
 )
 
@@ -633,13 +635,21 @@ HOF_AREAS = Collection(
         "key": Field(Kind.STR, max_len=64, check=_check_key),
         "name": Field(Kind.STR, required=True, max_len=120),
         # bed: takes plantings. block: a group of beds. run, stall: for animals.
-        "kind": Field(Kind.ENUM, required=True, choices=("bed", "block", "run", "stall", "other")),
+        # feature: what is only there to find one's way by (a tree, a shed).
+        "kind": Field(
+            Kind.ENUM,
+            required=True,
+            choices=("bed", "block", "run", "stall", "feature", "other"),
+        ),
         # the block a bed lies in, on the same plot
         "parent_id": Field(Kind.REF, ref="hof_areas"),
         # what the area is for this season, such as a bed's theme
         "label": Field(Kind.STR, max_len=120),
         "length_m": Field(Kind.NUM, min_value=0.01, max_value=1000),
         "width_m": Field(Kind.NUM, min_value=0.01, max_value=1000),
+        # where it lies on the site plan, in metres: a rectangle {"x", "y",
+        # "w", "h"}, a circle {"cx", "cy", "radius"} or {"points": [[x, y], ...]}
+        "shape": Field(Kind.JSON, max_len=3000),
         # animals may enter from this day on
         "animals_from": Field(Kind.STR, max_len=5, check=_check_day),
         "notes": Field(Kind.TEXT, max_len=1000),

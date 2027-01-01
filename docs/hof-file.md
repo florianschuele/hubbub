@@ -103,6 +103,7 @@ A household can have several plots. Each area belongs to one plot.
 | `block` | A group of beds, such as what one fence encloses. |
 | `run` | Where animals are kept: a run, a paddock, a pasture. |
 | `stall` | Their house. |
+| `feature` | A landmark on the site plan: a tree, a shed. |
 | `other` | Anything else worth naming. |
 
 `parent` puts an area inside another one on the same plot. `label` is what
@@ -110,8 +111,38 @@ the area is for this season (a bed's theme). `animals_from` closes an area
 to animals until that day: the ducks stay out of the beds while the plants
 are small.
 
-The file has no site plan. A picture is added to a plot in the app, and
-areas are drawn onto it there.
+### The site plan
+
+A plot can carry its site plan, drawn from numbers. Everything is in
+metres, `x` to the east and `y` to the south of an origin you choose (the
+north-west corner of the plot is a good one), so north is at the top.
+
+```json
+{
+  "key": "obstwiese",
+  "name": "Obstwiese",
+  "outline": [[0, 0], [16, 0], [16, 24], [0, 24]],
+  "areas": [
+    { "key": "beet-1", "name": "Beet 1", "kind": "bed", "length_m": 5, "width_m": 0.75,
+      "shape": { "x": 1.5, "y": 1.5, "w": 0.75, "h": 5 } },
+    { "key": "block-a", "name": "Block A", "kind": "block",
+      "shape": { "points": [[1, 1], [8, 1], [8, 7], [1, 7]] } },
+    { "key": "apfelbaum", "name": "Apfelbaum", "kind": "feature",
+      "shape": { "cx": 12, "cy": 3.5, "radius": 1.8 } }
+  ]
+}
+```
+
+`outline` is the plot's boundary, corner by corner. An area's `shape` is
+one of three: a rectangle (`x`, `y` of its north-west corner, `w` from west
+to east, `h` from north to south), a circle (`cx`, `cy`, `radius`), or an
+outline of its own (`points`). An area of the kind `feature` is only there
+to find one's way by: a tree, a shed, a pond. Nothing grows in it and no
+animals are put there. Both are optional; a plot or an area without them is
+simply not on the plan.
+
+There is no picture in a file, and none in Hubbub: a plan is a handful of
+shapes.
 
 ## Crops and their steps
 
@@ -264,7 +295,6 @@ out; a file Hubbub exported reads back to the same plan.
 
 ## Not in the file
 
-- The site plan and where the areas lie on it.
 - The diary, harvests and ticks (an export for safekeeping would add them).
 - Chores. They stay tasks.
 - A catalogue of crops. Windows depend on the place; every file brings its

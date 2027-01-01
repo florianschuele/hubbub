@@ -17,11 +17,12 @@
 import { cropsOf, expected, groupJobs, logOf, seasons, slug } from "./hof";
 import { groupsOf, stayNow } from "./hof-animals";
 import { areasOf, plotsOf } from "./hof-beds";
+import { type HofShape, outlineOf, type Point, shapeOf } from "./hof-plan";
 import { localToday } from "./recurrence";
 import schema from "./hof-file.schema.json";
 import { checkJson, type Problem, type ProblemCode } from "./json-check";
 import type { Replica } from "./replica";
-import type { Fields, HofCrop, HofJob, HofJobKind, HofSeason, HofShoppingItem } from "./types";
+import type { Fields, HofAreaKind, HofCrop, HofJob, HofJobKind, HofSeason, HofShoppingItem } from "./types";
 import { ulid } from "./ulid";
 
 export interface FileStep {
@@ -57,7 +58,8 @@ export interface FileJob {
 export interface FileArea {
   key: string;
   name: string;
-  kind: "bed" | "block" | "run" | "stall" | "other";
+  kind: HofAreaKind;
+  shape?: HofShape;
   parent?: string;
   label?: string;
   length_m?: number;
@@ -102,7 +104,7 @@ export interface HofFile {
   language?: string;
   last_frost?: string;
   notes?: { title?: string; text: string }[];
-  plots?: { key: string; name: string; notes?: string; areas?: FileArea[] }[];
+  plots?: { key: string; name: string; notes?: string; outline?: Point[]; areas?: FileArea[] }[];
   crops?: FileCrop[];
   plantings?: FilePlanting[];
   jobs?: FileJob[];
@@ -120,6 +122,7 @@ export type FileProblemCode =
   | "beyond_bed"
   | "overlap"
   | "pair"
+  | "shape"
   | "yield";
 export type FileProblem = Problem<FileProblemCode>;
 
@@ -184,6 +187,9 @@ function crossCheck(file: HofFile): FileProblem[] {
       if (areas.has(area.key)) add(`${path}.key`, "duplicate_key", area.key);
       areas.set(area.key, { ...area, plot: plot.key });
       day(area.animals_from, `${path}.animals_from`);
+      // a rectangle, a circle or an outline, and not two of them at once
+      const forms = area.shape ? ["w", "radius", "points"].filter((name) => name in area.shape!).length : 1;
+      if (forms !== 1) add(`${path}.shape`, "shape");
     }),
   );
   (file.plots ?? []).forEach((plot, p) =>
@@ -471,7 +477,13 @@ export function planImport(file: HofFile, replica: Replica, today: string = loca
   const filePlots = new Set<string>();
   (file.plots ?? []).forEach((plot, position) => {
     const existing = plots.find((p) => p.key === plot.key);
-    const plotId = put("hof_plots", existing, { key: plot.key, name: plot.name, notes: plot.notes ?? null, position });
+    const plotId = put("hof_plots", existing, {
+      key: plot.key,
+      name: plot.name,
+      notes: plot.notes ?? null,
+      outline: plot.outline ?? null,
+      position,
+    });
     filePlots.add(plotId);
     const known = existing ? areasOf(replica, existing.id) : [];
     const areas = (plot.areas ?? []).map((area, index) => ({ area, index }));
@@ -489,6 +501,7 @@ export function planImport(file: HofFile, replica: Replica, today: string = loca
           label: area.label ?? null,
           length_m: area.length_m ?? null,
           width_m: area.width_m ?? null,
+          shape: area.shape ?? null,
           animals_from: area.animals_from ?? null,
           notes: area.notes ?? null,
           position: index,
@@ -774,6 +787,7 @@ export function exportHofFile(replica: Replica, season: HofSeason, today: string
       key: plotKey(plot.key, plot.name),
       name: plot.name,
       notes: plot.notes ?? undefined,
+      outline: outlineOf(plot),
       areas: areas.length
         ? areas.map((area): FileArea =>
             compact({
@@ -784,6 +798,7 @@ export function exportHofFile(replica: Replica, season: HofSeason, today: string
               label: area.label ?? undefined,
               length_m: area.length_m ?? undefined,
               width_m: area.width_m ?? undefined,
+              shape: shapeOf(area),
               notes: area.notes ?? undefined,
               animals_from: area.animals_from ?? undefined,
             }),

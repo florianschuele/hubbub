@@ -28,6 +28,11 @@ All notable changes are listed here. The project follows semantic versioning.
     free, taken, or still closed to animals; a group can be due to move on
     after a number of days. What comes round each year for a group
     (shearing, a vaccination, the honey) is due like a crop's steps.
+  - **Site plan**: a plot's outline and where its beds, runs and landmarks
+    lie, drawn from numbers in metres with north at the top; there is no
+    picture to upload. Above the beds it shows what grows where on a day,
+    among the animals who is in which run. It comes with a file, or by
+    hand: a width and a length for the plot, four numbers for each area.
   - **Diary**: ticks, harvests (set against what the plan expected), notes
     and where the animals were moved.
   - **Next year**: the plan is copied to a new season, and if you like
