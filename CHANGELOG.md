@@ -21,6 +21,12 @@ All notable changes are listed here. The project follows semantic versioning.
   phone's layout with one row at the top, in the month the chosen day is
   listed next to the month, and the tabs at the bottom are lower (in every
   tab of the app).
+- The phone app's icon on Android: installed from a browser that does not
+  cut the icon to the launcher's shape (Samsung Internet), it was a blue
+  square with its corners cut off on a white plate. It is a tile with round
+  corners there now; installed from Chrome it fills the shape as before. An
+  installed app takes the new icon over after a while, or when it is
+  installed again.
 
 ## [1.11.1] - 2026-12-30
 

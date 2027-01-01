@@ -1,0 +1,19 @@
+<!--
+  The source of public/icon-maskable-512.png, the icon Android cuts to the
+  launcher's shape. Chrome shows the middle 87 % of it, which is all blue. A
+  browser that cannot do that (Samsung Internet) lets the launcher put the
+  whole picture, a little smaller, on a white plate of its own: there the
+  white edge joins the plate and the tile keeps its round corners, instead of
+  a blue square with its corners cut off. The house stays inside the middle
+  80 % (the safe zone of maskable icons).
+-->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" fill="#fff"/>
+  <rect x="18" y="18" width="476" height="476" rx="92" fill="#3f88c5"/>
+  <g transform="translate(256 254) scale(.8) translate(-256 -248)">
+    <path d="M256 104 96 236h44v156h232V236h44z" fill="#fff"/>
+    <circle cx="206" cy="300" r="22" fill="#3f88c5"/>
+    <circle cx="256" cy="300" r="22" fill="#3f88c5"/>
+    <circle cx="306" cy="300" r="22" fill="#3f88c5"/>
+  </g>
+</svg>
