@@ -4,6 +4,8 @@ All notable changes are listed here. The project follows semantic versioning.
 
 ## [Unreleased]
 
+## [1.12.0] - 2027-01-01
+
 ### Added
 
 - **The Hof**: the garden, season by season, as a part of Hubbub a household
