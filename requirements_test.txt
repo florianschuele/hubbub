@@ -4,7 +4,7 @@ hypothesis
 # 2027.1) and Hubbub allows all of them; CI runs the calendar tests with
 # 16.0.0 as well
 ical==14.6.0
-home-assistant-frontend==20261125.6
+home-assistant-frontend==20261223.0
 # what Home Assistant 2026.10 pins; left open, 10.0.0 (2026-12-20) came in and
 # the test plugin's Bluetooth fixture failed in every test's setup
 habluetooth==7.1.2
