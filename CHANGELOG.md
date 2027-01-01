@@ -4,6 +4,8 @@ All notable changes are listed here. The project follows semantic versioning.
 
 ## [Unreleased]
 
+## [1.11.2] - 2027-01-01
+
 ### Changed
 
 - Month view of the calendar: the events of the day that was tapped are
