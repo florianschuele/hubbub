@@ -32,7 +32,7 @@ from .domain import (
 )
 from .domain import display as display_format
 from .domain.pin import hash_pin, valid_pin, verify_pin
-from .domain.schema import FEATURES
+from .domain.schema import MODULES
 from .events import EVENT_HOME_ACTION, EVENT_PIN_LOCKED
 from .gateway.signature import b64url_encode
 from .gateway.state import CENTRAL_APP_ORIGIN, FEED_SCOPES
@@ -47,7 +47,6 @@ if TYPE_CHECKING:
 
 API_VERSION = 1
 MAX_WALL_ITEM_NAME = 120  # as the app's field (the schema's limit)
-CAPABILITIES = list(FEATURES)
 
 
 @callback
@@ -94,7 +93,7 @@ def ws_info(
         {
             "household_name": entry.data[CONF_HOUSEHOLD_NAME],
             "api_version": API_VERSION,
-            "capabilities": CAPABILITIES,
+            "capabilities": entry.runtime_data.household.capabilities(),
             "is_admin": principal.role is Role.ADMIN,
             "is_adult": is_adult(entry.runtime_data.household, principal),
             "member_id": principal.member_id,
@@ -127,7 +126,7 @@ def ws_sync(
     except RequestError as err:
         connection.send_error(msg["id"], "invalid_request", str(err))
         return
-    response["capabilities"] = CAPABILITIES
+    response["capabilities"] = household.capabilities()
     connection.send_result(msg["id"], response)
 
 
@@ -752,6 +751,21 @@ async def ws_weather_select(
         raise ValueError("unknown_entity")
     entry.runtime_data.weather.async_select(entity_id)
     return {"entity_id": entity_id}
+
+
+@_admin(
+    {
+        vol.Required("type"): "hubbub/modules/update",
+        vol.Required("modules"): vol.All([vol.In(MODULES)], vol.Unique()),
+    }
+)
+async def ws_modules_update(
+    hass: HomeAssistant, entry: HubbubConfigEntry, msg: dict[str, Any]
+) -> Any:
+    """Switch parts of Hubbub on and off for the household (nothing is deleted)."""
+    household = entry.runtime_data.household
+    household.set_modules(msg["modules"])
+    return {"modules": household.modules}
 
 
 # --------------------------------------------------------------------- home

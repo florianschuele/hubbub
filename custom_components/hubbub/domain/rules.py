@@ -548,8 +548,116 @@ class ExternalCalendarRules(Rules):
         return values
 
 
+class HofPlanRules(Rules):
+    """Seasons, crops and jobs are the plan: adults write it, everyone reads it."""
+
+    def check_put(
+        self,
+        household: Household,
+        existing: Mapping[str, Any] | None,
+        values: dict[str, Any],
+        principal: Principal,
+    ) -> dict[str, Any]:
+        if not is_adult(household, principal):
+            raise Rejected("forbidden")
+        season_id = _merged(existing, values, "season_id")
+        if existing is not None and season_id != existing.get("season_id"):
+            raise Rejected("read_only:season_id")  # a crop or job stays in its season
+        crop_id = _merged(existing, values, "crop_id")
+        if crop_id is not None:
+            crop = household.get("hof_crops", crop_id)
+            if crop is None or crop["season_id"] != season_id:
+                raise Rejected("invalid_ref:crop_id")
+        shopping = values.get("shopping")
+        if shopping is not None and not _is_shopping(shopping):
+            raise Rejected("invalid:shopping")
+        low, high = _merged(existing, values, "yield_min"), _merged(existing, values, "yield_max")
+        if low is not None and high is not None and high < low:
+            raise Rejected("invalid:yield_max")
+        return values
+
+    def check_delete(
+        self, household: Household, record: Mapping[str, Any], principal: Principal
+    ) -> None:
+        if not is_adult(household, principal):
+            raise Rejected("forbidden")
+
+
+def _is_shopping(value: Any) -> bool:
+    """[{"name": "Vlies", "quantity": "10 m"}]: names up to 120, quantities up to 60 characters."""
+    if not isinstance(value, list) or len(value) > 60:
+        return False
+    for item in value:
+        if not isinstance(item, dict) or not set(item) <= {"name", "quantity"}:
+            return False
+        name, quantity = item.get("name"), item.get("quantity")
+        if not isinstance(name, str) or not 0 < len(name) <= 120:
+            return False
+        if quantity is not None and (not isinstance(quantity, str) or len(quantity) > 60):
+            return False
+    return True
+
+
+class HofLogRules(Rules):
+    """The diary: everyone ticks off, notes and harvests; only adults undo for others.
+
+    An entry says what it is about and never changes its mind: a tick names
+    its job, a harvest its crop and the amount. A note that came with the
+    plan is part of the plan, so an adult's.
+    """
+
+    def check_put(
+        self,
+        household: Household,
+        existing: Mapping[str, Any] | None,
+        values: dict[str, Any],
+        principal: Principal,
+    ) -> dict[str, Any]:
+        adult = is_adult(household, principal)
+        if existing is not None:
+            if not adult and existing["created_by"] != principal.member_id:
+                raise Rejected("forbidden")
+            for name in ("season_id", "kind", "job_id"):
+                if name in values and values[name] != existing[name]:
+                    raise Rejected(f"read_only:{name}")
+        kind = _merged(existing, values, "kind")
+        season_id = _merged(existing, values, "season_id")
+        job_id, crop_id = _merged(existing, values, "job_id"), _merged(existing, values, "crop_id")
+        if kind == "plan" and not adult:
+            raise Rejected("forbidden")
+        if kind in ("done", "skipped"):
+            job = household.get("hof_jobs", job_id) if job_id else None
+            if job is None or job["season_id"] != season_id or job["kind"] == "harvest":
+                raise Rejected("invalid_ref:job_id")
+            # the crop a tick is about is its job's: never a client's word
+            values["crop_id"] = job["crop_id"]
+        elif job_id is not None:
+            raise Rejected("invalid:job_id")
+        if kind == "harvest" and (crop_id is None or _merged(existing, values, "amount") is None):
+            raise Rejected("required:crop_id" if crop_id is None else "required:amount")
+        if kind in ("note", "plan") and not (_merged(existing, values, "text") or "").strip():
+            raise Rejected("required:text")
+        if crop_id is not None and kind not in ("done", "skipped"):
+            crop = household.get("hof_crops", crop_id)
+            if crop is None or crop["season_id"] != season_id:
+                raise Rejected("invalid_ref:crop_id")
+        return values
+
+    def check_delete(
+        self, household: Household, record: Mapping[str, Any], principal: Principal
+    ) -> None:
+        if is_adult(household, principal):
+            return
+        if record["kind"] == "plan" or record["created_by"] != principal.member_id:
+            raise Rejected("forbidden")
+
+
 RULES: dict[str, Rules] = {
     "external_calendars": ExternalCalendarRules(),
+    "hof_seasons": HofPlanRules(),
+    "hof_crops": HofPlanRules(),
+    "hof_jobs": HofPlanRules(),
+    "hof_log": HofLogRules(),
     "members": MemberRules(),
     "rewards": RewardRules(),
     "shopping_items": ShoppingItemRules(),

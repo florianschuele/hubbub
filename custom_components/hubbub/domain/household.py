@@ -26,7 +26,16 @@ from .agenda import in_years, stable_ulid
 from .ids import is_ulid, new_ulid
 from .migrations import DATA_VERSION, migrate
 from .rules import RULES
-from .schema import COLLECTIONS, Collection, Kind, Rejected, Role, ValidationError
+from .schema import (
+    COLLECTIONS,
+    FEATURES,
+    MODULES,
+    Collection,
+    Kind,
+    Rejected,
+    Role,
+    ValidationError,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -132,6 +141,7 @@ class Household:
         self.seq: int = meta.get("seq", 0)
         self.purged_seq: int = meta.get("purged_seq", 0)
         self._seen_ops: dict[str, str] = dict(meta.get("seen_ops", {}))
+        self._modules: frozenset[str] = frozenset(meta.get("modules") or ()) & frozenset(MODULES)
         self._records: dict[str, dict[str, dict[str, Any]]] = {
             name: copy.deepcopy(dict(data.get(name, {}))) for name in COLLECTIONS
         }
@@ -155,6 +165,27 @@ class Household:
     def records(self, collection: str) -> list[dict[str, Any]]:
         """Return all live records of a collection, ordered by creation."""
         return [r for r in self._records[collection].values() if not r["deleted"]]
+
+    @property
+    def modules(self) -> list[str]:
+        """The modules that are switched on, in the order of ``MODULES``."""
+        return [name for name in MODULES if name in self._modules]
+
+    def set_modules(self, modules: Iterable[str]) -> None:
+        """Switch modules on and off (an admin's decision; nothing is deleted)."""
+        wanted = frozenset(modules)
+        if not wanted <= frozenset(MODULES):
+            raise ValueError("unknown_module")
+        if wanted != self._modules:
+            self._modules = wanted
+            # No record changed, but what the household offers did: a new
+            # sequence number makes every client ask again.
+            self.seq += 1
+            self._notify([])
+
+    def capabilities(self) -> list[str]:
+        """What this household offers its apps: every feature, and the modules that are on."""
+        return [*FEATURES, *self.modules]
 
     def today(self) -> date:
         """The current date in the household's time zone."""
@@ -440,6 +471,7 @@ class Household:
             "seq": self.seq,
             "purged_seq": self.purged_seq,
             "seen_ops": dict(self._seen_ops),
+            "modules": self.modules,
         }
 
     def collection_data(self, collection: str) -> dict[str, Any]:
@@ -496,6 +528,8 @@ class Household:
         coll = COLLECTIONS.get(op.get("collection"))  # type: ignore[arg-type]
         if coll is None:
             raise _Rejected("unknown_collection")
+        if coll.module is not None and coll.module not in self._modules:
+            raise _Rejected("module_off")
         if principal.role not in coll.write_roles:
             raise _Rejected("forbidden")
         record_id = op.get("record_id")

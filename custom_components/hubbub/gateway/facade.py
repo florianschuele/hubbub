@@ -11,9 +11,9 @@ from collections.abc import Awaitable, Callable
 from typing import Any, Protocol
 
 from ..domain import Change, Household, Principal, RequestError, Role, is_adult
-from ..domain.schema import FEATURES
 
-CAPABILITIES = [*FEATURES, "push", "home"]
+# what the gateway offers besides the household's own features and modules
+GATEWAY_FEATURES = ("push", "home")
 
 EventSink = Callable[[str, dict[str, Any]], None]
 IcsReader = Callable[[str], Awaitable[dict[str, Any]]]
@@ -71,6 +71,10 @@ class GatewayFacade:
         """The household's current sequence number."""
         return self._household.seq
 
+    def capabilities(self) -> list[str]:
+        """What a phone may offer: the household's features, its modules, and the gateway's."""
+        return [*self._household.capabilities(), *GATEWAY_FEATURES]
+
     def member_exists(self, member_id: str) -> bool:
         """Whether the member still exists (devices and feeds belong to adults and children)."""
         return self._household.get("members", member_id) is not None
@@ -99,7 +103,7 @@ class GatewayFacade:
     def sync(self, member_id: str, cursor: int | None, ops: list[Any]) -> dict[str, Any]:
         """One sync round trip as this member (never as admin)."""
         response = self._household.sync(cursor, ops, self.principal(member_id))
-        response["capabilities"] = CAPABILITIES
+        response["capabilities"] = self.capabilities()
         return response
 
     def apply(self, member_id: str, ops: list[Any]) -> dict[str, Any]:
@@ -122,11 +126,18 @@ class GatewayFacade:
         return result
 
     def subscribe(self, listener: Callable[[int], None]) -> Callable[[], None]:
-        """Call listener with the new cursor after every change."""
+        """Call listener with the new cursor after every change.
+
+        Also when no record changed but a module was switched: that gives the
+        household a new sequence number too, so phones ask again.
+        """
+        told = self._household.seq
 
         def on_change(changes: list[Change]) -> None:
-            if changes:
-                listener(self._household.seq)
+            nonlocal told
+            if self._household.seq != told:
+                told = self._household.seq
+                listener(told)
 
         return self._household.subscribe(on_change)
 
