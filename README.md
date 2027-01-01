@@ -138,6 +138,7 @@ made up.
   Assistant actions; approving a wish takes an adult's PIN. See
   [docs/esp32-display.md](docs/esp32-display.md).
 - `sensor.hubbub_today` (today at a glance), `sensor.hubbub_meal_today`,
+  `sensor.hubbub_hof` (what the garden and the animals ask for today),
   `sensor.hubbub_<member>_points` and `sensor.hubbub_<member>_open_tasks`,
   events (`hubbub_task_completed`, `hubbub_task_overdue`,
   `hubbub_points_changed`, `hubbub_reward_requested`, `hubbub_reward_approved`,

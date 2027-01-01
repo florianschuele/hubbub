@@ -34,6 +34,7 @@ import "./time-grid";
 import { occurrenceColor, occurrenceTitle, time, weatherBlock, weatherStyles } from "./today-view";
 import "./wall-editor";
 import "./wall-shopping";
+import "./hof-glance";
 
 /** After this long without a touch, the wall forgets who was using it and shows the overview. */
 const IDLE_MS = 60_000;
@@ -41,13 +42,14 @@ const WAKE_MS = 2 * 60_000;
 const WEEK_ITEMS_PER_DAY = 4;
 const SHOPPING_ITEMS = 14;
 
-type WallTab = "overview" | "calendar" | "shopping" | "lights" | "heating";
+type WallTab = "overview" | "calendar" | "shopping" | "hof" | "lights" | "heating";
 type CalendarMode = "list" | "day" | "week";
 
 const TAB_ICONS: Record<WallTab, string> = {
   overview: "🏠",
   calendar: "📅",
   shopping: "🛒",
+  hof: "🌱",
   lights: "💡",
   heating: "🌡️",
 };
@@ -256,6 +258,8 @@ export class HubbubWallView extends LitElement {
 
   private tabs(): WallTab[] {
     const tabs: WallTab[] = ["overview", "calendar", "shopping"];
+    // a module: only where the household switched it on
+    if (this.replica.offers("hof")) tabs.push("hof");
     if (this.things.some((t) => !isHeating(t))) tabs.push("lights");
     if (this.things.some((t) => isHeating(t))) tabs.push("heating");
     return tabs;
@@ -298,6 +302,10 @@ export class HubbubWallView extends LitElement {
               .memberId=${this.session?.member_id}
               @toast=${(e: CustomEvent<string>) => this.showToast(e.detail)}></hubbub-wall-shopping>`
           : nothing}
+        ${tab === "hof"
+          ? html`<hubbub-hof-glance .replica=${this.replica} .localize=${this.localize}
+              .revision=${this.revision}></hubbub-hof-glance>`
+          : nothing}
         ${tab === "lights" || tab === "heating"
           ? html`<hubbub-home-view class="home" wide .api=${this.home} .things=${this.things} .localize=${this.localize}
               .only=${tab} @home-things=${(e: CustomEvent<HomeThing[]>) => (this.things = e.detail)}></hubbub-home-view>`
@@ -336,6 +344,8 @@ export class HubbubWallView extends LitElement {
         return t("wall.tab.calendar");
       case "shopping":
         return t("wall.tab.shopping");
+      case "hof":
+        return t("tab.hof");
       case "lights":
         return t("home.lights");
       case "heating":

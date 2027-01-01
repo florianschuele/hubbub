@@ -105,3 +105,14 @@ export function shortLabel(name: string): string {
   const number = name.match(/(\d+)\s*$/);
   return number ? number[1] : name.trim().slice(0, 2);
 }
+
+/** A shape moved by so many metres east and south (dragged on the plan). */
+export function moved(shape: HofShape, dx: number, dy: number): HofShape {
+  const round = (value: number) => Math.round(value * 100) / 100;
+  if (isRect(shape)) return { ...shape, x: round(shape.x + dx), y: round(shape.y + dy) };
+  if (isCircle(shape)) return { ...shape, cx: round(shape.cx + dx), cy: round(shape.cy + dy) };
+  return { points: shape.points.map(([x, y]): Point => [round(x + dx), round(y + dy)]) };
+}
+
+/** A distance snapped to the plan's grid (a quarter of a metre). */
+export const snap = (metres: number, grid = 0.25) => Math.round(metres / grid) * grid;

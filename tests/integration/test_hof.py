@@ -116,3 +116,91 @@ async def test_a_plan_from_a_phone_and_a_childs_tick(
     assert household.modules == ["hof"]
     assert [j["from"] for j in household.records("hof_jobs")] == ["02-16"]
     assert household.get("hof_log", tick) is not None
+
+
+async def test_the_sensor_says_what_the_hof_asks_for(
+    hass: HomeAssistant, enabled: Admin, setup_hubbub, freezer
+) -> None:
+    freezer.move_to("2027-05-20 08:00:00+00:00")
+    household = setup_hubbub.runtime_data.household
+    sensor = "sensor.hubbub_hof"
+    # off: the entity is there and says nothing
+    assert hass.states.get(sensor).state == "unavailable"
+
+    await enabled.call("hubbub/modules/update", modules=["hof"])
+    await hass.async_block_till_done()
+    state = hass.states.get(sensor)
+    assert (state.state, state.attributes["jobs"], state.attributes["season"]) == ("0", [], None)
+
+    season, crop, sow, plant, harvest = (new_ulid() for _ in range(5))
+    ops = [
+        put("hof_seasons", season, year=2027, name="Gartenplan 2027", last_frost="05-15"),
+        put("hof_crops", crop, season_id=season, name="Kürbis"),
+        {
+            **put(
+                "hof_jobs",
+                sow,
+                season_id=season,
+                crop_id=crop,
+                kind="indoors",
+                title="Kürbis vorziehen",
+            ),
+            "fields": {
+                "season_id": season,
+                "crop_id": crop,
+                "kind": "indoors",
+                "title": "Kürbis vorziehen",
+                "from": "04-16",
+                "to": "05-15",
+            },
+        },
+        {
+            **put(
+                "hof_jobs",
+                plant,
+                season_id=season,
+                crop_id=crop,
+                kind="outdoors",
+                title="Kürbis pflanzen",
+            ),
+            "fields": {
+                "season_id": season,
+                "crop_id": crop,
+                "kind": "outdoors",
+                "title": "Kürbis pflanzen",
+                "from": "05-16",
+                "to": "06-15",
+                "after_frost": True,
+            },
+        },
+        {
+            **put("hof_jobs", harvest, season_id=season, crop_id=crop, kind="harvest"),
+            "fields": {
+                "season_id": season,
+                "crop_id": crop,
+                "kind": "harvest",
+                "from": "05-01",
+                "to": "10-15",
+            },
+        },
+    ]
+    results = (await enabled.call("hubbub/sync", cursor=None, ops=ops))["results"]
+    assert [r["status"] for r in results] == ["applied"] * 5
+    await hass.async_block_till_done()
+    state = hass.states.get(sensor)
+    assert state.state == "1"
+    assert state.attributes["jobs"] == ["Kürbis pflanzen"]
+    assert state.attributes["harvest"] == ["Kürbis"]
+    assert (state.attributes["move"], state.attributes["season"]) == ([], "Gartenplan 2027")
+
+    # ticked off on a phone or in the panel: the sensor follows
+    tick = put("hof_log", new_ulid(), season_id=season, day="2027-05-20", kind="done", job_id=plant)
+    await enabled.call("hubbub/sync", cursor=None, ops=[tick])
+    await hass.async_block_till_done()
+    assert hass.states.get(sensor).state == "0"
+
+    # switched off again: nothing is told
+    await enabled.call("hubbub/modules/update", modules=[])
+    await hass.async_block_till_done()
+    assert hass.states.get(sensor).state == "unavailable"
+    assert household.get("hof_jobs", plant) is not None

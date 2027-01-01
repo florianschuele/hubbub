@@ -90,8 +90,10 @@ A Hof file can bring the whole drawing, with any outline and with trees,
 sheds and whatever else helps to find one's way (areas of the kind
 *landmark*). By hand, *Change the plot* gives a plot a width and a length,
 and each area is placed with four numbers: how far from the west and from
-the north its corner lies, and how wide and long it is. A plot without a
-plan works just the same; its beds and runs are then lists.
+the north its corner lies, and how wide and long it is. *Arrange the plan*
+then lets an adult drag beds and areas to where they lie, in steps of a
+quarter metre; a block takes its beds along. A plot without a plan works
+just the same; its beds and runs are then lists.
 
 ## Animals
 
@@ -154,7 +156,33 @@ this year's.
 - The plan is an adult's: only adults import and export, add, change,
   leave out and delete crops, steps, seasons, plots, beds, plantings and
   groups of animals, and take back what someone else noted.
-- The wall tablet and the ESP32 display do not show the Hof yet.
+- The wall tablet has a **Hof** tab to read from across the room: what is
+  due, what is ready to harvest, where the animals are and their chores of
+  today. Nothing is ticked off there; the wall has no right to write the
+  Hof. The ESP32 display does not show the Hof yet.
+
+## In Home Assistant
+
+`sensor.hubbub_hof` is the number of jobs that are open today. Its
+attributes name them (`jobs`, the one whose window closes first first),
+the crops ready to harvest (`harvest`), the groups of animals due to move
+(`move`) and the `season`. It is unavailable while the Hof is switched
+off. For example, a message in the morning when something is due:
+
+```yaml
+triggers:
+  - trigger: time
+    at: "07:00:00"
+conditions:
+  - condition: numeric_state
+    entity_id: sensor.hubbub_hof
+    above: 0
+actions:
+  - action: hubbub.notify
+    data:
+      message: >-
+        Hof: {{ state_attr('sensor.hubbub_hof', 'jobs') | join(', ') }}
+```
 
 Like all of Hubbub's data, the Hof is stored in Home Assistant and is part
 of its backup. Phones get it through the same gateway and the same rules as

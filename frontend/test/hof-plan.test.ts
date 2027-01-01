@@ -8,6 +8,7 @@ import {
   boundsOf,
   centerOf,
   hasPlan,
+  moved,
   outlineOf,
   pointsAttr,
   rectOf,
@@ -15,6 +16,7 @@ import {
   roomOf,
   shapeOf,
   shortLabel,
+  snap,
 } from "../src/data/hof-plan";
 import { checkJson } from "../src/data/json-check";
 import { Replica } from "../src/data/replica";
@@ -100,5 +102,19 @@ describe("a site plan in a Hof file", () => {
     expect(next.counts.areas.changed).toBe(13);
     applyImport(next, replica, false);
     expect(hasPlan(replica.list("hof_plots")[0], replica.list("hof_areas"))).toBe(false);
+  });
+});
+
+describe("arranging a plan", () => {
+  it("moves every kind of shape, and keeps its size", () => {
+    expect(moved({ x: 1.5, y: 1.5, w: 0.75, h: 5 }, 1.25, -0.5)).toEqual({ x: 2.75, y: 1, w: 0.75, h: 5 });
+    expect(moved({ cx: 12, cy: 3.5, radius: 1.8 }, -2, 0.25)).toEqual({ cx: 10, cy: 3.75, radius: 1.8 });
+    expect(moved({ points: [[1, 1], [8, 1], [8, 7]] }, 0.5, 0.5)).toEqual({ points: [[1.5, 1.5], [8.5, 1.5], [8.5, 7.5]] });
+    expect(moved({ x: 0.1, y: 0.2, w: 1, h: 1 }, 0.2, 0.1)).toEqual({ x: 0.3, y: 0.3, w: 1, h: 1 }); // no 0.30000000000000004
+  });
+
+  it("snaps to a quarter of a metre", () => {
+    expect([0.1, 0.13, 0.37, 1.9, -0.4].map((m) => snap(m))).toEqual([0, 0.25, 0.25, 2, -0.5]);
+    expect(snap(0.6, 0.5)).toBe(0.5);
   });
 });

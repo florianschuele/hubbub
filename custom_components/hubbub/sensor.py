@@ -1,4 +1,4 @@
-"""Sensors: paired phones, points and open tasks per member, today, the meal, lights and heating."""
+"""Sensors: paired phones, members' points and open tasks, today, the meal, the Hof, the home."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from homeassistant.helpers.event import async_track_time_change
 from homeassistant.util import dt as dt_util
 
 from . import HubbubConfigEntry
-from .domain import Change, Household, meals, open_tasks
+from .domain import Change, Household, hof, meals, open_tasks
 from .domain import display as display_format
 from .entity import device_info
 
@@ -34,7 +34,8 @@ async def async_setup_entry(
     # a PIN typed at a display: the display reads how it went from this sensor
     entry.async_on_unload(entry.runtime_data.displays.listen(today.refresh))
     meal = MealSensor(entry, household)
-    async_add_entities([PairedDevicesSensor(entry), today, meal, HomeSensor(entry)])
+    garden = HofSensor(entry, household)
+    async_add_entities([PairedDevicesSensor(entry), today, meal, garden, HomeSensor(entry)])
     entities: dict[str, list[MemberSensor]] = {}
 
     @callback
@@ -64,6 +65,9 @@ async def async_setup_entry(
             today.refresh()
         if not changes or any(c.collection in ("meals", "members") for c in changes):
             meal.refresh()
+        # no changes: the day turned, or the module was switched
+        if not changes or any(c.collection.startswith("hof_") for c in changes):
+            garden.refresh()
 
     reconcile([])
     entry.async_on_unload(household.subscribe(reconcile))
@@ -293,6 +297,64 @@ class MealSensor(SensorEntity):
             "ingredients": [i.name for i in meals.ingredients(meal)],
             "notes": meal["notes"],
             "url": meal["url"],
+        }
+
+
+class HofSensor(SensorEntity):
+    """What the Hof asks for today: the number of open jobs.
+
+    For automations ("tell me in the morning when something is due in the
+    garden") and dashboards. The attributes name the jobs, what is ready to
+    harvest and the animals that should move. Unavailable while the
+    household has the Hof switched off.
+    """
+
+    _attr_has_entity_name = True
+    _attr_should_poll = False
+    _attr_translation_key = "hof"
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _unrecorded_attributes = frozenset({"jobs", "harvest", "move"})
+
+    def __init__(self, entry: HubbubConfigEntry, household: Household) -> None:
+        """Bind to the household."""
+        self._household = household
+        self._attr_unique_id = f"{entry.entry_id}_hof"
+        self._attr_device_info = device_info(entry)
+        self._due = hof.Due()
+
+    async def async_added_to_hass(self) -> None:
+        """Work out what is due."""
+        self._due = self._compute()
+
+    @callback
+    def refresh(self) -> None:
+        """Look again and write the state if the entity is live."""
+        if self.hass is not None and self.entity_id:
+            self._due = self._compute()
+            self.async_write_ha_state()
+
+    def _compute(self) -> hof.Due:
+        day = dt_util.now().astimezone(self._household.tz).date()
+        return hof.due(self._household, day)
+
+    @property
+    def available(self) -> bool:
+        """Only where the household switched the Hof on."""
+        return "hof" in self._household.modules
+
+    @property
+    def native_value(self) -> int:
+        """How many jobs are open today."""
+        return len(self._due.jobs)
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """The jobs, the harvests and the animals to move."""
+        return {
+            "season": self._due.season,
+            "jobs": [title[:120] for title in self._due.jobs[:50]],
+            "harvest": self._due.harvest[:50],
+            "move": self._due.move[:50],
         }
 
 

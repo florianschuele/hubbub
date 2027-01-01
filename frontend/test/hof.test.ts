@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import cases from "../../tests/fixtures/hof/due.json";
 import plan from "../../tests/fixtures/hof/gartenplan-2027.hof.json";
 import {
   barsOf,
@@ -236,5 +237,21 @@ describe("a record made on this device, before the server answered", () => {
     expect(expected(replica.get("hof_crops", crop)!)).toEqual({ min: 5, max: 5, unit: "kg" });
     replica.put("hof_crops", crop, { yield_max: 8 });
     expect(expected(replica.get("hof_crops", crop)!)).toEqual({ min: 5, max: 8, unit: "kg" });
+  });
+});
+
+describe("the cases the server shares (tests/fixtures/hof/due.json)", () => {
+  it.each(cases.cases)("$name", (c) => {
+    const { replica, seasonId, crop } = garden();
+    if (c.season) replica.put("hof_seasons", seasonId, c.season);
+    for (const key of c.skipped ?? []) replica.put("hof_crops", crop(key).id, { skipped: true });
+    const job = ([cropKey, key]: (string | null)[]) =>
+      replica.list("hof_jobs").find((j) => (j.crop_id ?? null) === (cropKey ? crop(cropKey).id : null) && j.key === key)!.id;
+    for (const ref of c.done ?? []) replica.create("hof_log", { season_id: seasonId, day: c.today, kind: "done", job_id: job(ref) });
+    for (const ref of c.left_out ?? []) replica.create("hof_log", { season_id: seasonId, day: c.today, kind: "skipped", job_id: job(ref) });
+    const season = replica.get("hof_seasons", seasonId)!;
+    const open = jobViews(replica, season, c.today).filter((v) => v.state === "now").map((v) => v.job.title);
+    expect(open.sort()).toEqual(c.jobs);
+    expect(harvests(replica, season, c.today).map((h) => h.crop.name)).toEqual(c.harvest);
   });
 });
