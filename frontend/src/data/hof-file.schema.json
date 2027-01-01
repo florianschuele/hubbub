@@ -1,0 +1,173 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Hubbub Hof file, version 1 (draft)",
+  "description": "A season's plan for the Hof tab: plots and their areas, crops with their windows, what grows where, jobs around the beds, animal groups. See hof-file-format.md.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "version", "id", "name", "season"],
+  "properties": {
+    "$schema": { "type": "string" },
+    "format": { "const": "hubbub-hof" },
+    "version": { "const": 1 },
+    "id": { "$ref": "#/$defs/key", "description": "Names the plan. Importing a file with the same id and season again updates what the first import created." },
+    "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+    "season": { "type": "integer", "minimum": 2000, "maximum": 2100, "description": "The year all windows belong to." },
+    "language": { "type": "string", "pattern": "^[a-z]{2}$" },
+    "last_frost": { "$ref": "#/$defs/day", "description": "After this day, steps marked after_frost may start (Eisheilige)." },
+    "notes": { "type": "array", "maxItems": 40, "items": { "$ref": "#/$defs/note" } },
+    "plots": { "type": "array", "maxItems": 20, "items": { "$ref": "#/$defs/plot" } },
+    "crops": { "type": "array", "maxItems": 200, "items": { "$ref": "#/$defs/crop" } },
+    "plantings": { "type": "array", "maxItems": 500, "items": { "$ref": "#/$defs/planting" } },
+    "jobs": { "type": "array", "maxItems": 200, "items": { "$ref": "#/$defs/job" } },
+    "animals": { "type": "array", "maxItems": 50, "items": { "$ref": "#/$defs/animals" } }
+  },
+  "$defs": {
+    "key": {
+      "type": "string",
+      "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+      "maxLength": 64,
+      "description": "Lower-case letters, digits and hyphens. Stays the same from one version of the file to the next."
+    },
+    "day": {
+      "type": "string",
+      "pattern": "^(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$",
+      "description": "A day of the season as MM-DD."
+    },
+    "note": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["text"],
+      "properties": {
+        "title": { "type": "string", "maxLength": 120 },
+        "text": { "type": "string", "minLength": 1, "maxLength": 1000 }
+      }
+    },
+    "plot": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["key", "name"],
+      "properties": {
+        "key": { "$ref": "#/$defs/key" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "areas": { "type": "array", "maxItems": 200, "items": { "$ref": "#/$defs/area" } }
+      }
+    },
+    "area": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["key", "name", "kind"],
+      "properties": {
+        "key": { "$ref": "#/$defs/key" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "kind": { "enum": ["bed", "block", "run", "stall", "other"], "description": "bed: takes plantings. block: a group of beds. run: where animals are kept (run, paddock, pasture). stall: their house." },
+        "parent": { "$ref": "#/$defs/key", "description": "The area this one lies in, on the same plot." },
+        "label": { "type": "string", "maxLength": 120, "description": "What the area is for this season, such as a bed's theme." },
+        "length_m": { "type": "number", "exclusiveMinimum": 0, "maximum": 1000 },
+        "width_m": { "type": "number", "exclusiveMinimum": 0, "maximum": 1000 },
+        "animals_from": { "$ref": "#/$defs/day", "description": "Animals may enter from this day on; before it the area is closed to them." },
+        "notes": { "type": "string", "maxLength": 1000 }
+      }
+    },
+    "step": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["key", "kind", "from", "to"],
+      "properties": {
+        "key": { "$ref": "#/$defs/key" },
+        "kind": { "enum": ["indoors", "outdoors", "harvest", "care"] },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "from": { "$ref": "#/$defs/day" },
+        "to": { "$ref": "#/$defs/day", "description": "Last day of the window. Earlier than from: the window runs into the next year." },
+        "note": { "type": "string", "maxLength": 200 },
+        "optional": { "type": "boolean" },
+        "after_frost": { "type": "boolean" }
+      },
+      "if": { "properties": { "kind": { "const": "harvest" } } },
+      "else": { "required": ["title"] }
+    },
+    "crop": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["key", "name"],
+      "properties": {
+        "key": { "$ref": "#/$defs/key" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "family": { "type": "string", "maxLength": 60, "description": "Crops of one family share a color and count as the same for rotation." },
+        "spacing": { "type": "string", "maxLength": 120 },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "yield": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["min", "unit"],
+          "properties": {
+            "min": { "type": "number", "minimum": 0 },
+            "max": { "type": "number", "minimum": 0 },
+            "unit": { "type": "string", "minLength": 1, "maxLength": 20 }
+          }
+        },
+        "steps": { "type": "array", "maxItems": 60, "items": { "$ref": "#/$defs/step" } }
+      }
+    },
+    "planting": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["area", "from", "to"],
+      "anyOf": [{ "required": ["crop"] }, { "required": ["label"] }],
+      "properties": {
+        "crop": { "$ref": "#/$defs/key" },
+        "label": { "type": "string", "minLength": 1, "maxLength": 120, "description": "Shown on the bed. Needed when there is no crop (green manure)." },
+        "area": { "$ref": "#/$defs/key" },
+        "from_m": { "type": "number", "minimum": 0, "description": "Metres from the start of the bed. Left out with to_m: the whole bed." },
+        "to_m": { "type": "number", "exclusiveMinimum": 0 },
+        "from": { "$ref": "#/$defs/day", "description": "In the ground from this day." },
+        "to": { "$ref": "#/$defs/day", "description": "Cleared by this day. Earlier than from: stays into the next year." },
+        "harvest_from": { "$ref": "#/$defs/day", "description": "Default: when the crop's harvest window opens." },
+        "amount": { "type": "string", "maxLength": 120 },
+        "notes": { "type": "string", "maxLength": 1000 }
+      }
+    },
+    "job": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["key", "title", "from", "to"],
+      "properties": {
+        "key": { "$ref": "#/$defs/key" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "from": { "$ref": "#/$defs/day" },
+        "to": { "$ref": "#/$defs/day" },
+        "note": { "type": "string", "maxLength": 200 },
+        "shopping": {
+          "type": "array",
+          "maxItems": 60,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name"],
+            "properties": {
+              "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+              "quantity": { "type": "string", "maxLength": 60 }
+            }
+          }
+        }
+      }
+    },
+    "animals": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["key", "name"],
+      "properties": {
+        "key": { "$ref": "#/$defs/key" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "picture": { "type": "string", "maxLength": 16, "description": "One emoji." },
+        "count": { "type": "integer", "minimum": 1, "maximum": 100000 },
+        "unit": { "type": "string", "maxLength": 30, "description": "What is counted when it is not animals, such as colonies." },
+        "areas": { "type": "array", "maxItems": 20, "uniqueItems": true, "items": { "$ref": "#/$defs/key" }, "description": "Where the group may be put, in the order it moves on." },
+        "at": { "type": "array", "maxItems": 20, "uniqueItems": true, "items": { "$ref": "#/$defs/key" }, "description": "Where the group is when the file is imported." },
+        "rotate_days": { "type": "integer", "minimum": 1, "maximum": 366, "description": "Move on after this many days." },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "steps": { "type": "array", "maxItems": 60, "items": { "$ref": "#/$defs/step" } }
+      }
+    }
+  }
+}

@@ -16,7 +16,11 @@ export type CollectionName =
   | "external_events"
   | "weather"
   | "meals"
-  | "notes";
+  | "notes"
+  | "hof_seasons"
+  | "hof_crops"
+  | "hof_jobs"
+  | "hof_log";
 
 export interface BaseRecord {
   id: string;
@@ -196,6 +200,75 @@ export interface Note extends BaseRecord {
   created_by: string | null;
 }
 
+/** One year's plan of the Hof (domain/schema.py, docs/hof.md). */
+export interface HofSeason extends BaseRecord {
+  year: number;
+  name: string;
+  /** the id of the Hof file the season came from */
+  plan: string | null;
+  /** "MM-DD": jobs marked after_frost wait for it */
+  last_frost: string | null;
+  /** a late spring: what starts before July moves by so many days */
+  shift_days: number | null;
+  created_by: string | null;
+}
+
+export interface HofCrop extends BaseRecord {
+  season_id: string;
+  /** its name in the Hof file it was imported from */
+  key: string | null;
+  name: string;
+  family: string | null;
+  spacing: string | null;
+  notes: string | null;
+  yield_min: number | null;
+  yield_max: number | null;
+  yield_unit: string | null;
+  /** left out this season */
+  skipped: boolean | null;
+  position: number | null;
+}
+
+export type HofJobKind = "indoors" | "outdoors" | "harvest" | "care";
+
+export interface HofShoppingItem {
+  name: string;
+  quantity?: string | null;
+}
+
+export interface HofJob extends BaseRecord {
+  season_id: string;
+  /** null: a job around the beds */
+  crop_id: string | null;
+  key: string | null;
+  kind: HofJobKind;
+  title: string | null;
+  /** the window as "MM-DD", both days included; `to` before `from` runs into the next year */
+  from: string;
+  to: string;
+  note: string | null;
+  optional: boolean | null;
+  after_frost: boolean | null;
+  shopping: HofShoppingItem[] | null;
+  position: number | null;
+}
+
+export type HofLogKind = "done" | "skipped" | "harvest" | "note" | "plan";
+
+export interface HofLog extends BaseRecord {
+  season_id: string;
+  day: string;
+  kind: HofLogKind;
+  job_id: string | null;
+  crop_id: string | null;
+  amount: number | null;
+  unit: string | null;
+  title: string | null;
+  text: string | null;
+  key: string | null;
+  created_by: string | null;
+}
+
 export interface RecordTypes {
   members: Member;
   shopping_lists: ShoppingList;
@@ -211,6 +284,10 @@ export interface RecordTypes {
   weather: Weather;
   meals: Meal;
   notes: Note;
+  hof_seasons: HofSeason;
+  hof_crops: HofCrop;
+  hof_jobs: HofJob;
+  hof_log: HofLog;
 }
 
 export type AnyRecord = RecordTypes[CollectionName];

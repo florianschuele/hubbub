@@ -1,0 +1,1166 @@
+{
+  "format": "hubbub-hof",
+  "version": 1,
+  "id": "gartenplan",
+  "name": "Gartenplan 2027",
+  "season": 2027,
+  "language": "de",
+  "last_frost": "05-15",
+  "notes": [
+    {
+      "title": "Grundlage",
+      "text": "Richtwerte für etwa 400–500 m Höhe. Letzte Fröste sind bis Mitte Mai möglich, deshalb kommt alles Frostempfindliche erst nach den Eisheiligen (ca. 15.–20. Mai) ins Beet. Liegt der Garten höher oder in einer Kaltluftsenke, die Frühjahrstermine um ein bis zwei Wochen nach hinten verschieben."
+    },
+    {
+      "title": "Laufenten",
+      "text": "Die Enten laufen rund um die Beete und fangen die Schnecken am Rand ab. Block A bleibt abgezäunt: Salat, junge Kohlpflanzen, Erbsen und frische Saaten fressen und zertreten sie. Block B vertragen sie, sobald alles kräftig ist, etwa ab Ende Juni. Ab Spätherbst dürfen sie überall hinein und räumen Schnecken und deren Eier ab. Einstreu und Mist gehören auf den Kompost."
+    },
+    {
+      "title": "Wühlmäuse",
+      "text": "Ab Januar Fallen stellen und kontrollieren, besonders um Karotten, Sellerie und Kartoffeln. Dagegen helfen die Enten nicht."
+    },
+    {
+      "title": "Anzucht im Haus",
+      "text": "Nach dem Keimen hell und eher kühl stellen (12–16 °C), sonst werden die Pflänzchen lang und dünn."
+    },
+    {
+      "title": "So bleibt die Arbeit machbar",
+      "text": "Jungpflanzen kaufen für Sellerie, Lauch, Kohl und Rosenkohl; selbst ziehen lohnt sich bei Salat, Kürbis, Gurken und Mais. Leere Beete abgedeckt lassen, bis gepflanzt wird. Mit Grasschnitt mulchen. Netze gleich bei der Pflanzung auflegen (Kohl, Karotten, Lauch)."
+    },
+    {
+      "title": "2028",
+      "text": "In jedem Block rückt alles ein Beet weiter. Wenn es gut läuft, die Beete auf 8 oder 10 m verlängern."
+    }
+  ],
+  "plots": [
+    {
+      "key": "obstwiese",
+      "name": "Obstwiese",
+      "notes": "8 Beete, je 75 cm breit und 5 m lang, dazwischen 40 cm Weg: 30 m² Beetfläche.",
+      "areas": [
+        {
+          "key": "wiese",
+          "name": "Wiese",
+          "kind": "run",
+          "notes": "Streuobstwiese rund um die Beete."
+        },
+        {
+          "key": "block-a",
+          "name": "Block A",
+          "kind": "block",
+          "notes": "Eingezäunt. Empfindliche Kulturen, die Enten bleiben draußen.",
+          "animals_from": "11-01"
+        },
+        {
+          "key": "beet-1",
+          "name": "Beet 1",
+          "kind": "bed",
+          "parent": "block-a",
+          "label": "Kohl",
+          "length_m": 5,
+          "width_m": 0.75,
+          "notes": "Alles unter einem Netz. Die Fläche für Lager- und Rosenkohl bleibt bis Juni abgedeckt."
+        },
+        {
+          "key": "beet-2",
+          "name": "Beet 2",
+          "kind": "bed",
+          "parent": "block-a",
+          "label": "Wurzeln",
+          "length_m": 5,
+          "width_m": 0.75,
+          "notes": "Karotten in 3 Reihen, Sellerie in 2 Reihen."
+        },
+        {
+          "key": "beet-3",
+          "name": "Beet 3",
+          "kind": "bed",
+          "parent": "block-a",
+          "label": "Lauchgewächse",
+          "length_m": 5,
+          "width_m": 0.75,
+          "notes": "Je 3 Reihen."
+        },
+        {
+          "key": "beet-4",
+          "name": "Beet 4",
+          "kind": "bed",
+          "parent": "block-a",
+          "label": "Frühe Hülsenfrüchte",
+          "length_m": 5,
+          "width_m": 0.75,
+          "notes": "Ab Juli: Winterlauch und Spätsommersalat."
+        },
+        {
+          "key": "beet-5",
+          "name": "Beet 5",
+          "kind": "bed",
+          "parent": "block-a",
+          "label": "Salat und Frühkartoffeln",
+          "length_m": 5,
+          "width_m": 0.75,
+          "notes": "Ab Juli auf der Kartoffelhälfte: Gründüngung."
+        },
+        {
+          "key": "block-b",
+          "name": "Block B",
+          "kind": "block",
+          "notes": "Entenfest. Robuste Kulturen.",
+          "animals_from": "06-25"
+        },
+        {
+          "key": "beet-6",
+          "name": "Beet 6",
+          "kind": "bed",
+          "parent": "block-b",
+          "label": "Kartoffeln",
+          "length_m": 5,
+          "width_m": 0.75,
+          "notes": "1 Reihe."
+        },
+        {
+          "key": "beet-7",
+          "name": "Beet 7",
+          "kind": "bed",
+          "parent": "block-b",
+          "label": "Sommerbeet",
+          "length_m": 5,
+          "width_m": 0.75,
+          "notes": "Mais und Bohnen am Nordende, damit sie nichts beschatten."
+        },
+        {
+          "key": "beet-8",
+          "name": "Beet 8",
+          "kind": "bed",
+          "parent": "block-b",
+          "label": "Sommerbeet Ost",
+          "length_m": 5,
+          "width_m": 0.75,
+          "notes": "Mit Beet 7 ein Maisblock. Der Kürbis darf nach Osten ins Gras ranken."
+        }
+      ]
+    }
+  ],
+  "crops": [
+    {
+      "key": "dicke-bohnen",
+      "name": "Dicke Bohnen",
+      "family": "Hülsenfrüchte",
+      "spacing": "45 × 10–15 cm",
+      "notes": "Früh säen hilft gegen die Schwarze Bohnenlaus. Verträgt leichte Fröste.",
+      "steps": [
+        {
+          "key": "dicke-bohnen-saeen",
+          "kind": "outdoors",
+          "title": "Dicke Bohnen säen",
+          "from": "02-16",
+          "to": "03-31",
+          "note": "5 cm tief"
+        },
+        {
+          "key": "ernte",
+          "kind": "harvest",
+          "from": "06-01",
+          "to": "07-15"
+        }
+      ]
+    },
+    {
+      "key": "knoblauch",
+      "name": "Knoblauch",
+      "family": "Lauchgewächse",
+      "spacing": "25 × 10–15 cm",
+      "notes": "Frühjahrsknoblauch bleibt kleiner als im Herbst gesteckter. Ernten, wenn das Laub zu einem Drittel gelb ist.",
+      "yield": {
+        "min": 25,
+        "unit": "Knollen"
+      },
+      "steps": [
+        {
+          "key": "knoblauch-stecken",
+          "kind": "outdoors",
+          "title": "Knoblauch stecken",
+          "from": "02-16",
+          "to": "03-15"
+        },
+        {
+          "key": "ernte",
+          "kind": "harvest",
+          "from": "07-01",
+          "to": "07-31"
+        },
+        {
+          "key": "knoblauch-fuer-2028-stecken",
+          "kind": "outdoors",
+          "title": "Knoblauch für 2028 stecken",
+          "from": "10-01",
+          "to": "10-31",
+          "note": "schon im neuen Beet"
+        }
+      ]
+    },
+    {
+      "key": "zwiebeln",
+      "name": "Zwiebeln",
+      "family": "Lauchgewächse",
+      "spacing": "25 × 5–10 cm, Tuffs 25 × 25 cm",
+      "notes": "Ernten, wenn das Laub umknickt, dann trocknen.",
+      "yield": {
+        "min": 75,
+        "unit": "Stück"
+      },
+      "steps": [
+        {
+          "key": "zwiebeln-aus-saat-vorziehen",
+          "kind": "indoors",
+          "title": "Zwiebeln aus Saat vorziehen",
+          "from": "02-16",
+          "to": "03-15",
+          "note": "nur ohne Steckzwiebeln",
+          "optional": true
+        },
+        {
+          "key": "steckzwiebeln-stecken",
+          "kind": "outdoors",
+          "title": "Steckzwiebeln stecken",
+          "from": "03-16",
+          "to": "04-30"
+        },
+        {
+          "key": "ernte",
+          "kind": "harvest",
+          "from": "07-16",
+          "to": "08-31"
+        }
+      ]
+    },
+    {
+      "key": "salat",
+      "name": "Salat",
+      "family": "Salat",
+      "spacing": "25–30 × 25–30 cm",
+      "notes": "Über 20 °C keimt Salat schlecht: im Sommer kühl und schattig anziehen. Vor den Enten schützen.",
+      "steps": [
+        {
+          "key": "salat-satz-1-saeen",
+          "kind": "indoors",
+          "title": "Salat Satz 1 säen",
+          "from": "02-16",
+          "to": "03-15",
+          "note": "6 Pflanzen"
+        },
+        {
+          "key": "salat-satz-2-saeen",
+          "kind": "indoors",
+          "title": "Salat Satz 2 säen",
+          "from": "03-16",
+          "to": "04-15",
+          "note": "6 Pflanzen"
+        },
+        {
+          "key": "salat-satz-3-saeen",
+          "kind": "indoors",
+          "title": "Salat Satz 3 säen",
+          "from": "04-16",
+          "to": "05-15",
+          "note": "6 Pflanzen"
+        },
+        {
+          "key": "salat-satz-4-saeen",
+          "kind": "indoors",
+          "title": "Salat Satz 4 säen",
+          "from": "05-16",
+          "to": "06-15",
+          "note": "6 Pflanzen"
+        },
+        {
+          "key": "salat-satz-5-saeen",
+          "kind": "indoors",
+          "title": "Salat Satz 5 säen",
+          "from": "06-16",
+          "to": "07-15",
+          "note": "kühl und schattig"
+        },
+        {
+          "key": "salat-satz-6-saeen",
+          "kind": "indoors",
+          "title": "Salat Satz 6 säen",
+          "from": "07-16",
+          "to": "08-15",
+          "note": "kühl und schattig"
+        },
+        {
+          "key": "salat-satz-1-pflanzen",
+          "kind": "outdoors",
+          "title": "Salat Satz 1 pflanzen",
+          "from": "03-16",
+          "to": "04-15",
+          "note": "unter Vlies"
+        },
+        {
+          "key": "salat-satz-2-pflanzen",
+          "kind": "outdoors",
+          "title": "Salat Satz 2 pflanzen",
+          "from": "04-16",
+          "to": "05-15"
+        },
+        {
+          "key": "salat-satz-3-pflanzen",
+          "kind": "outdoors",
+          "title": "Salat Satz 3 pflanzen",
+          "from": "05-16",
+          "to": "06-15"
+        },
+        {
+          "key": "salat-satz-4-pflanzen",
+          "kind": "outdoors",
+          "title": "Salat Satz 4 pflanzen",
+          "from": "06-16",
+          "to": "07-15"
+        },
+        {
+          "key": "salat-satz-5-pflanzen",
+          "kind": "outdoors",
+          "title": "Salat Satz 5 pflanzen",
+          "from": "07-16",
+          "to": "08-15"
+        },
+        {
+          "key": "salat-satz-6-pflanzen",
+          "kind": "outdoors",
+          "title": "Salat Satz 6 pflanzen",
+          "from": "08-16",
+          "to": "08-31"
+        },
+        {
+          "key": "ernte",
+          "kind": "harvest",
+          "from": "05-01",
+          "to": "10-31"
+        }
+      ]
+    },
+    {
+      "key": "fruehkohl",
+      "name": "Frühkohl",
+      "family": "Kohl",
+      "spacing": "40 × 40 cm",
+      "notes": "Von der Pflanzung an unter Kulturschutznetz (Erdflöhe, Kohlfliege, Kohlweißling).",
+      "yield": {
+        "min": 5,
+        "unit": "Köpfe"
+      },
+      "steps": [
+        {
+          "key": "fruehkohl-vorziehen",
+          "kind": "indoors",
+          "title": "Frühkohl vorziehen",
+          "from": "02-16",
+          "to": "03-15"
+        },
+        {
+          "key": "fruehkohl-pflanzen",
+          "kind": "outdoors",
+          "title": "Frühkohl pflanzen",
+          "from": "04-01",
+          "to": "04-30",
+          "note": "gleich mit Netz"
+        },
+        {
+          "key": "ernte",
+          "kind": "harvest",
+          "from": "06-16",
+          "to": "07-31"
+        }
+      ]
+    },
+    {
+      "key": "lauch",
+      "name": "Lauch",
+      "family": "Lauchgewächse",
+      "spacing": "30 × 15 cm, tief setzen",
+      "notes": "Nur winterharte Sorten bleiben über Winter stehen. Netz gegen Lauchmotte und Lauchminierfliege.",
+      "yield": {
+        "min": 60,
+        "unit": "Stangen"
+      },
+      "steps": [
+        {
+          "key": "herbstlauch-vorziehen",
+          "kind": "indoors",
+          "title": "Herbstlauch vorziehen",
+          "from": "02-16",
+          "to": "03-31"
+        },
+        {
+          "key": "winterlauch-vorziehen",
+          "kind": "indoors",
+          "title": "Winterlauch vorziehen",
+          "from": "04-01",
+          "to": "04-30"
+        },
+        {
+          "key": "herbstlauch-pflanzen",
+          "kind": "outdoors",
+          "title": "Herbstlauch pflanzen",
+          "from": "05-01",
+          "to": "05-31",
+          "note": "tief setzen"
+        },
+        {
+          "key": "winterlauch-pflanzen",
+          "kind": "outdoors",
+          "title": "Winterlauch pflanzen",
+          "from": "06-16",
+          "to": "07-15",
+          "note": "nach den Bohnen"
+        },
+        {
+          "key": "ernte",
+          "kind": "harvest",
+          "from": "09-01",
+          "to": "03-31"
+        }
+      ]
+    },
+    {
+      "key": "sellerie",
+      "name": "Sellerie",
+      "family": "Wurzelgemüse",
+      "spacing": "40 × 40 cm",
+      "notes": "Zu frühe Kälte lässt ihn schießen. Braucht viel Wasser und Nährstoffe.",
+      "steps": [
+        {
+          "key": "sellerie-vorziehen",
+          "kind": "indoors",
+          "title": "Sellerie vorziehen",
+          "from": "02-16",
+          "to": "03-15",
+          "note": "Lichtkeimer, nur andrücken"
+        },
+        {
+          "key": "sellerie-pflanzen",
+          "kind": "outdoors",
+          "title": "Sellerie pflanzen",
+          "from": "05-16",
+          "to": "06-15",
+          "note": "flach setzen",
+          "after_frost": true
+        },
+        {
+          "key": "ernte",
+          "kind": "harvest",
+          "from": "09-16",
+          "to": "10-31"
+        }
+      ]
+    },
+    {
+      "key": "zuckerschoten",
+      "name": "Zuckerschoten",
+      "family": "Hülsenfrüchte",
+      "spacing": "Reihe 40 cm, alle 3–5 cm ein Korn",
+      "notes": "Saat gegen Vögel und Mäuse mit Vlies abdecken.",
+      "steps": [
+        {
+          "key": "zuckerschoten-satz-1-saeen",
+          "kind": "outdoors",
+          "title": "Zuckerschoten Satz 1 säen",
+          "from": "03-16",
+          "to": "04-15",
+          "note": "mit Vlies abdecken"
+        },
+        {
+          "key": "zuckerschoten-satz-2-saeen",
+          "kind": "outdoors",
+          "title": "Zuckerschoten Satz 2 säen",
+          "from": "04-16",
+          "to": "04-30"
+        },
+        {
+          "key": "ernte",
+          "kind": "harvest",
+          "from": "06-01",
+          "to": "07-15"
+        }
+      ]
+    },
+    {
+      "key": "karotten",
+      "name": "Karotten",
+      "family": "Wurzelgemüse",
+      "spacing": "Reihe 25 cm, auf 3–5 cm vereinzeln",
+      "notes": "Keimt 2–3 Wochen, so lange feucht halten. Netz gegen die Möhrenfliege. Liebling der Wühlmäuse.",
+      "yield": {
+        "min": 8,
+        "max": 10,
+        "unit": "kg"
+      },
+      "steps": [
+        {
+          "key": "fruehe-karotten-saeen",
+          "kind": "outdoors",
+          "title": "Frühe Karotten säen",
+          "from": "03-16",
+          "to": "05-15",
+          "note": "unter Vlies"
+        },
+        {
+          "key": "lagerkarotten-saeen",
+          "kind": "outdoors",
+          "title": "Lagerkarotten säen",
+          "from": "05-16",
+          "to": "06-30"
+        },
+        {
+          "key": "ernte",
+          "kind": "harvest",
+          "from": "06-16",
+          "to": "10-31"
+        }
+      ]
+    },
+    {
+      "key": "kartoffeln",
+      "name": "Kartoffeln",
+      "family": "Kartoffeln",
+      "spacing": "65–75 × 30–35 cm",
+      "notes": "Wegen Krautfäule frühe oder widerstandsfähige Sorten wählen. Nach Wiesenumbruch drohen Drahtwürmer, deshalb nicht zu spät ernten.",
+      "yield": {
+        "min": 12,
+        "max": 18,
+        "unit": "kg"
+      },
+      "steps": [
+        {
+          "key": "kartoffeln-vorkeimen",
+          "kind": "indoors",
+          "title": "Kartoffeln vorkeimen",
+          "from": "03-01",
+          "to": "04-15",
+          "note": "hell bei 10–15 °C"
+        },
+        {
+          "key": "kartoffeln-legen",
+          "kind": "outdoors",
+          "title": "Kartoffeln legen",
+          "from": "04-16",
+          "to": "05-15",
+          "note": "Boden mindestens 8 °C"
+        },
+        {
+          "key": "ernte",
+          "kind": "harvest",
+          "from": "07-01",
+          "to": "09-30"
+        }
+      ]
+    },
+    {
+      "key": "lagerkohl",
+      "name": "Lagerkohl",
+      "family": "Kohl",
+      "spacing": "50 × 50 cm",
+      "notes": "Von der Pflanzung an unter Kulturschutznetz.",
+      "yield": {
+        "min": 7,
+        "unit": "Köpfe"
+      },
+      "steps": [
+        {
+          "key": "lagerkohl-vorziehen",
+          "kind": "indoors",
+          "title": "Lagerkohl vorziehen",
+          "from": "04-16",
+          "to": "05-15"
+        },
+        {
+          "key": "lagerkohl-pflanzen",
+          "kind": "outdoors",
+          "title": "Lagerkohl pflanzen",
+          "from": "06-01",
+          "to": "06-30",
+          "note": "mit Netz"
+        },
+        {
+          "key": "ernte",
+          "kind": "harvest",
+          "from": "10-01",
+          "to": "11-15"
+        }
+      ]
+    },
+    {
+      "key": "rosenkohl",
+      "name": "Rosenkohl",
+      "family": "Kohl",
+      "spacing": "60 × 60 cm",
+      "notes": "Fest antreten und später anhäufeln, sonst kippt er. Nach dem ersten Frost milder.",
+      "steps": [
+        {
+          "key": "rosenkohl-vorziehen",
+          "kind": "indoors",
+          "title": "Rosenkohl vorziehen",
+          "from": "04-16",
+          "to": "05-15"
+        },
+        {
+          "key": "rosenkohl-pflanzen",
+          "kind": "outdoors",
+          "title": "Rosenkohl pflanzen",
+          "from": "06-01",
+          "to": "06-30",
+          "note": "fest antreten, mit Netz"
+        },
+        {
+          "key": "ernte",
+          "kind": "harvest",
+          "from": "11-01",
+          "to": "02-28"
+        }
+      ]
+    },
+    {
+      "key": "kuerbis",
+      "name": "Kürbis",
+      "family": "Kürbisgewächse",
+      "spacing": "1–1,5 m² pro Pflanze",
+      "notes": "Nicht länger als 3–4 Wochen im Topf lassen.",
+      "yield": {
+        "min": 5,
+        "max": 8,
+        "unit": "Stück"
+      },
+      "steps": [
+        {
+          "key": "kuerbis-vorziehen",
+          "kind": "indoors",
+          "title": "Kürbis vorziehen",
+          "from": "04-16",
+          "to": "05-15",
+          "note": "ein Korn pro Topf"
+        },
+        {
+          "key": "kuerbis-pflanzen",
+          "kind": "outdoors",
+          "title": "Kürbis pflanzen",
+          "from": "05-16",
+          "to": "06-15",
+          "after_frost": true
+        },
+        {
+          "key": "ernte",
+          "kind": "harvest",
+          "from": "09-01",
+          "to": "10-15"
+        }
+      ]
+    },
+    {
+      "key": "gurken",
+      "name": "Gurken",
+      "family": "Kürbisgewächse",
+      "spacing": "100 × 40 cm am Rankgitter",
+      "notes": "Sehr kälteempfindlich. In kühlen Nächten anfangs Vlies darüber.",
+      "steps": [
+        {
+          "key": "gurken-vorziehen",
+          "kind": "indoors",
+          "title": "Gurken vorziehen",
+          "from": "04-16",
+          "to": "05-15",
+          "note": "warm, über 20 °C"
+        },
+        {
+          "key": "gurken-pflanzen",
+          "kind": "outdoors",
+          "title": "Gurken pflanzen",
+          "from": "05-16",
+          "to": "06-15",
+          "note": "wärmster Platz",
+          "after_frost": true
+        },
+        {
+          "key": "ernte",
+          "kind": "harvest",
+          "from": "07-01",
+          "to": "09-15"
+        }
+      ]
+    },
+    {
+      "key": "mais",
+      "name": "Zuckermais",
+      "family": "Mais",
+      "spacing": "60 × 25–30 cm, im Block",
+      "notes": "Der Block ist wichtig für die Bestäubung, eine Einzelreihe bringt lückige Kolben.",
+      "yield": {
+        "min": 25,
+        "max": 35,
+        "unit": "Kolben"
+      },
+      "steps": [
+        {
+          "key": "mais-in-toepfen-vorziehen",
+          "kind": "indoors",
+          "title": "Mais in Töpfen vorziehen",
+          "from": "04-16",
+          "to": "05-15",
+          "note": "wer mag",
+          "optional": true
+        },
+        {
+          "key": "mais-saeen-oder-pflanzen",
+          "kind": "outdoors",
+          "title": "Mais säen oder pflanzen",
+          "from": "05-16",
+          "to": "06-15",
+          "note": "im Block",
+          "after_frost": true
+        },
+        {
+          "key": "ernte",
+          "kind": "harvest",
+          "from": "08-16",
+          "to": "09-30"
+        }
+      ]
+    },
+    {
+      "key": "stangenbohnen",
+      "name": "Stangenbohnen",
+      "family": "Hülsenfrüchte",
+      "spacing": "Stangen 50–60 cm, Reihen 80–100 cm",
+      "notes": "Boden mindestens 10–12 °C, sonst faulen die Körner.",
+      "steps": [
+        {
+          "key": "stangenbohnen-saeen",
+          "kind": "outdoors",
+          "title": "Stangenbohnen säen",
+          "from": "05-16",
+          "to": "06-30",
+          "note": "6–8 Korn pro Stange",
+          "after_frost": true
+        },
+        {
+          "key": "ernte",
+          "kind": "harvest",
+          "from": "07-16",
+          "to": "09-30"
+        }
+      ]
+    }
+  ],
+  "plantings": [
+    {
+      "crop": "fruehkohl",
+      "label": "Frühkohl",
+      "area": "beet-1",
+      "from_m": 0,
+      "to_m": 1,
+      "from": "04-01",
+      "to": "07-31",
+      "amount": "5 Pflanzen"
+    },
+    {
+      "crop": "lagerkohl",
+      "label": "Lagerkohl",
+      "area": "beet-1",
+      "from_m": 1,
+      "to_m": 3,
+      "from": "06-01",
+      "to": "11-15",
+      "amount": "7 Pflanzen"
+    },
+    {
+      "crop": "rosenkohl",
+      "label": "Rosenkohl",
+      "area": "beet-1",
+      "from_m": 3,
+      "to_m": 5,
+      "from": "06-01",
+      "to": "02-28",
+      "amount": "4 Pflanzen"
+    },
+    {
+      "crop": "karotten",
+      "label": "Karotten früh",
+      "area": "beet-2",
+      "from_m": 0,
+      "to_m": 1.5,
+      "from": "03-16",
+      "to": "08-15",
+      "amount": "3 Reihen"
+    },
+    {
+      "crop": "karotten",
+      "label": "Karotten Lager",
+      "area": "beet-2",
+      "from_m": 1.5,
+      "to_m": 3.5,
+      "from": "05-16",
+      "to": "10-31",
+      "harvest_from": "09-01",
+      "amount": "3 Reihen"
+    },
+    {
+      "crop": "sellerie",
+      "label": "Sellerie",
+      "area": "beet-2",
+      "from_m": 3.5,
+      "to_m": 5,
+      "from": "05-16",
+      "to": "10-31",
+      "amount": "6–7 Pflanzen"
+    },
+    {
+      "crop": "zwiebeln",
+      "label": "Zwiebeln",
+      "area": "beet-3",
+      "from_m": 0,
+      "to_m": 2.5,
+      "from": "03-16",
+      "to": "08-31",
+      "amount": "ca. 75 Steckzwiebeln"
+    },
+    {
+      "crop": "knoblauch",
+      "label": "Knoblauch",
+      "area": "beet-3",
+      "from_m": 2.5,
+      "to_m": 3.5,
+      "from": "02-16",
+      "to": "07-31",
+      "amount": "25 Zehen"
+    },
+    {
+      "crop": "lauch",
+      "label": "Herbstlauch",
+      "area": "beet-3",
+      "from_m": 3.5,
+      "to_m": 5,
+      "from": "05-01",
+      "to": "11-30",
+      "amount": "30 Pflanzen"
+    },
+    {
+      "crop": "dicke-bohnen",
+      "label": "Dicke Bohnen",
+      "area": "beet-4",
+      "from_m": 0,
+      "to_m": 2.5,
+      "from": "02-16",
+      "to": "07-15",
+      "amount": "ca. 40 Korn"
+    },
+    {
+      "crop": "zuckerschoten",
+      "label": "Zuckerschoten",
+      "area": "beet-4",
+      "from_m": 2.5,
+      "to_m": 5,
+      "from": "03-16",
+      "to": "07-15",
+      "amount": "ca. 125 Korn"
+    },
+    {
+      "crop": "lauch",
+      "label": "Winterlauch",
+      "area": "beet-4",
+      "from_m": 0,
+      "to_m": 1.5,
+      "from": "07-16",
+      "to": "03-31",
+      "harvest_from": "11-01",
+      "amount": "30 Pflanzen"
+    },
+    {
+      "crop": "salat",
+      "label": "Spätsommersalat",
+      "area": "beet-4",
+      "from_m": 1.5,
+      "to_m": 5,
+      "from": "07-16",
+      "to": "10-31",
+      "harvest_from": "09-01",
+      "amount": "Satz 5 und 6"
+    },
+    {
+      "crop": "salat",
+      "label": "Salat",
+      "area": "beet-5",
+      "from_m": 0,
+      "to_m": 2.5,
+      "from": "03-16",
+      "to": "10-31",
+      "amount": "alle 3–4 Wochen 6 Pflanzen"
+    },
+    {
+      "crop": "kartoffeln",
+      "label": "Frühkartoffeln",
+      "area": "beet-5",
+      "from_m": 2.5,
+      "to_m": 5,
+      "from": "04-16",
+      "to": "07-31",
+      "amount": "8 Knollen"
+    },
+    {
+      "label": "Gründüngung",
+      "area": "beet-5",
+      "from_m": 2.5,
+      "to_m": 5,
+      "from": "08-01",
+      "to": "10-31",
+      "amount": "Phacelia"
+    },
+    {
+      "crop": "kartoffeln",
+      "label": "Lagerkartoffeln",
+      "area": "beet-6",
+      "from_m": 0,
+      "to_m": 5,
+      "from": "04-16",
+      "to": "09-30",
+      "harvest_from": "09-01",
+      "amount": "15 Knollen"
+    },
+    {
+      "crop": "mais",
+      "label": "Mais",
+      "area": "beet-7",
+      "from_m": 0,
+      "to_m": 2,
+      "from": "05-16",
+      "to": "09-30",
+      "amount": "2 Reihen"
+    },
+    {
+      "crop": "stangenbohnen",
+      "label": "Stangenbohnen",
+      "area": "beet-7",
+      "from_m": 2,
+      "to_m": 3.5,
+      "from": "05-16",
+      "to": "09-30",
+      "amount": "3–4 Stangen"
+    },
+    {
+      "crop": "gurken",
+      "label": "Gurken",
+      "area": "beet-7",
+      "from_m": 3.5,
+      "to_m": 5,
+      "from": "05-16",
+      "to": "09-15",
+      "amount": "3 Pflanzen"
+    },
+    {
+      "crop": "mais",
+      "label": "Mais",
+      "area": "beet-8",
+      "from_m": 0,
+      "to_m": 2,
+      "from": "05-16",
+      "to": "09-30",
+      "amount": "2 Reihen"
+    },
+    {
+      "crop": "kuerbis",
+      "label": "Kürbis",
+      "area": "beet-8",
+      "from_m": 2,
+      "to_m": 5,
+      "from": "05-16",
+      "to": "10-15",
+      "amount": "2–3 Pflanzen"
+    }
+  ],
+  "jobs": [
+    {
+      "key": "beete-abstecken",
+      "title": "Beete abstecken",
+      "from": "01-01",
+      "to": "01-31",
+      "note": "sonnig, außerhalb der Baumkronen"
+    },
+    {
+      "key": "wiese-abdecken",
+      "title": "Wiese abdecken",
+      "from": "01-01",
+      "to": "02-15",
+      "note": "Silofolie, oder Karton und Kompost"
+    },
+    {
+      "key": "saatgut-und-pflanzgut-bestellen",
+      "title": "Saatgut und Pflanzgut bestellen",
+      "from": "01-01",
+      "to": "01-31",
+      "shopping": [
+        {
+          "name": "Dicke Bohnen, Saatgut",
+          "quantity": "ca. 40 Korn"
+        },
+        {
+          "name": "Zuckerschoten, Saatgut",
+          "quantity": "ca. 125 Korn"
+        },
+        {
+          "name": "Karotten früh, Saatgut"
+        },
+        {
+          "name": "Lagerkarotten, Saatgut"
+        },
+        {
+          "name": "Kopf- und Pflücksalat, Saatgut"
+        },
+        {
+          "name": "Zuckermais, Saatgut",
+          "quantity": "ca. 28 Pflanzen"
+        },
+        {
+          "name": "Stangenbohnen, Saatgut",
+          "quantity": "3–4 Stangen, 6–8 Korn je Stange"
+        },
+        {
+          "name": "Kürbis, Saatgut",
+          "quantity": "2–3 Pflanzen"
+        },
+        {
+          "name": "Freilandgurken, Saatgut",
+          "quantity": "3 Pflanzen"
+        },
+        {
+          "name": "Steckzwiebeln",
+          "quantity": "250 g, ca. 75 Stück"
+        },
+        {
+          "name": "Pflanzknoblauch",
+          "quantity": "25 Zehen"
+        },
+        {
+          "name": "Pflanzkartoffeln, früh",
+          "quantity": "8 Knollen"
+        },
+        {
+          "name": "Pflanzkartoffeln, Lager",
+          "quantity": "15 Knollen"
+        }
+      ]
+    },
+    {
+      "key": "material-besorgen",
+      "title": "Material besorgen",
+      "from": "01-01",
+      "to": "02-15",
+      "shopping": [
+        {
+          "name": "Anzuchterde"
+        },
+        {
+          "name": "Multitopfplatten"
+        },
+        {
+          "name": "Vlies"
+        },
+        {
+          "name": "Kulturschutznetz"
+        },
+        {
+          "name": "Wühlmausfallen"
+        }
+      ]
+    },
+    {
+      "key": "wuehlmausfallen-stellen",
+      "title": "Wühlmausfallen stellen",
+      "from": "01-01",
+      "to": "02-28",
+      "note": "um Beet 2, 5 und 6"
+    },
+    {
+      "key": "jungpflanzen-abhaerten",
+      "title": "Jungpflanzen abhärten",
+      "from": "05-01",
+      "to": "05-15",
+      "note": "eine Woche lang"
+    },
+    {
+      "key": "kartoffeln-anhaeufeln",
+      "title": "Kartoffeln anhäufeln",
+      "from": "05-01",
+      "to": "05-31",
+      "note": "Beet 5 und 6"
+    },
+    {
+      "key": "mulchen",
+      "title": "Mulchen",
+      "from": "06-01",
+      "to": "06-30",
+      "note": "mit Grasschnitt von der Wiese"
+    },
+    {
+      "key": "block-b-fuer-die-enten-oeffnen",
+      "title": "Block B für die Enten öffnen",
+      "from": "06-16",
+      "to": "07-15",
+      "note": "sobald alles kräftig ist"
+    },
+    {
+      "key": "kartoffeln-auf-krautfaeule-pruefen",
+      "title": "Kartoffeln auf Krautfäule prüfen",
+      "from": "07-01",
+      "to": "07-31",
+      "note": "Beet 6"
+    },
+    {
+      "key": "gruenduengung-einsaeen",
+      "title": "Gründüngung einsäen",
+      "from": "08-01",
+      "to": "09-30",
+      "note": "leere Beete, z. B. Phacelia"
+    },
+    {
+      "key": "beete-mit-kompost-oder-mulch-abdecken",
+      "title": "Beete mit Kompost oder Mulch abdecken",
+      "from": "10-01",
+      "to": "10-31"
+    },
+    {
+      "key": "enten-in-alle-beete-lassen",
+      "title": "Enten in alle Beete lassen",
+      "from": "11-01",
+      "to": "11-15",
+      "note": "sie räumen Schnecken ab"
+    },
+    {
+      "key": "rueckblick-schreiben",
+      "title": "Rückblick schreiben",
+      "from": "11-16",
+      "to": "12-31",
+      "note": "Was lief gut, was hat gefehlt?"
+    }
+  ],
+  "animals": [
+    {
+      "key": "laufenten",
+      "name": "Laufenten",
+      "picture": "🦆",
+      "areas": [
+        "wiese",
+        "block-b",
+        "block-a"
+      ],
+      "at": [
+        "wiese"
+      ],
+      "notes": "Schneckenjäger."
+    },
+    {
+      "key": "huehner",
+      "name": "Hühner",
+      "picture": "🐔",
+      "count": 10
+    }
+  ]
+}

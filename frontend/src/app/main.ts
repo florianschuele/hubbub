@@ -38,6 +38,7 @@ import "../views/today-view";
 import "../views/shopping-view";
 import "../views/tasks-view";
 import "../views/home-view";
+import "../views/hof-view";
 import { type HomeApi, type HomeThing, phoneHome } from "../data/home";
 import { normalizeGatewayUrl, type PairingInvite, parsePairingFragment } from "./pairing-link";
 import { phoneFeeds } from "../data/feeds";
@@ -57,6 +58,7 @@ const TAB_ICONS: Record<Tab, ReturnType<typeof html>> = {
   tasks: icon(svg`<path d="M5 12.5l4.5 4.5L19 7.5"/>`),
   shopping: icon(svg`<path d="M3 4h2l2.4 11h10.2L20 7H6.2"/><circle cx="9" cy="19" r="1.4"/><circle cx="17" cy="19" r="1.4"/>`),
   home: icon(svg`<path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.3 1 2.1h5c0-.8.4-1.6 1-2.1A6 6 0 0 0 12 3z"/>`),
+  hof: icon(svg`<path d="M12 21v-8M12 13c0-3.6-2.6-6-7.5-6 0 4 2.8 6 7.5 6zM12 15.5c0-3 2.3-5 7.5-5 0 3.4-2.8 5-7.5 5z"/>`),
 };
 
 const isIos = () => /iPad|iPhone|iPod/.test(navigator.userAgent);
@@ -558,6 +560,8 @@ export class HubbubApp extends LitElement {
 
   private shows(tab: Tab): boolean {
     if (tab === "home") return this.homeThings.length > 0;
+    // a module: only where the household switched it on
+    if (tab === "hof") return this.replica?.offers("hof") ?? false;
     return true;
   }
 
@@ -643,6 +647,9 @@ export class HubbubApp extends LitElement {
                 .revision=${this.revision}></hubbub-meals-view>`
             : html`<hubbub-shopping-view .replica=${this.replica} .localize=${this.localize}
                 .revision=${this.revision} docked></hubbub-shopping-view>`}`;
+      case "hof":
+        return html`<hubbub-hof-view .replica=${this.replica} .localize=${this.localize}
+          .revision=${this.revision} .me=${me} .isAdult=${this.isAdult()}></hubbub-hof-view>`;
       case "home":
         return html`<hubbub-home-view .api=${this.home} .things=${this.homeThings}
           .localize=${this.localize}

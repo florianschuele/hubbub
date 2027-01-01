@@ -5,7 +5,7 @@ import { localizer } from "../src/localize";
 
 describe("places in the phone app", () => {
   it("has a tab of its own for each theme", () => {
-    expect(TABS).toEqual(["today", "calendar", "tasks", "shopping", "home"]);
+    expect(TABS).toEqual(["today", "calendar", "tasks", "shopping", "home", "hof"]);
   });
 
   it("keeps what belongs together in one tab, the tab's own part first", () => {
@@ -38,7 +38,7 @@ describe("places in the phone app", () => {
   });
 
   it("remembers a place by a name that leads back to it", () => {
-    for (const name of ["today", "calendar", "tasks", "rewards", "shopping", "meals", "home"]) {
+    for (const name of ["today", "calendar", "tasks", "rewards", "shopping", "meals", "home", "hof"]) {
       expect(nameOf(placeOf(name)!)).toBe(name);
     }
     // what an app before this one remembered

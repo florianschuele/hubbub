@@ -22,6 +22,7 @@ import { sharedStyles } from "../components/styles";
 import "../views/calendar-view";
 import type { HaCalendar } from "../views/calendar-view";
 import "../views/devices-view";
+import "../views/hof-view";
 import "../views/meals-view";
 import "../views/members-view";
 import "../views/rewards-view";
@@ -47,6 +48,7 @@ type Tab =
   | "meals"
   | "shopping"
   | "rewards"
+  | "hof"
   | "members"
   | "devices";
 
@@ -196,7 +198,11 @@ export class HubbubPanel extends LitElement {
   }
 
   private tabs(): Tab[] {
-    const tabs: Tab[] = ["today", "tasks", "calendar", "meals", "shopping", "rewards", "members"];
+    // the Hof is a module: there for everyone once it is on, and for an admin to switch it on
+    const hof = this.replica?.offers("hof") || this.info?.is_admin;
+    const tabs: Tab[] = ["today", "tasks", "calendar", "meals", "shopping", "rewards"];
+    if (hof) tabs.push("hof");
+    tabs.push("members");
     return this.info?.is_admin ? [...tabs, "devices"] : tabs;
   }
 
@@ -244,6 +250,8 @@ export class HubbubPanel extends LitElement {
         return html`<hubbub-shopping-view .replica=${this.replica} .localize=${this.localize}
           .revision=${this.revision}
           .admin=${this.info!.is_admin ? this.admin : undefined}></hubbub-shopping-view>`;
+      case "hof":
+        return this.renderHof();
       case "members":
         return html`<hubbub-members-view .replica=${this.replica} .localize=${this.localize}
           .revision=${this.revision} .isAdmin=${this.info!.is_admin} .users=${this.users}
@@ -255,11 +263,51 @@ export class HubbubPanel extends LitElement {
     }
   }
 
+  private async setHof(on: boolean) {
+    if (!on && !confirm(this.localize("hof.confirm_turn_off"))) return;
+    try {
+      // the server tells every client to ask again; the tab follows
+      await this.admin?.setModules(on ? ["hof"] : []);
+    } catch (err) {
+      this.error = this.localize("error.rejected", { error: (err as { message?: string }).message ?? "" });
+    }
+  }
+
+  private renderHof() {
+    const t = this.localize;
+    if (!this.replica!.offers("hof")) {
+      return html`<section class="card module">
+        <h2>${t("hof.off_title")}</h2>
+        <p>${t("hof.off_text")}</p>
+        <button class="primary" @click=${() => this.setHof(true)}>${t("hof.turn_on")}</button>
+      </section>`;
+    }
+    return html`<hubbub-hof-view .replica=${this.replica} .localize=${this.localize}
+        .revision=${this.revision} .me=${this.info!.member_id}
+        .isAdult=${this.info!.is_adult}></hubbub-hof-view>
+      ${this.info!.is_admin
+        ? html`<button class="text module-off" @click=${() => this.setHof(false)}>${t("hof.turn_off")}</button>`
+        : nothing}`;
+  }
+
   static override styles = [
     sharedStyles,
     css`
       :host {
         background: var(--primary-background-color, #fafafa);
+      }
+      .module {
+        max-width: 560px;
+      }
+      .module p {
+        color: var(--secondary-text-color, #727272);
+        line-height: 1.5;
+      }
+      .module-off {
+        margin-top: 24px;
+        color: var(--secondary-text-color, #727272);
+      }
+      :host {
         min-height: 100vh;
       }
       .toolbar {

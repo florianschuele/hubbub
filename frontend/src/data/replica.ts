@@ -36,6 +36,10 @@ export const COLLECTIONS: CollectionName[] = [
   "weather",
   "meals",
   "notes",
+  "hof_seasons",
+  "hof_crops",
+  "hof_jobs",
+  "hof_log",
 ];
 
 type Table = Record<string, AnyRecord>;
@@ -74,6 +78,16 @@ const CASCADE: Partial<Record<CollectionName, [CollectionName, string][]>> = {
   tasks: [["completions", "task_id"]],
   events: [["events", "recurrence_of"]],
   external_calendars: [["external_events", "calendar_id"]],
+  hof_seasons: [
+    ["hof_crops", "season_id"],
+    ["hof_jobs", "season_id"],
+    ["hof_log", "season_id"],
+  ],
+  hof_crops: [
+    ["hof_jobs", "crop_id"],
+    ["hof_log", "crop_id"],
+  ],
+  hof_jobs: [["hof_log", "job_id"]],
 };
 
 export interface RejectedOp {
@@ -124,6 +138,14 @@ export class Replica extends EventTarget {
   /** Whether the server offers a feature ("meals", "pinboard", …); assumed until it says. */
   supports(feature: string): boolean {
     return this.capabilities === null || this.capabilities.includes(feature);
+  }
+
+  /**
+   * Whether the server said it offers a module ("hof"). Unlike `supports`,
+   * nothing is assumed: a module is off until a household switches it on.
+   */
+  offers(module: string): boolean {
+    return this.capabilities?.includes(module) ?? false;
   }
 
   get pending(): number {
