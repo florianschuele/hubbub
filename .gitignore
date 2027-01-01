@@ -24,3 +24,6 @@ esphome/**/secrets.yaml
 # Editors
 .vscode/
 .idea/
+
+# Local notes
+notes/todo.md
