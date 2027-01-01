@@ -26,7 +26,7 @@ export const ALL_TOPICS: PushTopics = {
   shopping: true,
 };
 
-export type View = "today" | "calendar" | "tasks" | "shopping" | "more";
+export type View = "today" | "calendar" | "tasks" | "shopping" | "more" | "hof";
 
 export type PushMessage =
   | {

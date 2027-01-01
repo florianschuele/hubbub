@@ -6,6 +6,15 @@ and brought in. It is
 off until an admin turns it on, and then it is a tab in the panel and in the
 phone app.
 
+<p>
+  <img src="screenshots/app-hof.png" alt="The Hof in the phone app: what is due now, in German" width="240">
+  <img src="screenshots/app-hof-beds.png" alt="The beds on the site plan, each in the color of what grows in it" width="240">
+  <img src="screenshots/app-hof-animals.png" alt="The animals: who is in which run" width="240">
+</p>
+
+The screenshots are in German, like the example plan they show; the app is
+in English and German. All names and data in them are made up.
+
 It knows crops, their steps through the year, the jobs around the beds, the
 beds themselves with what grows where, the groups of animals with where
 they are, and a site plan of each plot.
@@ -182,6 +191,7 @@ actions:
     data:
       message: >-
         Hof: {{ state_attr('sensor.hubbub_hof', 'jobs') | join(', ') }}
+      view: hof    # a tap on the message opens the Hof
 ```
 
 Like all of Hubbub's data, the Hof is stored in Home Assistant and is part

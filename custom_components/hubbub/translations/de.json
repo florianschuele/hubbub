@@ -266,7 +266,8 @@
         "tasks": "Aufgaben",
         "meals": "Essen",
         "shopping": "Einkaufen",
-        "more": "Belohnungen"
+        "more": "Belohnungen",
+        "hof": "Hof"
       }
     },
     "slot": {

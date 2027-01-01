@@ -31,9 +31,9 @@ Assistant itself.
 </p>
 
 More in the guides: [the wall tablet](docs/wall-tablet.md), [the meal
-plan](docs/meals.md), [lights and heating](docs/lights-and-heating.md) and
-[the ESP32 display](docs/esp32-display.md). All names and data in them are
-made up.
+plan](docs/meals.md), [the Hof](docs/hof.md), [lights and
+heating](docs/lights-and-heating.md) and [the ESP32
+display](docs/esp32-display.md). All names and data in them are made up.
 
 ## What works today
 
